@@ -10,7 +10,7 @@ import { fichaDoCRM, configDoCRM, FichaCRM, registrarNaFicha } from '../integrat
 import { PRINCIPIO, CONEXAO, QUEMFALA, OBJECOES, COMPORTAMENTO, COMANDO, COMUM } from './textosPlano';
 import type { Genero } from '../persona';
 import { texto as textoEditavel } from '../textos/textos';
-import { blocoParaInstrucoes } from './aprendizado';
+import { blocoParaInstrucoes, exemplosParecidos } from './aprendizado';
 
 export type PosicaoVendas = 'desligada' | 'treino' | 'ligada';
 
@@ -161,6 +161,7 @@ TOQUE DESTA VEZ: ${toque}
 Regras do follow-up: traga algo NOVO e útil (nunca "só passando para saber"), não repita frases já enviadas, curta, termine com uma pergunta fácil de responder.
 Última fala do lead: "${mensagemCliente}"` : `ÚLTIMA MENSAGEM DO LEAD:
 "${mensagemCliente}"`}
+${exemplosParecidos(produto?.nome || null, mensagemCliente)}
 ${correcoes.length ? `\nCORREÇÕES RECENTES DO DR. WESLEY (prefira o estilo corrigido):\n${correcoes.map((c, i) => `${i + 1}. Original: "${c.original.slice(0, 400)}" → Corrigido: "${c.corrected.slice(0, 400)}"`).join('\n')}\n` : ''}
 Redija a PRÓXIMA mensagem da Iara para este lead, seguindo a função Vendas e o POP.
 Se a última mensagem for um documento ou foto ("[Documento recebido: …]"), CONFIRME na hora o que chegou (pelo nome do arquivo),

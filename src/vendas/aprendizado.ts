@@ -144,3 +144,21 @@ export function criarManual(d: { produto?: string; etapa?: string; tipo?: string
     .run(d.produto || 'geral', d.etapa || null, TIPOS.includes(String(d.tipo)) ? d.tipo : 'tom', String(d.texto).slice(0, 500), quem);
   return { ok: true };
 }
+
+// Exemplos parecidos (4.12, item 5): 2–3 rascunhos do mesmo produto que o Wesley aprovou SEM edição
+// (ou o texto final que ele deixou), escolhidos pela semelhança com a mensagem atual do lead.
+export function exemplosParecidos(produtoNome: string | null, mensagem: string): string {
+  try {
+    const n = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 3);
+    const alvo = new Set(n(mensagem));
+    if (!alvo.size) return '';
+    const rows = getDb().prepare("SELECT contexto, texto_original o, texto_final f FROM treinamento WHERE tipo = 'vendas' AND texto_final != '' ORDER BY created_at DESC LIMIT 400").all() as any[];
+    const cands = rows.map(r => { let c: any = {}; try { c = JSON.parse(r.contexto || '{}'); } catch { /* */ } return { prod: c.produto || null, cli: String(c.mensagemCliente || ''), resp: r.f, semEdicao: r.o === r.f }; })
+      .filter(c => c.cli && (!produtoNome || c.prod === produtoNome))
+      .map(c => { const w = n(c.cli); const inter = w.filter(x => alvo.has(x)).length; return { ...c, nota: inter / Math.max(3, Math.min(w.length, alvo.size)) + (c.semEdicao ? 0.05 : 0) }; })
+      .filter(c => c.nota >= 0.25).sort((a, b) => b.nota - a.nota).slice(0, 3);
+    if (!cands.length) return '';
+    return 'EXEMPLOS DE SITUAÇÕES PARECIDAS QUE O DR. WESLEY APROVOU (referência de tom e conteúdo; não copie):\n' +
+      cands.map((c, i) => `${i + 1}. Lead: "${anonimizar(c.cli).slice(0, 300)}"\n   Resposta aprovada: "${anonimizar(c.resp).slice(0, 500)}"`).join('\n');
+  } catch { return ''; }
+}
