@@ -740,6 +740,14 @@ commandRouter.get('/vendas/comparacoes', async (_req, res) => {
   res.json({ comparacoes: listarComparacoes(100) });
 });
 // Follow-up automático de leads: liga/desliga, etapas e textos prontos
+commandRouter.get('/aprendizado', async (_req, res) => { const a = await import('../vendas/aprendizado'); res.json({ ...a.listar(), tipos: a.TIPOS }); });
+commandRouter.post('/aprendizado/destilar', async (_req, res) => { res.json(await (await import('../vendas/aprendizado')).destilar()); });
+commandRouter.post('/aprendizado/nova', async (req, res) => { res.json((await import('../vendas/aprendizado')).criarManual(req.body || {}, (req as any).usuario?.login || 'painel')); });
+commandRouter.post('/aprendizado/:tabela/:id/:acao', async (req, res) => {
+  const t = req.params.tabela === 'roteiros' ? 'roteiros' : 'licoes';
+  const r = (await import('../vendas/aprendizado')).decidir(t, parseInt(req.params.id), req.params.acao, (req as any).usuario?.login || 'painel', req.body || {});
+  res.status((r as any).erro ? 400 : 200).json(r);
+});
 commandRouter.get('/relacionamento', async (_req, res) => {
   const { configRelac, GRUPOS } = await import('../vendas/relacionamento');
   res.json({ config: configRelac(), grupos: GRUPOS });

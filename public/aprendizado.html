@@ -1,0 +1,52 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aprendizado</title>
+<style>
+:root{--bg:#0f1419;--card:#1a2129;--borda:#2d3748;--txt:#e6e6e6;--mut:#a0aec0;--az:#63b3ed;--vd:#68d391;--vm:#fc8181}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,sans-serif;font-size:14px}
+header{display:flex;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--borda);flex-wrap:wrap}header h1{font-size:18px;margin:0}
+a{color:var(--az);text-decoration:none}.mut{color:var(--mut);font-size:12px}main{max-width:900px;margin:0 auto;padding:16px}
+.bloco{background:var(--card);border:1px solid var(--borda);border-radius:10px;padding:14px;margin-bottom:12px}
+textarea,input{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--borda);border-radius:6px;padding:7px;font:inherit}
+textarea{min-height:60px}button{background:#3182ce;color:#fff;border:0;border-radius:6px;padding:9px 14px;cursor:pointer;font:inherit;margin:6px 6px 0 0}
+button.sec{background:#4a5568}.liga{font-size:16px;padding:12px 18px}.on{background:#276749}.off{background:#9b2c2c}
+.toque{display:grid;grid-template-columns:70px 1fr;gap:8px;margin:6px 0}label.chk{display:inline-flex;gap:6px;align-items:center;margin:4px 14px 4px 0}
+details summary{cursor:pointer;font-weight:600;padding:6px 0}
+.item{border-bottom:1px solid var(--borda);padding:10px 0}.tag{display:inline-block;background:#2d3748;border-radius:4px;padding:1px 6px;font-size:11px;margin-right:4px}
+</style></head><body>
+<header><a href="/">← Painel da Iara</a><h1>Aprendizado da Iara</h1><span style="flex:1"></span><a href="/vendas.html">Placar do treino</a></header>
+<main>
+<div class="bloco"><p class="mut" style="margin-top:0">Toda noite, às 2h, a Iara compara o que ela escreveu com o que o senhor corrigiu ou respondeu e com o resultado das conversas, e <b>propõe</b> lições. Nada entra sozinho: só as lições e roteiros que o senhor aprovar passam a valer, e só nas conversas do mesmo produto (e as gerais). Rejeitada não volta. Regras fixas (não negar ser IA, sem parecer jurídico, sem prometer resultado, honorários e escada, LGPD) nunca mudam por lição.</p>
+<div id="info" class="mut"></div><button class="sec" onclick="destilar(this)">Rodar a análise agora</button></div>
+<div class="bloco"><h3 style="margin-top:0">Lições propostas</h3><div id="prop"></div></div>
+<div class="bloco"><h3 style="margin-top:0">Roteiros de situação propostos</h3><div id="rprop"></div></div>
+<div class="bloco"><h3 style="margin-top:0">Escrever uma lição</h3>
+<input id="nProd" placeholder="Produto (ex.: Proagro negado) ou deixe vazio para todas"><input id="nEt" placeholder="Etapa (ex.: 05) ou vazio" style="margin-top:6px"><select id="nTipo" style="margin-top:6px;width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--borda);border-radius:6px;padding:7px"></select>
+<textarea id="nTxt" placeholder="A regra, curta e objetiva" style="margin-top:6px"></textarea><button onclick="nova()">Salvar lição (já aprovada)</button></div>
+<div class="bloco"><h3 style="margin-top:0">Em uso (aprovadas)</h3><div id="apr"></div></div>
+</main>
+<script>
+var D=null;
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+async function api(u,b){var r=await fetch(u,b?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}:{});if(r.status===401){location.href="/login";throw 0;}return r.json();}
+function lic(l,prop){return '<div class="item"><span class="tag">'+esc(l.produto||"geral")+'</span>'+(l.etapa?'<span class="tag">etapa '+esc(l.etapa)+'</span>':'')+'<span class="tag">'+esc(l.tipo)+'</span>'+(prop?'':'<span class="mut">usada '+l.usos+'x · '+esc(l.quem||"")+'</span>')+
+  (prop?'<textarea id="t'+l.id+'">'+esc(l.texto)+'</textarea>'+(l.motivo?'<div class="mut">Por quê: '+esc(l.motivo)+'</div>':'')+(l.exemplo?'<div class="mut">Exemplo: '+esc(l.exemplo)+'</div>':'')+
+    '<button onclick="dec(\'licoes\','+l.id+',\'aprovar\')">Aprovar</button><button class="sec" onclick="dec(\'licoes\','+l.id+',\'rejeitar\')">Rejeitar</button>'
+   :'<div>'+esc(l.texto)+'</div><button class="sec" onclick="dec(\'licoes\','+l.id+',\'arquivar\')">Tirar de uso</button>')+'</div>';}
+function rot(r,prop){return '<div class="item"><b>'+esc(r.situacao)+'</b> <span class="tag">'+esc(r.produto||"geral")+'</span><div class="mut">Quando: '+esc(r.aplica_quando||"")+'</div>'+
+  (prop?'<textarea id="r'+r.id+'" style="min-height:120px">'+esc(r.conteudo)+'</textarea><button onclick="dec(\'roteiros\','+r.id+',\'aprovar\')">Aprovar</button><button class="sec" onclick="dec(\'roteiros\','+r.id+',\'rejeitar\')">Rejeitar</button>'
+   :'<div style="white-space:pre-wrap">'+esc(r.conteudo)+'</div><button class="sec" onclick="dec(\'roteiros\','+r.id+',\'arquivar\')">Tirar de uso</button>')+'</div>';}
+async function carregar(){D=await api("/command/aprendizado");
+  document.getElementById("info").textContent="Última análise: "+(D.ultimo?new Date(D.ultimo*1000).toLocaleString("pt-BR"):"nunca")+" · rejeitadas até hoje: "+D.rejeitadas;
+  document.getElementById("nTipo").innerHTML=D.tipos.map(function(t){return '<option>'+t+'</option>';}).join("");
+  var p=D.licoes.filter(function(l){return l.status==="proposta";}),a=D.licoes.filter(function(l){return l.status==="aprovada";});
+  document.getElementById("prop").innerHTML=p.length?p.map(function(l){return lic(l,true);}).join(""):'<div class="mut">Nenhuma proposta agora.</div>';
+  var rp=D.roteiros.filter(function(r){return r.status==="proposta";}),ra=D.roteiros.filter(function(r){return r.status==="aprovada";});
+  document.getElementById("rprop").innerHTML=rp.length?rp.map(function(r){return rot(r,true);}).join(""):'<div class="mut">Nenhum roteiro proposto.</div>';
+  document.getElementById("apr").innerHTML=(a.map(function(l){return lic(l,false);}).join("")+ra.map(function(r){return rot(r,false);}).join(""))||'<div class="mut">Nada aprovado ainda.</div>';}
+async function dec(t,id,acao){var b={};if(acao==="rejeitar"){var m=prompt("Motivo da rejeição (também ensina a Iara):");if(m===null)return;b.motivo=m;}
+  if(acao==="aprovar"){var el=document.getElementById((t==="licoes"?"t":"r")+id);if(el)b.texto=el.value;}
+  var r=await api("/command/aprendizado/"+t+"/"+id+"/"+acao,b);if(r.erro)alert(r.erro);carregar();}
+async function nova(){var r=await api("/command/aprendizado/nova",{produto:document.getElementById("nProd").value.trim()||"geral",etapa:document.getElementById("nEt").value.trim(),tipo:document.getElementById("nTipo").value,texto:document.getElementById("nTxt").value});if(r.erro){alert(r.erro);return;}document.getElementById("nTxt").value="";carregar();}
+async function destilar(b){b.disabled=true;b.textContent="Analisando… (pode levar alguns minutos)";var r=await api("/command/aprendizado/destilar",{});b.disabled=false;b.textContent="Rodar a análise agora";alert(r.propostas+" lição(ões) e "+r.roteiros+" roteiro(s) propostos.");carregar();}
+carregar();
+</script></body></html>

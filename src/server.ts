@@ -274,6 +274,12 @@ cron.schedule('*/10 * * * *', () => {
   import('./cron/monitor').then(m => m.executarMonitor()).catch(err => console.error('[monitor] erro:', err));
 }, { timezone: TZ });
 
+// Aprendizado contínuo (4.12): destilação noturna às 2h — só PROPÕE lições; o Wesley aprova
+cron.schedule('0 2 * * *', () => {
+  import('./vendas/aprendizado').then(({ destilar }) => destilar())
+    .then(r => console.log(`[aprendizado] ${r.propostas} lição(ões) e ${r.roteiros} roteiro(s) propostos`))
+    .catch(err => console.error('[aprendizado] erro:', err));
+}, { timezone: TZ });
 cron.schedule('30 3 * * *', async () => {                                    // todo dia às 03h30 — limpa IDs de eventos antigos
   const { limparEventosAntigos } = await import('./memory/db');
   limparEventosAntigos();

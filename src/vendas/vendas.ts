@@ -10,6 +10,7 @@ import { fichaDoCRM, configDoCRM, FichaCRM, registrarNaFicha } from '../integrat
 import { PRINCIPIO, CONEXAO, QUEMFALA, OBJECOES, COMPORTAMENTO, COMANDO, COMUM } from './textosPlano';
 import type { Genero } from '../persona';
 import { texto as textoEditavel } from '../textos/textos';
+import { blocoParaInstrucoes } from './aprendizado';
 
 export type PosicaoVendas = 'desligada' | 'treino' | 'ligada';
 
@@ -124,6 +125,7 @@ export async function redigirVendas(phone: string, mensagemCliente: string, hist
     textoEditavel('vendas.comportamento', COMPORTAMENTO), textoEditavel('vendas.objecoes', OBJECOES), textoEditavel('vendas.comum', COMUM),
     produto ? `\n\n=== POP DO PRODUTO: ${produto.nome} ===\n${produto.textoCompleto || ''}` :
       '\n\n=== PRODUTO AINDA NÃO IDENTIFICADO ===\nDescubra com uma pergunta simples qual é a situação (Proagro, seguro, dívida do financiamento, leilão da terra) antes de seguir o roteiro.',
+    blocoParaInstrucoes(produto?.nome || null, ficha?.etapa?.codigo || null),
   ].join('\n');
 
   // Roteiro do produto: perguntas numeradas e o que já foi respondido (ficha > entrevista)

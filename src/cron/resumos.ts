@@ -279,6 +279,12 @@ export async function cronRelatorioWesley(periodo: PeriodoDia = diaAnteriorSaoPa
     partes.push('');
   }
 
+  try {
+    const { tabelas } = await import('../vendas/aprendizado'); tabelas();
+    const { getDb } = await import('../memory/db');
+    const n = (getDb().prepare("SELECT (SELECT COUNT(*) FROM licoes WHERE status = 'proposta') + (SELECT COUNT(*) FROM roteiros WHERE status = 'proposta') n").get() as any).n;
+    if (n) { partes.push(`📚 APRENDIZADO: ${n} lição(ões)/roteiro(s) da Iara esperando a sua aprovação (painel → aprendizado).`); partes.push(''); }
+  } catch { /* opcional */ }
   partes.push('Resumos detalhados disponíveis no painel.');
 
   const texto = partes.join('\n');
