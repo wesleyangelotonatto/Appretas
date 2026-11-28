@@ -1,7 +1,7 @@
 import { getDueFollowUps, markFollowUpSent, getDueFollowUpsV2, rescheduleFollowUpV2, updateFollowUpV2Status, saveMessage } from '../memory/db';
 import { sendMessage } from '../responder/send';
 import { dentroDaJanelaComercial } from '../flow/janela';
-import { descadastrado } from '../vendas/disparo';
+import { descadastrado, enviarProativo } from '../vendas/disparo';
 
 const saiu = (status: string) => status === 'enviado' || status === 'na_fila';
 
@@ -14,7 +14,7 @@ export async function cronFollowUps(): Promise<void> {
   for (const fu of legacyDue) {
     if (descadastrado(fu.phone)) { markFollowUpSent(fu.id); continue; } // pediu para parar (4.11)
     try {
-      const r = await sendMessage(fu.phone, fu.message);
+      const r = await enviarProativo(fu.phone, fu.message, { prioridade: 'lead_ativo', tipo: 'retorno_agendado' }); // proteção 5.4
       if (!saiu(r.status)) { console.log(`[cron-followup] legado não saiu (${r.status}) — ${fu.phone}`); continue; }
       markFollowUpSent(fu.id);
       console.log(`[cron-followup] legado enviado para ${fu.phone}`);
@@ -39,7 +39,7 @@ export async function cronFollowUps(): Promise<void> {
     }
 
     try {
-      const r = await sendMessage(fu.phone, fu.message);
+      const r = await enviarProativo(fu.phone, fu.message, { prioridade: 'lead_ativo', tipo: 'retorno_agendado' }); // proteção 5.4
       if (!saiu(r.status)) { console.log(`[cron-followup] v2 não saiu (${r.status}) — ${fu.phone}`); continue; }
       saveMessage(fu.phone, 'iara', fu.message);
       console.log(`[cron-followup] v2 enviado para ${fu.phone}`);

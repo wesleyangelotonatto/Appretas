@@ -1138,14 +1138,14 @@
     if (p === 'ligada' && !confirm('Ligar a função Vendas faz a Iara responder os leads sozinha, sem aprovação. Confirmar?')) { carregarVendas(); return; }
     await fetch('/command/vendas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ posicao: p }) });
     carregarVendas();
-  async function carregarSec() { try { const j = await (await fetch('/command/secretaria')).json(); document.getElementById('sel-sec').value = j.ligada ? '1' : '0'; } catch (e) {} }
+  }
+  async function carregarSec() { try { const j = await (await fetch('/command/funcao-secretaria')).json(); document.getElementById('sel-sec').value = j.ligada ? '1' : '0'; } catch (e) {} }
   async function mudarSec(v) {
     if (v === '0' && !confirm('Desligar a Secretária: contatos que não são leads ficam só registrados, e os avisos de prazo, audiência e ausência não saem. Confirmar?')) { carregarSec(); return; }
-    await fetch('/command/secretaria', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ligada: v === '1' }) });
+    await fetch('/command/funcao-secretaria', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ligada: v === '1' }) });
     carregarSec();
   }
   carregarSec();
-  }
   carregarVendas();
 
   async function toggleCalibragem() {
