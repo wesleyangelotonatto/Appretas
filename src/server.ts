@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import express from 'express';
-import { exigirLogin, registrarRotasLogin, usuarioDoCookie } from './auth/painel';
+import { exigirLogin, registrarRotasLogin, usuarioDoCookie, chaveApiValida } from './auth/painel';
 import http from 'http';
 import { Server as SocketIO } from 'socket.io';
 import cors from 'cors';
@@ -208,6 +208,7 @@ app.get('/', (_req, res) => {
 // Socket.IO: só aceita o painel com sessão válida
 io.use((socket, next) => {
   if (usuarioDoCookie(socket.handshake.headers.cookie)) return next();
+  if (chaveApiValida(socket.handshake.headers['x-api-key'])) return next(); // painel único via CRM (7.17)
   next(new Error('login necessário'));
 });
 

@@ -41,14 +41,20 @@ function cookie(valor: string, maxAgeSeg: number) {
   return `${COOKIE}=${encodeURIComponent(valor)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSeg}`;
 }
 
-function chaveApi(req: Request): boolean {
-  const k = process.env.IARA_API_KEY; const v = req.headers['x-api-key'];
+export function chaveApiValida(v: unknown): boolean {
+  const k = process.env.IARA_API_KEY;
   return !!k && k.length >= 24 && typeof v === 'string' && iguais(v, k);
 }
+function chaveApi(req: Request): boolean { return chaveApiValida(req.headers['x-api-key']); }
 
 export function exigirLogin(req: Request, res: Response, next: NextFunction) {
   if (PUBLICAS.some(p => req.path === p || (p.endsWith('/') ? req.path.startsWith(p) : req.path.startsWith(p + '/')))) return next();
-  if (chaveApi(req)) return next();
+  if (chaveApi(req)) {
+    // Painel único (7.17): o CRM repassa quem está logado lá, para os registros saírem com o nome certo
+    const quem = String(req.headers['x-usuario'] || '').slice(0, 60);
+    if (quem) (req as any).usuario = { login: quem, nome: quem };
+    return next();
+  }
   const u = usuarioDoCookie(req.headers.cookie);
   if (u) { (req as any).usuario = u; return next(); }
   if (req.method === 'GET' && String(req.headers.accept || '').includes('text/html')) {
