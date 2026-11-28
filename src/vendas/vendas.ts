@@ -43,6 +43,14 @@ export function posicaoParaLead(phone: string, produtoNome: string | null): Posi
   return okNum && okProd ? 'ligada' : 'treino';
 }
 
+// Função Secretária (4.4): ligada (padrão) ou desligada. Desligada: contatos que não são de Vendas
+// ficam só registrados, e os avisos de prazo, audiência, ausência e não respondidos não saem.
+export function secretariaLigada(): boolean { return getSetting('funcao_secretaria') !== 'desligada'; }
+export function definirSecretaria(ligada: boolean, quem: string) {
+  setSetting('funcao_secretaria', ligada ? 'ligada' : 'desligada');
+  setSetting('funcao_secretaria_desde', JSON.stringify({ em: Date.now(), quem }));
+}
+
 const ETAPAS_VENDAS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '12', '13'];
 
 // É da função Vendas: etiqueta ADS, etapa 01–13 (exceto 11) ou lead novo (4.4)

@@ -9,6 +9,7 @@ import { lookupSheets, lookupSheetsPorProcesso } from '../lookup/sheets';
 // Envia aviso ao cliente no dia do prazo
 
 export async function cronPrazos(): Promise<void> {
+  if (!(await import('../vendas/vendas')).secretariaLigada()) return; // função Secretária desligada (4.4)
   const today = new Date(new Date().toLocaleString('en-US', { timeZone: process.env.TZ_APP || 'America/Sao_Paulo' }));
 
   const cards = await getCardsPrazos();

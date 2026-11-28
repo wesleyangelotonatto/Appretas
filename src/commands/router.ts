@@ -705,6 +705,16 @@ commandRouter.post('/vendas', async (req, res) => {
   definirPosicaoVendas(p as any, (req as any).usuario?.login || 'painel');
   res.json({ ok: true, posicao: p });
 });
+commandRouter.get('/secretaria', async (_req, res) => {
+  const { secretariaLigada } = await import('../vendas/vendas');
+  const { getSetting } = await import('../memory/db');
+  res.json({ ligada: secretariaLigada(), desde: JSON.parse(getSetting('funcao_secretaria_desde') || 'null') });
+});
+commandRouter.post('/secretaria', async (req, res) => {
+  const { definirSecretaria } = await import('../vendas/vendas');
+  definirSecretaria(req.body?.ligada !== false, (req as any).usuario?.login || 'painel');
+  res.json({ ok: true, ligada: req.body?.ligada !== false });
+});
 commandRouter.get('/vendas/escopo', async (_req, res) => {
   const { escopoVendas } = await import('../vendas/vendas');
   const { configDoCRM } = await import('../integrations/crm');

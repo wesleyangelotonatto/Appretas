@@ -7,6 +7,7 @@ import { io } from '../server';
 // Roda às 07h: entrega o aviso de ausência aos contatos que mandaram mensagem
 // fora da janela 07h-22h e ainda não foram avisados
 export async function cronAusenciaPendentes(): Promise<void> {
+  if (!(await import('../vendas/vendas')).secretariaLigada()) return; // função Secretária desligada (4.4)
   const pendentes = getAusenciasPendentes();
   if (!pendentes.length) {
     console.log('[cron-ausencia] nenhum aviso pendente');

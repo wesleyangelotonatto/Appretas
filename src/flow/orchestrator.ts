@@ -19,7 +19,7 @@ import {
 import { transcribeAudio } from '../classifier/groq';
 import { detectAppointment } from './appointmentDetector';
 import { texto, MSG_ASSISTENTE_VIRTUAL_PADRAO } from '../textos/textos';
-import { posicaoVendas, posicaoParaLead, ehDaFuncaoVendas, redigirVendas, revisar, atualizarPerfilENota } from '../vendas/vendas';
+import { posicaoVendas, posicaoParaLead, secretariaLigada, ehDaFuncaoVendas, redigirVendas, revisar, atualizarPerfilENota } from '../vendas/vendas';
 import { fichaDoCRM, registrarNaFicha , enviarTranscricaoAoCRM } from '../integrations/crm';
 
 interface IncomingMessage {
@@ -411,6 +411,11 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
 
     // Leads (função Vendas ligada ou em treino) são atendidos 24 h: sem aviso de ausência (4.5)
     const ehLeadVendas = posicaoVendas() !== 'desligada' && ehDaFuncaoVendas(await fichaDoCRM(phone).catch(() => null));
+    // Secretária desligada (4.4): o que não é de Vendas fica só registrado
+    if (!ehLeadVendas && !secretariaLigada()) {
+      console.log(`[orchestrator] Secretária desligada — ${phone} só registrado`);
+      return;
+    }
 
     // 6. Modo ausência (Wesley em férias / feriado)
     const ausenciaMsg = getSetting('ausencia_msg');

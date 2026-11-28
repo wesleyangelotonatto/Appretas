@@ -157,6 +157,7 @@ function isWithinJanelaRetorno(): boolean {
 }
 
 export async function cronNaoRespondidos(): Promise<void> {
+  if (!(await import('../vendas/vendas')).secretariaLigada()) return; // função Secretária desligada (4.4)
   if (!isWithinJanelaRetorno()) {
     console.log('[cron-naorespondido] fora da janela (seg-sex 07h-20h), aguardando próxima execução');
     return;

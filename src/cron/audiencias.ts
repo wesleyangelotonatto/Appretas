@@ -16,6 +16,7 @@ function toSaoPauloDateOnly(date: Date): Date {
 }
 
 export async function cronAudiencias(): Promise<void> {
+  if (!(await import('../vendas/vendas')).secretariaLigada()) return; // função Secretária desligada (4.4)
   const today = new Date(new Date().toLocaleString('en-US', { timeZone: process.env.TZ_APP || 'America/Sao_Paulo' }));
   const dayOfWeek = today.getDay(); // 5 = sexta
   const todayDateOnly = toSaoPauloDateOnly(new Date());
