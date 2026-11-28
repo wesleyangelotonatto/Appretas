@@ -111,8 +111,10 @@ function resumoFicha(f: FichaCRM | null): string {
   ].filter(Boolean).join('\n');
 }
 
-export async function redigirVendas(phone: string, mensagemCliente: string, historico: Array<{ role: string; body: string }>, genero: Genero = 'N', toque?: string): Promise<RascunhoVendas | null> {
-  const [ficha, cfg] = await Promise.all([fichaDoCRM(phone), configDoCRM()]);
+export async function redigirVendas(phone: string, mensagemCliente: string, historico: Array<{ role: string; body: string }>, genero: Genero = 'N', toque?: string, sim?: { produtoId?: string }): Promise<RascunhoVendas | null> {
+  // Simulador (7.18, item 18): sem ficha real e sem gravar nada no CRM
+  const [ficha0, cfg] = await Promise.all([sim ? Promise.resolve(null) : fichaDoCRM(phone), configDoCRM()]);
+  const ficha: FichaCRM | null = sim && sim.produtoId ? ({ produto: sim.produtoId } as any) : ficha0;
   const produtos = ((cfg as any)?.produtos?.produtos || []) as Produto[];
   const textoConversa = historico.map(m => m.body).join(' ') + ' ' + mensagemCliente;
   const produto = escolherProduto(ficha, produtos, textoConversa);
@@ -188,7 +190,7 @@ Responda SOMENTE com um JSON, sem markdown:
   const mensagem = aplicarGlossario(String(j?.mensagem || texto || '').trim());
   if (!mensagem) return null;
   // Registra o progresso da entrevista na ficha do CRM (não bloqueia a resposta)
-  if (j && !toque) {
+  if (j && !toque && !sim) {
     const resp: Record<string, { pergunta: string; resposta: string }> = {};
     Object.keys(j.respostas && typeof j.respostas === 'object' ? j.respostas : {}).forEach(k => {
       const n = parseInt(k, 10); const v = String(j.respostas[k] || '').trim();

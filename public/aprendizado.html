@@ -22,6 +22,9 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 <div class="bloco"><h3 style="margin-top:0">Escrever uma lição</h3>
 <input id="nProd" placeholder="Produto (ex.: Proagro negado) ou deixe vazio para todas"><input id="nEt" placeholder="Etapa (ex.: 05) ou vazio" style="margin-top:6px"><select id="nTipo" style="margin-top:6px;width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--borda);border-radius:6px;padding:7px"></select>
 <textarea id="nTxt" placeholder="A regra, curta e objetiva" style="margin-top:6px"></textarea><button onclick="nova()">Salvar lição (já aprovada)</button></div>
+<div class="bloco"><h3 style="margin-top:0">Simulador de conversa</h3><p class="mut">Escreva como se fosse o cliente e veja o que a Iara responderia, já com as lições aprovadas. Nada é enviado nem gravado.</p>
+<select id="sProd" style="width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--borda);border-radius:6px;padding:7px"><option value="">Produto: a Iara descobre pela conversa</option></select>
+<div id="sConv" style="margin:8px 0"></div><textarea id="sMsg" placeholder="Mensagem do cliente"></textarea><button onclick="simular(this)">Ver resposta da Iara</button><button class="sec" onclick="SIM=[];simRender()">Recomeçar</button></div>
 <div class="bloco"><h3 style="margin-top:0">Em uso (aprovadas)</h3><div id="apr"></div></div>
 </main>
 <script>
@@ -48,5 +51,12 @@ async function dec(t,id,acao){var b={};if(acao==="rejeitar"){var m=prompt("Motiv
   var r=await api("/command/aprendizado/"+t+"/"+id+"/"+acao,b);if(r.erro)alert(r.erro);carregar();}
 async function nova(){var r=await api("/command/aprendizado/nova",{produto:document.getElementById("nProd").value.trim()||"geral",etapa:document.getElementById("nEt").value.trim(),tipo:document.getElementById("nTipo").value,texto:document.getElementById("nTxt").value});if(r.erro){alert(r.erro);return;}document.getElementById("nTxt").value="";carregar();}
 async function destilar(b){b.disabled=true;b.textContent="Analisando… (pode levar alguns minutos)";var r=await api("/command/aprendizado/destilar",{});b.disabled=false;b.textContent="Rodar a análise agora";alert(r.propostas+" lição(ões) e "+r.roteiros+" roteiro(s) propostos.");carregar();}
+var SIM=[];
+function simRender(){document.getElementById("sConv").innerHTML=SIM.map(function(m){return '<div style="padding:6px 8px;border-radius:8px;margin:4px 0;'+(m.role==="client"?'background:#2d3748':'background:#22543d;margin-left:15%')+'">'+esc(m.body)+(m.info?'<div class="mut">'+esc(m.info)+'</div>':'')+'</div>';}).join("");}
+async function simular(b){var m=document.getElementById("sMsg").value.trim();if(!m)return;b.disabled=true;b.textContent="Pensando…";
+  var r=await api("/command/vendas/simular",{mensagem:m,historico:SIM,produto:document.getElementById("sProd").value});b.disabled=false;b.textContent="Ver resposta da Iara";
+  SIM.push({role:"client",body:m});SIM.push({role:"iara",body:r.mensagem||r.erro,info:[r.produto,r.regra,r.etapaSugerida?"etapa sugerida "+r.etapaSugerida:"",r.revisao&&r.revisao.problemas&&r.revisao.problemas.length?"revisor: "+r.revisao.problemas.join(" | "):""].filter(Boolean).join(" · ")});
+  document.getElementById("sMsg").value="";simRender();}
+fetch("/command/textos").then(function(r){return r.json();}).then(function(j){document.getElementById("sProd").innerHTML='<option value="">Produto: a Iara descobre pela conversa</option>'+(j.produtos||[]).map(function(p){return '<option value="'+esc(p.id)+'">'+esc(p.nome)+'</option>';}).join("");}).catch(function(){});
 carregar();
 </script></body></html>

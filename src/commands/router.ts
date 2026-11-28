@@ -740,6 +740,19 @@ commandRouter.get('/vendas/comparacoes', async (_req, res) => {
   res.json({ comparacoes: listarComparacoes(100) });
 });
 // Follow-up automático de leads: liga/desliga, etapas e textos prontos
+// Simulador de conversa (7.18, item 18): nada é enviado nem gravado
+commandRouter.post('/vendas/simular', async (req, res) => {
+  const { redigirVendas, revisar } = await import('../vendas/vendas');
+  const b = req.body || {};
+  const hist = (Array.isArray(b.historico) ? b.historico : []).slice(-30).map((m: any) => ({ role: m.role === 'client' ? 'client' : 'iara', body: String(m.body || '').slice(0, 2000) }));
+  const msg = String(b.mensagem || '').trim(); if (!msg) return res.status(400).json({ erro: 'Escreva a mensagem do cliente.' });
+  try {
+    const rv0 = await redigirVendas('simulador', msg, hist, 'N', undefined, { produtoId: b.produto || undefined });
+    if (!rv0) return res.json({ erro: 'Sem resposta.' });
+    const rv = await revisar(rv0, hist.concat([{ role: 'client', body: msg }]), null);
+    res.json({ mensagem: rv.mensagem, regra: rv.regra, produto: rv.produto, etapaSugerida: rv.etapaSugerida, revisao: rv.revisao || null });
+  } catch (e) { res.status(500).json({ erro: (e as Error).message }); }
+});
 commandRouter.get('/aprendizado', async (_req, res) => { const a = await import('../vendas/aprendizado'); res.json({ ...a.listar(), tipos: a.TIPOS }); });
 commandRouter.post('/aprendizado/destilar', async (_req, res) => { res.json(await (await import('../vendas/aprendizado')).destilar()); });
 commandRouter.post('/aprendizado/nova', async (req, res) => { res.json((await import('../vendas/aprendizado')).criarManual(req.body || {}, (req as any).usuario?.login || 'painel')); });
