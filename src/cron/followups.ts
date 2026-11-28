@@ -1,6 +1,7 @@
 import { getDueFollowUps, markFollowUpSent, getDueFollowUpsV2, rescheduleFollowUpV2, updateFollowUpV2Status, saveMessage } from '../memory/db';
 import { sendMessage } from '../responder/send';
 import { dentroDaJanelaComercial } from '../flow/janela';
+import { descadastrado } from '../vendas/disparo';
 
 const saiu = (status: string) => status === 'enviado' || status === 'na_fila';
 
@@ -11,6 +12,7 @@ export async function cronFollowUps(): Promise<void> {
   // ─── Follow-ups legados (simples) ──────────────────────────────────────────
   const legacyDue = getDueFollowUps();
   for (const fu of legacyDue) {
+    if (descadastrado(fu.phone)) { markFollowUpSent(fu.id); continue; } // pediu para parar (4.11)
     try {
       const r = await sendMessage(fu.phone, fu.message);
       if (!saiu(r.status)) { console.log(`[cron-followup] legado não saiu (${r.status}) — ${fu.phone}`); continue; }
@@ -27,6 +29,7 @@ export async function cronFollowUps(): Promise<void> {
   const due = getDueFollowUpsV2();
   for (const fu of due) {
     const now = Date.now();
+    if (descadastrado(fu.phone)) { updateFollowUpV2Status(fu.id, 'concluido'); continue; } // pediu para parar (4.11)
 
     // Verifica condição de parada por data
     if (fu.stop_condition === 'date' && fu.stop_date && Math.floor(now / 1000) > fu.stop_date) {
