@@ -13,6 +13,11 @@ button{background:#3182ce;color:#fff;border:0;border-radius:6px;padding:8px 14px
 </style></head><body>
 <header><a href="/">← Painel da Iara</a><h1>Treino da função Vendas</h1><span style="flex:1"></span><span class="mut" id="pos"></span></header>
 <main>
+<div class="bloco"><h3 style="margin-top:0">Escopo da posição "ligada"</h3>
+<p class="mut">Quando a função Vendas estiver <b>ligada</b>, só os produtos e números marcados aqui recebem resposta direta. Os demais continuam em treino (rascunho para o senhor aprovar). Nada marcado = vale para todos.</p>
+<div id="escProd"></div>
+<label class="mut">Números (um por linha, com DDD)</label><br><textarea id="escNum" rows="3" style="width:100%;max-width:420px"></textarea><br>
+<button onclick="salvarEscopo()">Salvar escopo</button> <span id="escMsg" class="mut"></span></div>
 <div class="bloco"><h3 style="margin-top:0">Placar</h3><div id="placar">Carregando…</div></div>
 <div class="bloco"><h3 style="margin-top:0">Conversas passadas: o que a Iara diria × o que foi respondido</h3>
 <p class="mut">Nada é enviado. Cada rodada usa IA (função não essencial, respeita o teto diário).</p>
@@ -30,6 +35,9 @@ async function carregar(){
   document.getElementById("comp").innerHTML=c.comparacoes.length?c.comparacoes.map(function(x){return '<div style="border-bottom:1px solid var(--borda);padding:10px 0"><b>'+esc(x.nome||x.phone)+'</b> <span class="mut">'+esc(x.produto||"produto ?")+' · '+esc(x.regra||"")+(x.etapa_sugerida?' · etapa sugerida '+esc(x.etapa_sugerida):'')+'</span>'+
    '<div class="mut" style="margin:6px 0">Lead: “'+esc(x.mensagem_cliente)+'”</div><div class="par"><div><div class="mut">Respondido ('+esc(x.quem_respondeu)+')</div><div class="cx">'+esc(x.resposta_real)+'</div></div><div><div class="mut" style="color:var(--rx)">Iara (Vendas)</div><div class="cx">'+esc(x.rascunho_iara)+'</div></div></div></div>';}).join(""):'<div class="mut">Nenhuma comparação ainda.</div>';
 }
+async function carregarEscopo(){var e=await j("/command/vendas/escopo");document.getElementById("escProd").innerHTML=e.produtos.map(function(p){return '<label style="display:block"><input type="checkbox" class="escP" value="'+esc(p)+'"'+(e.escopo.produtos.indexOf(p)>=0?' checked':'')+'> '+esc(p)+'</label>';}).join("");document.getElementById("escNum").value=e.escopo.numeros.join("\n");}
+async function salvarEscopo(){var prods=[].slice.call(document.querySelectorAll(".escP:checked")).map(function(x){return x.value;});var nums=document.getElementById("escNum").value.split(/\n/).map(function(x){return x.trim();}).filter(Boolean);var r=await j("/command/vendas/escopo",{produtos:prods,numeros:nums});document.getElementById("escMsg").textContent="Salvo: "+(r.escopo.produtos.length||"todos os")+" produto(s), "+(r.escopo.numeros.length||"todos os")+" número(s).";}
+carregarEscopo();
 async function reprocessar(){var m=document.getElementById("msg");m.textContent="Gerando… (pode levar um minuto)";var r=await j("/command/vendas/reprocessar",{limite:10});m.textContent=r.gerados+" gerada(s), "+r.pulados+" sem ponto de comparação, "+r.erros+" erro(s).";carregar();}
 carregar();
 </script></body></html>

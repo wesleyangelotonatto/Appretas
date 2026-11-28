@@ -705,6 +705,17 @@ commandRouter.post('/vendas', async (req, res) => {
   definirPosicaoVendas(p as any, (req as any).usuario?.login || 'painel');
   res.json({ ok: true, posicao: p });
 });
+commandRouter.get('/vendas/escopo', async (_req, res) => {
+  const { escopoVendas } = await import('../vendas/vendas');
+  const { configDoCRM } = await import('../integrations/crm');
+  const cfg: any = await configDoCRM();
+  res.json({ escopo: escopoVendas(), produtos: ((cfg?.produtos?.produtos) || []).map((p: any) => p.nome) });
+});
+commandRouter.post('/vendas/escopo', async (req, res) => {
+  const { definirEscopoVendas, escopoVendas } = await import('../vendas/vendas');
+  definirEscopoVendas({ produtos: req.body?.produtos || [], numeros: req.body?.numeros || [] });
+  res.json({ ok: true, escopo: escopoVendas() });
+});
 commandRouter.post('/vendas/reprocessar', async (req, res) => {
   const { reprocessarConversas } = await import('../vendas/vendas');
   const limite = Math.min(30, Math.max(1, Number(req.body?.limite) || 10));

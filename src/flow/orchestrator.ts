@@ -19,7 +19,7 @@ import {
 import { transcribeAudio } from '../classifier/groq';
 import { detectAppointment } from './appointmentDetector';
 import { texto, MSG_ASSISTENTE_VIRTUAL_PADRAO } from '../textos/textos';
-import { posicaoVendas, ehDaFuncaoVendas, redigirVendas, revisar, atualizarPerfilENota } from '../vendas/vendas';
+import { posicaoVendas, posicaoParaLead, ehDaFuncaoVendas, redigirVendas, revisar, atualizarPerfilENota } from '../vendas/vendas';
 import { fichaDoCRM, registrarNaFicha } from '../integrations/crm';
 
 interface IncomingMessage {
@@ -577,13 +577,14 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
 
     // Função Vendas (4.4): leads seguem o funil com o POP do produto e a ficha do CRM.
     // Em TREINO nada vai ao lead: rascunho para aprovação, sem efeitos colaterais.
-    const posVendas = posicaoVendas();
+    let posVendas = posicaoVendas();
     if (posVendas !== 'desligada') {
       const ficha = await fichaDoCRM(phone);
       if (ehDaFuncaoVendas(ficha, classification.type)) {
         const rv0 = await redigirVendas(phone, textBody, historicoConversa, generoFinal);
         const rv = rv0 ? await revisar(rv0, historicoConversa.concat([{ role: 'client', body: textBody }]), ficha?.etapa?.codigo || null) : null;
         if (rv) {
+          posVendas = posicaoParaLead(phone, rv.produto);
           const ctxVendas = JSON.stringify({
             funcao: 'vendas', modo: posVendas, produto: rv.produto, etapaAtual: ficha?.etapa?.codigo || null,
             etapaSugerida: rv.etapaSugerida, proximoPasso: rv.proximoPasso, regra: rv.regra, mensagemCliente: textBody.slice(0, 500),

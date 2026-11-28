@@ -23,6 +23,26 @@ export function definirPosicaoVendas(p: PosicaoVendas, quem: string) {
   setSetting('funcao_vendas_desde', JSON.stringify({ em: Date.now(), quem }));
 }
 
+// Escopo da posição "ligada" (4.4.1): só os produtos e números escolhidos recebem envio direto;
+// o restante continua em treino (rascunho para aprovação). Listas vazias = vale para todos.
+export interface EscopoVendas { produtos: string[]; numeros: string[] }
+export function escopoVendas(): EscopoVendas {
+  try { const j = JSON.parse(getSetting('vendas_escopo') || '{}'); return { produtos: Array.isArray(j.produtos) ? j.produtos : [], numeros: Array.isArray(j.numeros) ? j.numeros : [] }; }
+  catch { return { produtos: [], numeros: [] }; }
+}
+export function definirEscopoVendas(e: EscopoVendas) {
+  setSetting('vendas_escopo', JSON.stringify({ produtos: (e.produtos || []).map(String).filter(Boolean), numeros: (e.numeros || []).map(n => String(n).replace(/\D/g, '')).filter(n => n.length >= 10) }));
+}
+// Posição efetiva para um lead: "ligada" fora do escopo vira "treino"
+export function posicaoParaLead(phone: string, produtoNome: string | null): PosicaoVendas {
+  const p = posicaoVendas();
+  if (p !== 'ligada') return p;
+  const e = escopoVendas(), tel = phone.replace(/\D/g, '');
+  const okNum = !e.numeros.length || e.numeros.some(n => tel.endsWith(n.slice(-10)));
+  const okProd = !e.produtos.length || (!!produtoNome && e.produtos.includes(produtoNome));
+  return okNum && okProd ? 'ligada' : 'treino';
+}
+
 const ETAPAS_VENDAS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '12', '13'];
 
 // É da função Vendas: etiqueta ADS, etapa 01–13 (exceto 11) ou lead novo (4.4)
