@@ -75,3 +75,15 @@ export async function sugerirEtapa(phone: string, para: string, dados: Record<st
     return await r.json();
   } catch (err) { console.error('[crm] sugerirEtapa:', (err as Error).message); return null; }
 }
+
+// Transcrição de áudio repassada ao CRM (4.13): evita transcrever duas vezes
+export async function enviarTranscricaoAoCRM(phone: string, texto: string) {
+  const url = process.env.CRM_URL, chave = process.env.CRM_API_KEY;
+  if (!url || !chave || !texto) return;
+  try {
+    await fetch(url.replace(/\/$/, '') + '/api/integracao/transcricao', {
+      method: 'POST', headers: { 'x-api-key': chave, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ telefone: phone.replace(/\D/g, ''), texto }), signal: AbortSignal.timeout(10000),
+    });
+  } catch (err) { console.error('[crm] transcricao:', (err as Error).message); }
+}

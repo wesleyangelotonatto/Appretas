@@ -20,7 +20,7 @@ import { transcribeAudio } from '../classifier/groq';
 import { detectAppointment } from './appointmentDetector';
 import { texto, MSG_ASSISTENTE_VIRTUAL_PADRAO } from '../textos/textos';
 import { posicaoVendas, posicaoParaLead, ehDaFuncaoVendas, redigirVendas, revisar, atualizarPerfilENota } from '../vendas/vendas';
-import { fichaDoCRM, registrarNaFicha } from '../integrations/crm';
+import { fichaDoCRM, registrarNaFicha , enviarTranscricaoAoCRM } from '../integrations/crm';
 
 interface IncomingMessage {
   phone: string;
@@ -197,6 +197,7 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
       }
       if (base64 || mediaUrl) {
         textBody = corrigirTranscricao(await transcribeAudio(mediaUrl, base64));
+        if (textBody) enviarTranscricaoAoCRM(phone, textBody).catch(() => {});
         io?.emit('transcription', { phone, original: mediaUrl || '[base64]', transcribed: textBody });
         console.log(`[orchestrator] áudio transcrito para ${phone}: "${textBody.slice(0, 100)}"`);
       } else {
