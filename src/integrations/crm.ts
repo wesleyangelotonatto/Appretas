@@ -31,6 +31,7 @@ export interface FichaCRM {
     respostas?: Record<string, { pergunta?: string; resposta: string; em?: number }>;
     objecoes?: Array<{ codigo?: string; resumo: string; resposta?: string; superada?: boolean; em?: number }>;
     indicios?: Record<string, 'sim' | 'nao' | 'nao_sabe'>;
+    negociacao?: { rodada: number; formaPagamento?: string } | null;
   } | null;
   notasIara?: Array<{ em: number; detalhe: string | null }>;
   envios?: Record<string, number>;

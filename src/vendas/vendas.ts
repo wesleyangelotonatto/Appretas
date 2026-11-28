@@ -108,6 +108,10 @@ Faça só a PRÓXIMA pergunta que falta, uma por vez e com naturalidade (pode pu
   const objAbertas = (ent?.objecoes || []).filter(o => !o.superada);
   const objTxt = objAbertas.length ? `OBJEÇÕES EM ABERTO deste lead: ${objAbertas.map(o => `${o.codigo ? o.codigo + ' ' : ''}${o.resumo}`).join('; ')}` : '';
 
+  const rod = ent?.negociacao?.rodada || 0;
+  const escadaTxt = /revis/i.test(produto?.nome || '') ? `ESCADA DE NEGOCIAÇÃO DA ENTRADA: rodada atual ${rod || 'nenhuma'} de 5${ent?.negociacao?.formaPagamento ? `; forma já aceita: ${ent.negociacao.formaPagamento}` : ''}.
+Se o lead resistir à entrada, use SOMENTE a rodada ${Math.min(rod + 1, 5)} (um degrau por vez, nunca pule; a rodada 4 só depois de esgotar 1 a 3). Não ofereça desconto nem condição fora da escada.` : '';
+
   const correcoes = getRecentCorrections(10);
   const hist = historico.length
     ? historico.map(m => `${m.role === 'client' ? 'Cliente' : m.role === 'iara' ? 'Iara' : 'Dr. Wesley'}: ${m.body}`).join('\n')
@@ -117,6 +121,7 @@ Faça só a PRÓXIMA pergunta que falta, uma por vez e com naturalidade (pode pu
 ${resumoFicha(ficha)}
 ${roteiro}
 ${objTxt}
+${escadaTxt}
 
 HISTÓRICO DA CONVERSA:
 ${hist}
@@ -140,7 +145,8 @@ Responda SOMENTE com um JSON, sem markdown:
  "frase_obrigatoria": 1, 2, 3 ou null (qual das três mensagens obrigatórias esta resposta transmite),
  "respostas": {"<número da pergunta do roteiro>": "resumo curto do que o lead respondeu"} — só as que a conversa (inclusive a última mensagem) respondeu e ainda não estão como JÁ RESPONDIDA; {} se nenhuma,
  "objecao": null ou {"codigo": "ex.: 5.1, 5.16, OB-C", "resumo": "a objeção com as palavras dele", "resposta": "como você respondeu", "superada": true ou false},
- "indicios": {"<tese do produto>": "sim" | "nao" | "nao_sabe"} — só quando o lead deu informação sobre a tese (ex.: no leilão: intimação pessoal, valor da avaliação, bem de família, pequena propriedade); {} se nenhum}`;
+ "indicios": {"<tese do produto>": "sim" | "nao" | "nao_sabe"} — só quando o lead deu informação sobre a tese (ex.: no leilão: intimação pessoal, valor da avaliação, bem de família, pequena propriedade); {} se nenhum,
+ "negociacao": null ou {"rodada": número da rodada da escada usada NESTA mensagem (1 a 5), "forma_aceita": "ex.: cartão 10x, boleto 10x, 1º vencimento após o protocolo" — só se o lead ACEITOU agora uma forma de pagamento, senão null}}`;
 
   const r = await criarMensagem('resposta', { max_tokens: 1200, system, cacheSystem: true, messages: [{ role: 'user', content: pedido }] });
   const bloco = r.content[0];
@@ -159,8 +165,9 @@ Responda SOMENTE com um JSON, sem markdown:
     });
     const obj = j.objecao && typeof j.objecao === 'object' && j.objecao.resumo ? j.objecao : null;
     const ind = j.indicios && typeof j.indicios === 'object' ? j.indicios : {};
-    if (Object.keys(resp).length || obj || Object.keys(ind).length || (produto && !ent?.produto)) {
-      registrarNaFicha(phone, { tipo: 'entrevista', entrevista: { produto: produto?.nome, respostas: resp, objecao: obj, indicios: ind } }).catch(() => {});
+    const neg = j.negociacao && typeof j.negociacao === 'object' && (j.negociacao.rodada || j.negociacao.forma_aceita) ? j.negociacao : null;
+    if (Object.keys(resp).length || obj || neg || Object.keys(ind).length || (produto && !ent?.produto)) {
+      registrarNaFicha(phone, { tipo: 'entrevista', entrevista: { produto: produto?.nome, respostas: resp, objecao: obj, indicios: ind, negociacao: neg } }).catch(() => {});
     }
   }
   const etapa = j?.etapa_sugerida && /^\d{2}$/.test(String(j.etapa_sugerida)) ? String(j.etapa_sugerida) : null;
