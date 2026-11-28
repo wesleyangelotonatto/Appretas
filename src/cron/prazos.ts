@@ -1,4 +1,7 @@
-import { getCardsPrazos, extrairTelefoneDeTexto } from '../integrations/trello';
+import { getCardsPrazos, extrairTelefoneDeTexto, getCardChecklists, getCardComentarios } from '../integrations/trello';
+import { consultarDjen } from '../integrations/djen';
+import { criarMensagem } from '../ia';
+import { salvarAvisoPendente } from '../memory/db';
 import { sendMessage, anotarNoTrelloAoConfirmar } from '../responder/send';
 import { lookupSheets, lookupSheetsPorProcesso } from '../lookup/sheets';
 
@@ -53,11 +56,27 @@ export async function cronPrazos(): Promise<void> {
         console.log(`[cron-prazos] telefone via planilha para "${card.name}": ${phone} (${clientName})`);
       }
 
-      const msg = `Olá, tudo bem? Aqui é a Iara Secretária do Dr. Wesley. Somente passando pra te avisar que na data de hoje nós vamos cumprir um prazo aqui no seu processo (${processInfo}). Não é nada pra se preocupar. É só pra te mostrar que estamos cuidando do processo e dando andamento nele. Obrigado, qualquer dúvida fico à disposição.`;
+      // 4.13: identifica O QUE será cumprido cruzando DJEN + card do Trello (checklist e último comentário).
+      // Com certeza → envia citando o ato; sem certeza → rascunho para aprovação no painel (Avisos).
+      const processo = extractProcessFromCard(card);
+      const ato = await identificarAto(card, processo);
+      const base = `Olá, tudo bem? Aqui é a Iara, secretária do Dr. Wesley. Passando pra te avisar que hoje nós vamos cumprir um prazo no seu processo (${processInfo})`;
+      const fim = `. Não é nada pra se preocupar: é só pra mostrar que estamos cuidando do processo e dando andamento nele. Qualquer dúvida fico à disposição.`;
+      const msg = base + (ato.ato ? `: ${ato.ato}` : '') + fim;
+
+      if (!ato.certo) {
+        salvarAvisoPendente({
+          tipo: 'prazo', cardId: card.id, cardNome: String(card.name || '').slice(0, 200), processo: processo || '',
+          phone: phone || '', nome: clientName, datasJson: JSON.stringify([{ dataIso: prazoDateRaw.toISOString(), origem: 'card do Trello', trecho: 'Ato sugerido: ' + (ato.ato || '(não identificado)') + ' — ' + ato.motivo }]),
+          mensagem: msg, cadastrado: !!phone, momento: 'dia',
+        });
+        console.log(`[cron-prazos] aviso de prazo para aprovação (${ato.motivo}): ${card.name}`);
+        continue;
+      }
 
       const resultado = await sendMessage(phone, msg, { rotulo: 'aviso de prazo' });
       // Só anota no Trello depois que o WhatsApp confirmar que a mensagem saiu
-      anotarNoTrelloAoConfirmar(phone, resultado, card.id, `[IARA] Aviso de prazo enviado ao cliente em ${today.toLocaleDateString('pt-BR')}`, 'aviso de prazo');
+      anotarNoTrelloAoConfirmar(phone, resultado, card.id, `[IARA] Aviso de prazo enviado ao cliente em ${today.toLocaleDateString('pt-BR')}${ato.ato ? ' (' + ato.ato + ')' : ''}`, 'aviso de prazo');
 
       console.log(`[cron-prazos] aviso para ${clientName || phone}: ${resultado.status}`);
     } catch (err) {
@@ -84,4 +103,32 @@ function extractProcessFromCard(card: any): string | null {
   const combined = `${card.name} ${card.desc}`;
   const match = combined.match(/\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/);
   return match ? match[0] : null;
+}
+
+
+// Descobre o ato do prazo de hoje (ex.: "a contestação", "o recurso") pelo DJEN e pelo Trello.
+// certo=false quando as fontes não batem ou não dizem o ato: aí o Wesley aprova antes do envio.
+async function identificarAto(card: any, processo: string | null): Promise<{ ato: string | null; certo: boolean; motivo: string }> {
+  try {
+    const [djen, checklist, comentarios] = await Promise.all([
+      processo ? consultarDjen(processo) : Promise.resolve(null),
+      getCardChecklists(card.id).catch(() => [] as string[]),
+      getCardComentarios(card.id).catch(() => [] as string[]),
+    ]);
+    const fontes = [
+      `Card: ${card.name || ''}\n${String(card.desc || '').slice(0, 800)}`,
+      checklist.length ? `Checklist: ${checklist.slice(0, 15).join('; ')}` : '',
+      comentarios.length ? `Último comentário: ${String(comentarios[0]).slice(0, 500)}` : '',
+      djen ? `DJEN (última comunicação, ${djen.dataAndamento}): ${djen.ultimoAndamento}` : 'DJEN: sem comunicação encontrada',
+    ].filter(Boolean).join('\n');
+    const r = await criarMensagem('rapido', { max_tokens: 200, essencial: false, messages: [{ role: 'user', content:
+      `Um escritório de advocacia tem um prazo HOJE neste processo. Pelas fontes abaixo, diga qual ato será cumprido, em linguagem simples para um produtor rural (ex.: "vamos apresentar a nossa resposta ao que o banco alegou", "vamos entrar com o recurso"). Nunca cite número de processo nem prometa resultado.
+Responda SOMENTE JSON: {"ato": "frase curta começando com 'vamos'" ou null, "certo": true só se as fontes indicam claramente o mesmo ato, "motivo": "curto"}
+${fontes}` }] });
+    const b = r.content[0]; const t = b && b.type === 'text' ? b.text : '';
+    const j = JSON.parse((t.match(/\{[\s\S]*\}/) || ['{}'])[0]);
+    return { ato: j.ato ? String(j.ato).slice(0, 200) : null, certo: j.certo === true && !!j.ato, motivo: String(j.motivo || '') };
+  } catch (err) {
+    return { ato: null, certo: false, motivo: 'falha ao identificar: ' + (err as Error).message };
+  }
 }
