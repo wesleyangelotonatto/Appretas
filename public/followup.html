@@ -20,6 +20,7 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 <div class="bloco"><h3 style="margin-top:0">Para quais etapas</h3><div id="etapas"></div>
 <label class="mut" style="display:block;margin-top:8px">Começar sequência só para leads que conversaram nos últimos <input id="dias" type="number" min="1" max="180" style="width:80px;display:inline-block"> dias</label>
 <p class="mut">Esse limite vale só para começar. Quem já está recebendo a sequência vai até o fim, e o "12 Retornar em" sempre recebe na data combinada, mesmo que seja daqui a meses.</p>
+<label class="chk" style="margin-top:8px"><input type="checkbox" id="cobDocs"> Cobrar documentos de 2 em 2 dias na etapa "05 Aguard. Docs" (até 4 vezes; respeita a data que o cliente prometeu e não cobra se já chegou tudo)</label>
 <button onclick="salvar()">Salvar etapas</button></div>
 <div class="bloco"><h3 style="margin-top:0">Textos (frases prontas)</h3>
 <p class="mut">Lacunas entre chaves são completadas pela Iara com o que está na conversa: {nome}, {produto}, {documento}, {ponto}, {data}. Se ela não tiver a informação, a mensagem vai para a sua aprovação em vez de sair.</p>
@@ -34,13 +35,13 @@ async function carregar(){D=await api("/command/followup-auto");var c=D.config;
   document.getElementById("estado").innerHTML='Situação: <b style="color:'+(c.ativo?'var(--vd)':'var(--vm)')+'">'+(c.ativo?'LIGADO':'DESLIGADO')+'</b>'+(D.alterado?' <span class="mut">· alterado em '+new Date(D.alterado.em).toLocaleString("pt-BR")+' por '+esc(D.alterado.quem)+'</span>':'');
   var b=document.getElementById("btnLiga");b.textContent=c.ativo?"Desligar follow-up automático":"Ligar follow-up automático";b.className="liga "+(c.ativo?"off":"on");
   document.getElementById("etapas").innerHTML=Object.keys(D.rotulos).sort().map(function(e){return '<label class="chk"><input type="checkbox" data-e="'+e+'"'+(c.etapas[e]?" checked":"")+'> '+esc(D.rotulos[e])+'</label>';}).join("");
-  document.getElementById("dias").value=c.diasConversa;
+  document.getElementById("dias").value=c.diasConversa;document.getElementById("cobDocs").checked=!!c.cobrancaDocs;
   document.getElementById("textos").innerHTML=Object.keys(D.rotulos).sort().map(function(e){return '<details'+(c.etapas[e]?" open":"")+'><summary>'+esc(D.rotulos[e])+' ('+(c.textos[e]||[]).length+' mensagens)</summary>'+
     (c.textos[e]||[]).map(function(t,i){return '<div class="toque"><div><span class="mut">Dia</span><input type="number" min="0" data-e="'+e+'" data-i="'+i+'" data-c="dia" value="'+t.dia+'"></div><div><textarea data-e="'+e+'" data-i="'+i+'" data-c="texto">'+esc(t.texto)+'</textarea>'+(t.depois?'<div class="mut">Depois desta mensagem, sem resposta: sugere a etapa '+esc(t.depois)+'</div>':'')+'</div></div>';}).join("")+'</details>';}).join("");
-  document.getElementById("ult").innerHTML=D.ultimos.length?D.ultimos.map(function(u){return esc(new Date(u.enviado_em*1000).toLocaleString("pt-BR"))+' · '+esc(u.phone)+' · '+esc(D.rotulos[u.cadencia]||u.cadencia)+' nº '+(u.indice+1)+' · '+esc(u.status);}).join("<br>"):"Nenhuma ainda.";}
+  document.getElementById("ult").innerHTML=D.ultimos.length?D.ultimos.map(function(u){return esc(new Date(u.enviado_em*1000).toLocaleString("pt-BR"))+' · '+esc(u.phone)+' · '+esc(u.cadencia==="docs"?"Cobrança de documentos":(D.rotulos[u.cadencia]||u.cadencia))+' nº '+(u.indice+1)+' · '+esc(u.status);}).join("<br>"):"Nenhuma ainda.";}
 function lerTextos(){var t={};document.querySelectorAll("#textos [data-e]").forEach(function(el){var e=el.dataset.e,i=+el.dataset.i;t[e]=t[e]||[];t[e][i]=t[e][i]||{};t[e][i][el.dataset.c]=el.dataset.c==="dia"?+el.value:el.value;});return t;}
 async function salvar(comTextos){var et={};document.querySelectorAll("#etapas input").forEach(function(c){et[c.dataset.e]=c.checked;});
-  var b={etapas:et,diasConversa:+document.getElementById("dias").value};if(comTextos)b.textos=lerTextos();
+  var b={etapas:et,diasConversa:+document.getElementById("dias").value,cobrancaDocs:document.getElementById("cobDocs").checked};if(comTextos)b.textos=lerTextos();
   await api("/command/followup-auto",b);document.getElementById("msg").textContent="Salvo.";carregar();}
 async function ligar(){var on=!D.config.ativo;
   if(on&&!confirm("Ligar o follow-up automático? A Iara vai mandar as mensagens sozinha para os leads das etapas marcadas que pararam de responder."))return;

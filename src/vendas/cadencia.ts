@@ -3,7 +3,7 @@
 // Cada toque traz algo novo, passa pelo revisor e respeita 08h–21h e a pausa geral.
 // Lead que respondeu reinicia a cadência a partir da última fala dele.
 import { getDb } from '../memory/db';
-import { sugerirEtapa } from '../integrations/crm';
+import { sugerirEtapa, fichaDoCRM, registrarNaFicha } from '../integrations/crm';
 import { sendMessage } from '../responder/send';
 import { saveMessage, savePendingApproval } from '../memory/db';
 
@@ -11,14 +11,14 @@ import { criarMensagem } from '../ia';
 import { getSetting, setSetting } from '../memory/db';
 import { TEXTOS_PADRAO, ROTULO_ETAPA, ToqueTexto } from './followupTextos';
 
-export interface ConfigFollowup { ativo: boolean; etapas: Record<string, boolean>; textos: Record<string, ToqueTexto[]>; diasConversa: number }
+export interface ConfigFollowup { ativo: boolean; etapas: Record<string, boolean>; textos: Record<string, ToqueTexto[]>; diasConversa: number; cobrancaDocs: boolean }
 
 export function configFollowup(): ConfigFollowup {
   let c: Partial<ConfigFollowup> = {};
   try { c = JSON.parse(getSetting('followup_config') || '{}'); } catch { /* padrão */ }
   const etapas: Record<string, boolean> = {};
   Object.keys(TEXTOS_PADRAO).forEach(e => { etapas[e] = c.etapas ? !!c.etapas[e] : (e === '01' || e === '09'); });
-  return { ativo: !!c.ativo, etapas, textos: Object.assign({}, TEXTOS_PADRAO, c.textos || {}), diasConversa: Number(c.diasConversa) || 30 };
+  return { ativo: !!c.ativo, etapas, textos: Object.assign({}, TEXTOS_PADRAO, c.textos || {}), diasConversa: Number(c.diasConversa) || 30, cobrancaDocs: !!c.cobrancaDocs };
 }
 
 export function salvarConfigFollowup(c: Partial<ConfigFollowup>, quem: string) {
@@ -87,6 +87,9 @@ export async function rodarCadencias(): Promise<{ enviados: number; analisados: 
   const { leads } = await r.json() as { leads: Array<{ tel: string; etapa: string; proximoPrazo: string | null; nome: string | null }> };
   const db = getDb();
   let enviados = 0;
+  if (cfg.cobrancaDocs) {
+    try { enviados += await cobrarDocumentos(leads.filter(l => l.etapa === '05'), db); } catch (err) { console.error('[cobranca-docs]', (err as Error).message); }
+  }
   for (const lead of leads) {
     if (enviados >= 20) break; // no máximo 20 por rodada (proteção contra banimento, 5.4)
     const fones = variantes(lead.tel);
@@ -139,4 +142,46 @@ export async function rodarCadencias(): Promise<{ enviados: number; analisados: 
     } catch (err) { console.error('[cadencia]', phone, (err as Error).message); }
   }
   return { enviados, analisados: leads.length };
+}
+
+// Cobrança de documentos de 2 em 2 dias (seção 6), só na etapa "05 Aguard. Docs".
+// Checagem prévia: relê a conferência do CRM na hora (se já chegou tudo, não cobra), respeita a
+// data que o cliente prometeu e não cobra quem falou há menos de 2 dias. Após 4 cobranças sem
+// resposta, para e cria tarefa para o Wesley decidir.
+const TEXTO_COBRANCA = 'Oi, {nome}! Tudo bem? Passando pra lembrar {documento}, pra equipe do Dr. Wesley seguir com a análise do seu caso. Se tiver alguma dificuldade pra conseguir, me fala que eu ajudo.';
+async function cobrarDocumentos(leads: Array<{ tel: string; nome: string | null }>, db: any): Promise<number> {
+  let enviados = 0;
+  for (const lead of leads) {
+    if (enviados >= 10) break;
+    const fones = variantes(lead.tel), ph = fones.map(() => '?').join(',');
+    const msgs = db.prepare(`SELECT phone, role, body, created_at FROM messages WHERE phone IN (${ph}) ORDER BY created_at`).all(...fones) as any[];
+    if (!msgs.length) continue;
+    const phone = msgs[msgs.length - 1].phone;
+    const ultCliente = [...msgs].reverse().find(m => m.role === 'client');
+    const agora = Date.now() / 1000;
+    if (!ultCliente || agora - ultCliente.created_at < 2 * 86400) continue;
+    const base = ultCliente.created_at;
+    const feitos = (db.prepare("SELECT COUNT(*) n FROM vendas_toques WHERE phone = ? AND cadencia = 'docs' AND base = ?").get(phone, base) as any).n;
+    if (feitos >= 4) continue;
+    const ultToque = (db.prepare('SELECT MAX(enviado_em) t FROM vendas_toques WHERE phone = ?').get(phone) as any).t;
+    if (ultToque && agora - ultToque < 2 * 86400 - 3600) continue;
+    const ficha = await fichaDoCRM(phone);
+    const docs = ficha?.documentos;
+    if (!docs || docs.completos || !docs.faltam.length) continue;
+    if (docs.dataPrometida && Date.parse(docs.dataPrometida + 'T23:59:59-03:00') > Date.now()) continue;
+    const lista = docs.faltam.slice(0, 3);
+    const docTxt = (lista.length > 1 ? 'dos documentos que faltam: ' + lista.slice(0, -1).join(', ') + ' e ' + lista[lista.length - 1] : 'do documento que falta: ' + lista[0]);
+    const nome = (lead.nome || ficha?.nome || '').split(' ')[0];
+    const texto = (nome ? TEXTO_COBRANCA.replace('{nome}', nome) : TEXTO_COBRANCA.replace('Oi, {nome}!', 'Oi!')).replace('{documento}', docTxt);
+    try {
+      const s = await sendMessage(phone, texto);
+      db.prepare('INSERT INTO vendas_toques (phone, cadencia, indice, base, status) VALUES (?, ?, ?, ?, ?)').run(phone, 'docs', feitos, base, s.status);
+      if (s.status === 'enviado' || s.status === 'na_fila') {
+        saveMessage(phone, 'iara', texto); enviados++;
+        registrarNaFicha(phone, { tipo: 'nota_iara', titulo: 'Cobrança de documentos nº ' + (feitos + 1), detalhe: texto }).catch(() => {});
+        if (feitos + 1 >= 4) registrarNaFicha(phone, { tipo: 'tarefa', tarefa: { tipo: 'docs_sem_resposta', titulo: 'Documentos: 4 cobranças sem resposta', prazoDiasUteis: 2, detalhe: 'Faltam: ' + docs.faltam.join(', ') + '. Decidir: ligar, mudar etapa ou encerrar.' } }).catch(() => {});
+      }
+    } catch (err) { console.error('[cobranca-docs]', phone, (err as Error).message); }
+  }
+  return enviados;
 }

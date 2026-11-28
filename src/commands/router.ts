@@ -742,6 +742,7 @@ commandRouter.post('/followup-auto', async (req, res) => {
   const b = req.body || {};
   const c: any = {};
   if (typeof b.ativo === 'boolean') c.ativo = b.ativo;
+  if (typeof b.cobrancaDocs === 'boolean') c.cobrancaDocs = b.cobrancaDocs;
   if (b.etapas && typeof b.etapas === 'object') c.etapas = Object.fromEntries(Object.keys(TEXTOS_PADRAO).map(e => [e, !!b.etapas[e]]));
   if (b.diasConversa) c.diasConversa = Math.max(1, Math.min(180, Number(b.diasConversa) || 30));
   if (b.textos && typeof b.textos === 'object') {
