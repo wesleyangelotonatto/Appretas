@@ -264,6 +264,7 @@ cron.schedule('0 3 * * *', () => {
 // A cada 10 min: vigia (Waspeed, recebimento de mensagens, CRM)
 // Follow-up automático de leads (5.1): só age com o botão "Follow-up automático" ligado
 cron.schedule('*/5 8-20 * * *', () => {
+  import('./vendas/relacionamento').then(({ rodarRelacionamento }) => rodarRelacionamento()).catch(err => console.error('[relacionamento] erro:', err));
   import('./vendas/cadencia').then(({ rodarCadencias }) => rodarCadencias())
     .then(r => { if (r.enviados) console.log(`[cadencia] ${r.enviados} toque(s) enviado(s) de ${r.analisados} leads`); })
     .catch(err => console.error('[cadencia] erro:', err));

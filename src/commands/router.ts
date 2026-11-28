@@ -740,6 +740,19 @@ commandRouter.get('/vendas/comparacoes', async (_req, res) => {
   res.json({ comparacoes: listarComparacoes(100) });
 });
 // Follow-up automático de leads: liga/desliga, etapas e textos prontos
+commandRouter.get('/relacionamento', async (_req, res) => {
+  const { configRelac, GRUPOS } = await import('../vendas/relacionamento');
+  res.json({ config: configRelac(), grupos: GRUPOS });
+});
+commandRouter.post('/relacionamento', async (req, res) => {
+  const { salvarConfigRelac, GRUPOS } = await import('../vendas/relacionamento');
+  const b = req.body || {}, c: any = {};
+  if (typeof b.ativo === 'boolean') c.ativo = b.ativo;
+  if (typeof b.aprovarAntes === 'boolean') c.aprovarAntes = b.aprovarAntes;
+  if (b.grupos) c.grupos = Object.fromEntries(Object.keys(GRUPOS).map(g => [g, !!b.grupos[g]]));
+  for (const k of ['linkGrupo', 'linkAvaliacao']) if (typeof b[k] === 'string') { const v = b[k].trim(); if (v && !/^https:\/\//.test(v)) return res.status(400).json({ erro: k + ' deve começar com https://' }); c[k] = v; }
+  res.json({ ok: true, config: salvarConfigRelac(c) });
+});
 commandRouter.get('/disparos', async (_req, res) => {
   const { consumoHoje } = await import('../vendas/disparo');
   const { getSetting } = await import('../memory/db');
