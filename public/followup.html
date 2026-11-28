@@ -25,6 +25,8 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 <div class="bloco"><h3 style="margin-top:0">Textos (frases prontas)</h3>
 <p class="mut">Lacunas entre chaves são completadas pela Iara com o que está na conversa: {nome}, {produto}, {documento}, {ponto}, {data}. Se ela não tiver a informação, a mensagem vai para a sua aprovação em vez de sair.</p>
 <div id="textos"></div><button onclick="salvar(true)">Salvar textos</button><button class="sec" onclick="restaurar()">Voltar aos textos do plano</button> <span id="msg" class="mut"></span></div>
+<div class="bloco"><h3 style="margin-top:0">Proteção contra banimento (hoje)</h3><div id="disp" class="mut"></div></div>
+<div class="bloco"><h3 style="margin-top:0">Pediram para parar (descadastro)</h3><div id="desc" class="mut"></div></div>
 <div class="bloco"><h3 style="margin-top:0">Últimas mensagens de follow-up</h3><div id="ult" class="mut"></div></div>
 </main>
 <script>
@@ -43,6 +45,14 @@ function lerTextos(){var t={};document.querySelectorAll("#textos [data-e]").forE
 async function salvar(comTextos){var et={};document.querySelectorAll("#etapas input").forEach(function(c){et[c.dataset.e]=c.checked;});
   var b={etapas:et,diasConversa:+document.getElementById("dias").value,cobrancaDocs:document.getElementById("cobDocs").checked};if(comTextos)b.textos=lerTextos();
   await api("/command/followup-auto",b);document.getElementById("msg").textContent="Salvo.";carregar();}
+async function carregarDisp(){var d=await api("/command/disparos");
+  document.getElementById("disp").innerHTML='Mensagens de iniciativa do escritório hoje: <b>'+d.enviados+'</b> de '+d.limite+' (até '+d.limiteLeads+' só para leads ativos) · mensagens recebidas hoje: '+d.recebidas+
+   '<br>Intervalo de 3 a 10 min entre envios; nada repetido para dois contatos no mesmo dia; sem link na 1ª retomada; não-leads só em dias úteis, 08h–21h.'+
+   (d.freio?'<br><b style="color:var(--vm)">FREIO ACIONADO: '+esc(d.freio.motivo)+'</b> <button onclick="soltar()">Soltar o freio</button>':'');
+  var ks=Object.keys(d.descadastrados);document.getElementById("desc").innerHTML=ks.length?ks.map(function(t){var x=d.descadastrados[t];return esc(t)+' · '+(x.motivo==="exclusao"?"pediu exclusão dos dados":"pediu para parar")+' em '+new Date(x.em).toLocaleDateString("pt-BR")+' <button class="sec" onclick="recad(\''+t+'\')">Voltar a incluir</button>';}).join("<br>"):"Ninguém.";}
+async function soltar(){await api("/command/disparos/soltar-freio",{});carregarDisp();}
+async function recad(t){if(!confirm("Voltar a incluir "+t+" nas mensagens automáticas? Só faça isso se o próprio contato pediu."))return;await api("/command/disparos/recadastrar",{phone:t});carregarDisp();}
+carregarDisp();
 async function ligar(){var on=!D.config.ativo;
   if(on&&!confirm("Ligar o follow-up automático? A Iara vai mandar as mensagens sozinha para os leads das etapas marcadas que pararam de responder."))return;
   await api("/command/followup-auto",{ativo:on});carregar();}

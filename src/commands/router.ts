@@ -740,6 +740,19 @@ commandRouter.get('/vendas/comparacoes', async (_req, res) => {
   res.json({ comparacoes: listarComparacoes(100) });
 });
 // Follow-up automático de leads: liga/desliga, etapas e textos prontos
+commandRouter.get('/disparos', async (_req, res) => {
+  const { consumoHoje } = await import('../vendas/disparo');
+  const { getSetting } = await import('../memory/db');
+  res.json({ ...consumoHoje(), descadastrados: JSON.parse(getSetting('descadastro_meta') || '{}') });
+});
+commandRouter.post('/disparos/soltar-freio', async (_req, res) => { (await import('../vendas/disparo')).soltarFreio(); res.json({ ok: true }); });
+commandRouter.post('/disparos/recadastrar', async (req, res) => {
+  const { recadastrar } = await import('../vendas/disparo');
+  const { getSetting, setSetting } = await import('../memory/db');
+  const t = String(req.body?.phone || '').replace(/\D/g, ''); recadastrar(t);
+  const m = JSON.parse(getSetting('descadastro_meta') || '{}'); delete m[t]; setSetting('descadastro_meta', JSON.stringify(m));
+  res.json({ ok: true });
+});
 commandRouter.get('/followup-auto', async (_req, res) => {
   const { configFollowup, ROTULO_ETAPA, TEXTOS_PADRAO } = await import('../vendas/cadencia');
   const { getSetting, getDb } = await import('../memory/db');

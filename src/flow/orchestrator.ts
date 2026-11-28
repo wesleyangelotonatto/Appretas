@@ -19,6 +19,7 @@ import {
 import { transcribeAudio } from '../classifier/groq';
 import { detectAppointment } from './appointmentDetector';
 import { texto, MSG_ASSISTENTE_VIRTUAL_PADRAO } from '../textos/textos';
+import { pedidoDeDescadastro, descadastrar, descadastrado } from '../vendas/disparo';
 import { posicaoVendas, posicaoParaLead, secretariaLigada, ehDaFuncaoVendas, redigirVendas, revisar, atualizarPerfilENota } from '../vendas/vendas';
 import { fichaDoCRM, registrarNaFicha , enviarTranscricaoAoCRM } from '../integrations/crm';
 
@@ -236,6 +237,20 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     // 5. SEMPRE salva a mensagem do cliente e emite para o painel
     saveMessage(phone, 'client', textBody, mediaUrl);
     io?.emit('message', { phone, role: 'client', body: textBody, mediaUrl, timestamp: Date.now() });
+
+    // Descadastro (4.11): pedido expresso de parar sai de todas as rotinas na hora, com confirmação.
+    // Exclusão de dados (LGPD): também marca "exclusão solicitada" e cria tarefa para o Wesley.
+    const pedidoSair = textBody ? pedidoDeDescadastro(textBody) : null;
+    if (pedidoSair && !descadastrado(phone)) {
+      descadastrar(phone, pedidoSair);
+      registrarNaFicha(phone, { tipo: 'descadastro', motivo: pedidoSair, frase: textBody.slice(0, 300) }).catch(() => {});
+      const conf = pedidoSair === 'exclusao'
+        ? 'Tudo certo, registrei o seu pedido. Não vou mais mandar mensagens automáticas, e o Dr. Wesley vai cuidar da exclusão dos seus dados. Se precisar de algo, é só chamar aqui.'
+        : 'Tudo certo, não vou mais mandar mensagens automáticas. Se precisar de algo, é só chamar aqui que eu atendo.';
+      await sendMessage(phone, conf, { rotulo: 'confirmação de descadastro' });
+      saveMessage(phone, 'iara', conf);
+      return;
+    }
 
     // Em calibragem, as duas travas abaixo não valem: nelas o motivo para não
     // redigir é "seria uma resposta desperdiçada". Em calibragem a resposta É o

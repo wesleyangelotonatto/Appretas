@@ -4,7 +4,7 @@
 // Lead que respondeu reinicia a cadência a partir da última fala dele.
 import { getDb } from '../memory/db';
 import { sugerirEtapa, fichaDoCRM, registrarNaFicha } from '../integrations/crm';
-import { sendMessage } from '../responder/send';
+import { enviarProativo, descadastrado } from './disparo';
 import { saveMessage, savePendingApproval } from '../memory/db';
 
 import { criarMensagem } from '../ia';
@@ -97,6 +97,7 @@ export async function rodarCadencias(): Promise<{ enviados: number; analisados: 
     const msgs = db.prepare(`SELECT phone, role, body, created_at FROM messages WHERE phone IN (${ph}) ORDER BY created_at`).all(...fones) as any[];
     if (!msgs.length) continue;
     const phone = msgs[msgs.length - 1].phone;
+    if (descadastrado(phone)) continue;
     const ultCliente = [...msgs].reverse().find(m => m.role === 'client');
     const ultimo = msgs[msgs.length - 1];
     if (!ultCliente || ultimo.role === 'client') continue; // lead falou por último: é resposta, não follow-up
@@ -132,7 +133,8 @@ export async function rodarCadencias(): Promise<{ enviados: number; analisados: 
         db.prepare('INSERT INTO vendas_toques (phone, cadencia, indice, base, status) VALUES (?, ?, ?, ?, ?)').run(phone, chaveCad, feitos, base, 'aprovacao');
         continue;
       }
-      const s = await sendMessage(phone, p.texto);
+      const s = await enviarProativo(phone, p.texto, { prioridade: 'lead_ativo', tipo: 'followup', retomada: feitos === 0 });
+      if (!['enviado', 'na_fila'].includes(s.status)) { if (s.status === 'freio' || s.status === 'limite') break; continue; }
       db.prepare('INSERT INTO vendas_toques (phone, cadencia, indice, base, status) VALUES (?, ?, ?, ?, ?)').run(phone, chaveCad, feitos, base, s.status);
       if (s.status === 'enviado' || s.status === 'na_fila') {
         saveMessage(phone, 'iara', p.texto);
@@ -174,7 +176,8 @@ async function cobrarDocumentos(leads: Array<{ tel: string; nome: string | null 
     const nome = (lead.nome || ficha?.nome || '').split(' ')[0];
     const texto = (nome ? TEXTO_COBRANCA.replace('{nome}', nome) : TEXTO_COBRANCA.replace('Oi, {nome}!', 'Oi!')).replace('{documento}', docTxt);
     try {
-      const s = await sendMessage(phone, texto);
+      const s = await enviarProativo(phone, texto, { prioridade: 'lead_ativo', tipo: 'cobranca_docs' });
+      if (!['enviado', 'na_fila'].includes(s.status)) { if (s.status === 'freio' || s.status === 'limite') break; continue; }
       db.prepare('INSERT INTO vendas_toques (phone, cadencia, indice, base, status) VALUES (?, ?, ?, ?, ?)').run(phone, 'docs', feitos, base, s.status);
       if (s.status === 'enviado' || s.status === 'na_fila') {
         saveMessage(phone, 'iara', texto); enviados++;
