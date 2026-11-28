@@ -1,10 +1,11 @@
-// Cadências de follow-up de leads (plano 5.1). SÓ funcionam com a função Vendas LIGADA;
-// em treino ou desligada nada acontece (4.4.1: treino não dispara follow-up).
+// Cadências de follow-up de leads (plano 5.1). Vendas LIGADA: envia; em TREINO cada toque vira
+// rascunho para aprovação; DESLIGADA: nada acontece.
 // Cada toque traz algo novo, passa pelo revisor e respeita 08h–21h e a pausa geral.
 // Lead que respondeu reinicia a cadência a partir da última fala dele.
 import { getDb } from '../memory/db';
 import { sugerirEtapa, fichaDoCRM, registrarNaFicha } from '../integrations/crm';
 import { enviarProativo, descadastrado } from './disparo';
+import { posicaoParaLead } from './vendas';
 import { saveMessage, savePendingApproval } from '../memory/db';
 
 import { criarMensagem } from '../ia';
@@ -133,6 +134,14 @@ export async function rodarCadencias(): Promise<{ enviados: number; analisados: 
         db.prepare('INSERT INTO vendas_toques (phone, cadencia, indice, base, status) VALUES (?, ?, ?, ?, ?)').run(phone, chaveCad, feitos, base, 'aprovacao');
         continue;
       }
+      // Função Vendas (4.4.1): desligada não manda; em treino o toque vira rascunho para aprovação
+      const modo = posicaoParaLead(phone, null);
+      if (modo === 'desligada') continue;
+      if (modo === 'treino') {
+        savePendingApproval(phone, p.texto, JSON.stringify({ funcao: 'vendas', modo: 'follow-up', etapaAtual: lead.etapa, etapaSugerida: t.depois || null, regra: regra + ' (treino)', mensagemCliente: ultCliente.body.slice(0, 300) }));
+        db.prepare('INSERT INTO vendas_toques (phone, cadencia, indice, base, status) VALUES (?, ?, ?, ?, ?)').run(phone, chaveCad, feitos, base, 'aprovacao');
+        continue;
+      }
       const s = await enviarProativo(phone, p.texto, { prioridade: 'lead_ativo', tipo: 'followup', retomada: feitos === 0 });
       if (!['enviado', 'na_fila'].includes(s.status)) { if (s.status === 'freio' || s.status === 'limite') break; continue; }
       db.prepare('INSERT INTO vendas_toques (phone, cadencia, indice, base, status) VALUES (?, ?, ?, ?, ?)').run(phone, chaveCad, feitos, base, s.status);
@@ -176,6 +185,13 @@ async function cobrarDocumentos(leads: Array<{ tel: string; nome: string | null 
     const nome = (lead.nome || ficha?.nome || '').split(' ')[0];
     const texto = (nome ? TEXTO_COBRANCA.replace('{nome}', nome) : TEXTO_COBRANCA.replace('Oi, {nome}!', 'Oi!')).replace('{documento}', docTxt);
     try {
+      const modo = posicaoParaLead(phone, null);
+      if (modo === 'desligada') continue;
+      if (modo === 'treino') {
+        savePendingApproval(phone, texto, JSON.stringify({ funcao: 'vendas', modo: 'follow-up', etapaAtual: '05', regra: 'Cobrança de documentos nº ' + (feitos + 1) + ' (treino)', mensagemCliente: ultCliente.body.slice(0, 300) }));
+        db.prepare('INSERT INTO vendas_toques (phone, cadencia, indice, base, status) VALUES (?, ?, ?, ?, ?)').run(phone, 'docs', feitos, base, 'aprovacao');
+        continue;
+      }
       const s = await enviarProativo(phone, texto, { prioridade: 'lead_ativo', tipo: 'cobranca_docs' });
       if (!['enviado', 'na_fila'].includes(s.status)) { if (s.status === 'freio' || s.status === 'limite') break; continue; }
       db.prepare('INSERT INTO vendas_toques (phone, cadencia, indice, base, status) VALUES (?, ?, ?, ?, ?)').run(phone, 'docs', feitos, base, s.status);

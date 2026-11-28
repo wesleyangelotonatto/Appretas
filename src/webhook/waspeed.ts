@@ -40,6 +40,13 @@ function enfileirarPorContato(phone: string, tarefa: () => Promise<void>): Promi
 }
 
 webhookRouter.post('/', async (req: Request, res: Response) => {
+  // Token compartilhado com o CRM (que recebe do Waspeed e repassa): sem ele, qualquer um que
+  // soubesse a URL poderia forjar mensagens. Ativo quando WEBHOOK_TOKEN_IARA estiver definido.
+  const tk = process.env.WEBHOOK_TOKEN_IARA;
+  if (tk) {
+    const v = String(req.headers['x-webhook-token'] || req.query.token || '');
+    if (v.length !== tk.length || !require('crypto').timingSafeEqual(Buffer.from(v), Buffer.from(tk))) return res.status(401).json({ erro: 'token inválido' });
+  }
   try {
     const payload = req.body;
 

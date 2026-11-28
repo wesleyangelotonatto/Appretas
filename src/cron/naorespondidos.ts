@@ -166,7 +166,9 @@ export async function cronNaoRespondidos(): Promise<void> {
   const conversas = getConversasSemResposta();
   let enviados = 0;
 
+  const { descadastrado } = await import('../vendas/disparo');
   for (const conv of conversas) {
+    if (descadastrado(conv.phone)) continue; // pediu para parar (4.11)
     // Ignora se a IA avaliar que o cliente não está de fato aguardando resposta
     const precisa = await precisaDeAviso(conv.phone, conv.ultima_msg_body || '');
     if (!precisa) {

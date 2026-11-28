@@ -8,6 +8,7 @@ const saiu = (status: string) => status === 'enviado' || status === 'na_fila';
 export async function cronFollowUps(): Promise<void> {
   // Follow-ups só saem em dias úteis, das 08h às 21h; fora disso ficam para a próxima janela
   if (!dentroDaJanelaComercial()) return;
+  if (!(await import('../vendas/vendas')).secretariaLigada()) return; // Secretária desligada (4.4)
 
   // ─── Follow-ups legados (simples) ──────────────────────────────────────────
   const legacyDue = getDueFollowUps();

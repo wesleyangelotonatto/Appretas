@@ -705,6 +705,16 @@ commandRouter.post('/vendas', async (req, res) => {
   definirPosicaoVendas(p as any, (req as any).usuario?.login || 'painel');
   res.json({ ok: true, posicao: p });
 });
+// Envio de iniciativa do escritório vindo do CRM (lembrete da agenda etc.): passa pela pausa,
+// descadastro, limites, intervalo e janela (5.4)
+commandRouter.post('/enviar-proativo', async (req, res) => {
+  const { enviarProativo } = await import('../vendas/disparo');
+  const { phone, message, prioridade, tipo } = req.body || {};
+  if (!phone || !message) return res.status(400).json({ erro: 'phone e message' });
+  const r = await enviarProativo(String(phone), String(message), { prioridade: ['lead_ativo', 'posvenda', 'campanha'].includes(prioridade) ? prioridade : 'posvenda', tipo: String(tipo || 'crm') });
+  if (r.status === 'enviado' || r.status === 'na_fila') saveMessage(String(phone), 'iara', String(message));
+  res.json({ ok: r.status === 'enviado' || r.status === 'na_fila', ...r });
+});
 commandRouter.get('/funcao-secretaria', async (_req, res) => {
   const { secretariaLigada } = await import('../vendas/vendas');
   const { getSetting } = await import('../memory/db');
