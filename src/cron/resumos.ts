@@ -310,5 +310,6 @@ export async function cronDiarioManha(): Promise<void> {
   const periodo = diaAnteriorSaoPaulo();
   try { await cronResumosDiarios(periodo); }
   catch (err) { console.error('[cron-manha] erro nos resumos:', err); }
-  await cronRelatorioWesley(periodo);
+  // O relatório passou para o CRM (7.1, item 19); a Iara segue fazendo os resumos
+  if (process.env.RELATORIO_PELO_CRM !== 'true') await cronRelatorioWesley(periodo);
 }
