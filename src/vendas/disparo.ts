@@ -44,7 +44,17 @@ export function pedidoDeDescadastro(texto: string): 'parar' | 'exclusao' | null 
   return null;
 }
 
-// ===== Limites e freios (5.4) =====
+// ===== Limites e freios (5.4) — editáveis na tela Follow-up =====
+export interface ConfigDisparo { limite: number; limiteLeads: number; intervaloMin: number; intervaloMax: number; inicio: number; fim: number; falhasFreio: number }
+export const PADRAO_DISPARO: ConfigDisparo = { limite: 30, limiteLeads: 50, intervaloMin: 3, intervaloMax: 10, inicio: 8, fim: 21, falhasFreio: 3 };
+export function configDisparo(): ConfigDisparo {
+  let c: any = {}; try { c = JSON.parse(getSetting('disparo_config') || '{}'); } catch { /* padrão */ }
+  const n = (k: keyof ConfigDisparo, min: number, max: number) => { const v = Number(c[k]); return isFinite(v) && v >= min && v <= max ? v : PADRAO_DISPARO[k]; };
+  const r = { limite: n('limite', 1, 200), limiteLeads: n('limiteLeads', 1, 300), intervaloMin: n('intervaloMin', 1, 120), intervaloMax: n('intervaloMax', 1, 240), inicio: n('inicio', 0, 23), fim: n('fim', 1, 24), falhasFreio: n('falhasFreio', 1, 20) };
+  if (r.intervaloMax < r.intervaloMin) r.intervaloMax = r.intervaloMin;
+  return r;
+}
+export function salvarConfigDisparo(c: Partial<ConfigDisparo>) { setSetting('disparo_config', JSON.stringify({ ...configDisparo(), ...c })); return configDisparo(); }
 export function consumoHoje() {
   tabela();
   const db = getDb(), d = hoje();
@@ -52,7 +62,8 @@ export function consumoHoje() {
   const ini = Math.floor(Date.parse(d + 'T00:00:00-03:00') / 1000);
   const recebidas = (db.prepare("SELECT COUNT(*) n FROM messages WHERE role = 'client' AND created_at >= ?").get(ini) as any).n;
   const freio = JSON.parse(getSetting('disparo_freio') || 'null');
-  return { dia: d, enviados, recebidas, limite: 30, limiteLeads: 50, freio };
+  const cf = configDisparo();
+  return { dia: d, enviados, recebidas, limite: cf.limite, limiteLeads: cf.limiteLeads, freio, config: cf };
 }
 
 function parecida(a: string, b: string): boolean {
@@ -88,19 +99,19 @@ export async function enviarProativo(phone: string, texto: string, o: { priorida
   // Item 3: proativo só em dias úteis 08h–21h para não-leads; leads 08h–21h todo dia (sem madrugada)
   const agora = new Date(new Date().toLocaleString('en-US', { timeZone: SP }));
   const h = agora.getHours(), ds = agora.getDay();
-  if (h < 8 || h >= 21) return { status: 'fora_da_janela' };
+  if (h < c.config.inicio || h >= c.config.fim) return { status: 'fora_da_janela' };
   if (o.prioridade !== 'lead_ativo' && (ds === 0 || ds === 6)) return { status: 'fora_da_janela' };
 
   const r: ResultadoEnvio = await sendMessage(phone, texto);
   db.prepare('INSERT INTO disparos (phone, dia, prioridade, tipo, texto, status) VALUES (?, ?, ?, ?, ?, ?)').run(phone, d, o.prioridade, o.tipo, texto.slice(0, 2000), r.status);
-  setSetting('disparo_proximo_em', String(Date.now() + (3 + Math.random() * 7) * 60000));
+  setSetting('disparo_proximo_em', String(Date.now() + (c.config.intervaloMin + Math.random() * (c.config.intervaloMax - c.config.intervaloMin)) * 60000));
   // Item 8: freio automático após 3 falhas seguidas
   // "na_fila" = o Waspeed não aceitou e a mensagem ficou retida para reenviar
   if (r.status === 'enviado') setSetting('disparo_falhas', '0');
   else if (r.status === 'na_fila') {
     const f = Number(getSetting('disparo_falhas') || 0) + 1;
     setSetting('disparo_falhas', String(f));
-    if (f >= 3) {
+    if (f >= c.config.falhasFreio) {
       setSetting('disparo_freio', JSON.stringify({ em: Date.now(), motivo: '3 falhas seguidas de envio no Waspeed' }));
       const PH = process.env.PHONE_WESLEY || '5544999110862';
       sendMessage(PH, '⚠️ Envios automáticos (follow-up e outros) PARADOS: 3 falhas seguidas no Waspeed. Confira a sessão do WhatsApp e solte o freio no painel (Follow-up automático).', { assinar: false, interno: true, rotulo: 'aviso de sistema' }).catch(() => {});

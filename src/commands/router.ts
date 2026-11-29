@@ -789,6 +789,12 @@ commandRouter.get('/disparos', async (_req, res) => {
   const { getSetting } = await import('../memory/db');
   res.json({ ...consumoHoje(), descadastrados: JSON.parse(getSetting('descadastro_meta') || '{}') });
 });
+commandRouter.post('/disparos/config', async (req, res) => {
+  const { salvarConfigDisparo } = await import('../vendas/disparo');
+  const b = req.body || {}, c: any = {};
+  for (const k of ['limite', 'limiteLeads', 'intervaloMin', 'intervaloMax', 'inicio', 'fim', 'falhasFreio']) if (b[k] !== undefined && b[k] !== '') c[k] = Number(b[k]);
+  res.json({ ok: true, config: salvarConfigDisparo(c) });
+});
 commandRouter.post('/disparos/soltar-freio', async (_req, res) => { (await import('../vendas/disparo')).soltarFreio(); res.json({ ok: true }); });
 commandRouter.post('/disparos/recadastrar', async (req, res) => {
   const { recadastrar } = await import('../vendas/disparo');

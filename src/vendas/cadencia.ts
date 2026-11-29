@@ -183,7 +183,8 @@ async function cobrarDocumentos(leads: Array<{ tel: string; nome: string | null 
     const lista = docs.faltam.slice(0, 3);
     const docTxt = (lista.length > 1 ? 'dos documentos que faltam: ' + lista.slice(0, -1).join(', ') + ' e ' + lista[lista.length - 1] : 'do documento que falta: ' + lista[0]);
     const nome = (lead.nome || ficha?.nome || '').split(' ')[0];
-    const texto = (nome ? TEXTO_COBRANCA.replace('{nome}', nome) : TEXTO_COBRANCA.replace('Oi, {nome}!', 'Oi!')).replace('{documento}', docTxt);
+    const modelo = (await import('../textos/textos')).texto('cobranca.documentos', TEXTO_COBRANCA);
+    const texto = (nome ? modelo.replace(/\{nome\}/g, nome) : modelo.replace(/,?\s*\{nome\}/g, '')).replace(/\{documento\}/g, docTxt);
     try {
       const modo = posicaoParaLead(phone, null);
       if (modo === 'desligada') continue;
