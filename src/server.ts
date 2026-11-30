@@ -37,6 +37,7 @@ app.use(exigirLogin);
 // tela exigia Ctrl+F5 para aparecer, o que já causou confusão (botão novo
 // publicado e invisível na tela). Agora o HTML é sempre revalidado.
 app.use(express.static(path.join(__dirname, '../public'), {
+  index: false, // "/" passa pela rota abaixo (painel único)
   setHeaders: (res, caminho) => {
     if (caminho.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache, must-revalidate');
   },
@@ -201,7 +202,11 @@ app.get('/health', (_req, res) => res.json({
   timestamp: new Date().toISOString()
 }));
 
-app.get('/', (_req, res) => {
+app.get('/', (req, res) => {
+  // Painel único (7.17): quem abre o endereço antigo vai para o CRM, onde estão a Iara e o CRM juntos.
+  // Pelo repasse do CRM (x-api-key) ou com ?direto=1 (CRM fora do ar), abre aqui mesmo.
+  const unico = process.env.PAINEL_UNICO_URL;
+  if (unico && !req.headers['x-api-key'] && req.query.direto !== '1') return res.redirect(unico.replace(/\/$/, '') + '/iara');
   res.sendFile(path.join(__dirname, '../public/index.html'));
 });
 
