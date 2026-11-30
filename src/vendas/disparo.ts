@@ -39,6 +39,7 @@ const RX_PARAR = /\b(par[ae]m? de (me )?(mandar|enviar)|n[aã]o (quero|desejo) (
 const RX_EXCLUSAO = /\b(apag(ue|uem|ar)|exclu(a|am|ir)|delet(e|em|ar)|remov(a|am|er))\b.{0,30}\b(meus? dados|minhas? informa|meu cadastro|meus documentos)|\blgpd\b/i;
 export function pedidoDeDescadastro(texto: string): 'parar' | 'exclusao' | null {
   if (RX_EXCLUSAO.test(texto)) return 'exclusao';
+  try { if (require('../config/ajustes').contemDaLista('parar', texto)) return 'parar'; } catch { /* sem ajustes */ }
   // "pare de mandar o boleto" fala de cobrança, não de descadastro
   if (RX_PARAR.test(texto) && !/boleto|cobran|parcela|fatura|juros/i.test(texto)) return 'parar';
   return null;
@@ -113,7 +114,7 @@ export async function enviarProativo(phone: string, texto: string, o: { priorida
     setSetting('disparo_falhas', String(f));
     if (f >= c.config.falhasFreio) {
       setSetting('disparo_freio', JSON.stringify({ em: Date.now(), motivo: '3 falhas seguidas de envio no Waspeed' }));
-      const PH = process.env.PHONE_WESLEY || '5544999110862';
+      const PH = (await import('../config/ajustes')).numero('wesley');
       sendMessage(PH, '⚠️ Envios automáticos (follow-up e outros) PARADOS: 3 falhas seguidas no Waspeed. Confira a sessão do WhatsApp e solte o freio no painel (Follow-up automático).', { assinar: false, interno: true, rotulo: 'aviso de sistema' }).catch(() => {});
     }
   }

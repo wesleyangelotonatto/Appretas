@@ -5,7 +5,7 @@ import { detectAppointment } from '../flow/appointmentDetector';
 export const webhookRouter = Router();
 
 // Número do agendador eletrônico — nunca tratado como cliente (normalizado, ver normalizePhone)
-const AGENDADOR_PHONE = process.env.AGENDADOR_PHONE || '554488596158';
+import { numero as numeroAjuste } from '../config/ajustes';
 
 // Tipos que representam uma mensagem escrita/gravada por uma pessoa. Qualquer
 // outro tipo vindo do WhatsApp é aviso de sistema e não deve virar atendimento.
@@ -173,7 +173,7 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
 
     // Número do agendador eletrônico: nunca é tratado como cliente, só recebe a notificação
     // automática de compromisso (ver appointmentDetector.ts) — qualquer mensagem vinda dele é ignorada
-    if (phone === AGENDADOR_PHONE) {
+    if (phone === numeroAjuste('agendador')) {
       console.log('[webhook] ignorado — mensagem do número agendador:', phone);
       return;
     }

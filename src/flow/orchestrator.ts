@@ -19,6 +19,7 @@ import {
 import { transcribeAudio } from '../classifier/groq';
 import { detectAppointment } from './appointmentDetector';
 import { texto, MSG_ASSISTENTE_VIRTUAL_PADRAO } from '../textos/textos';
+import { contemDaLista } from '../config/ajustes';
 import { pedidoDeDescadastro, descadastrar, descadastrado } from '../vendas/disparo';
 import { posicaoVendas, posicaoParaLead, secretariaLigada, ehDaFuncaoVendas, redigirVendas, revisar, atualizarPerfilENota } from '../vendas/vendas';
 import { fichaDoCRM, registrarNaFicha , enviarTranscricaoAoCRM } from '../integrations/crm';
@@ -154,7 +155,7 @@ function isEncerramento(text: string): boolean {
   const linhas = text.split('\n').map(l => l.trim()).filter(Boolean);
   const ultima = linhas[linhas.length - 1];
   if (!ultima) return false;
-  return ENCERRAMENTOS_RE.some(re => re.test(ultima));
+  return ENCERRAMENTOS_RE.some(re => re.test(ultima)) || contemDaLista('encerramento', ultima);
 }
 
 // Palavras-chave de reclamação para gerar alerta prioritário
@@ -492,7 +493,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     }
 
     // 9. Detecta reclamação e alerta Wesley com prioridade
-    const isReclamacao = RECLAMACAO_KEYWORDS.some(k => textBody.toLowerCase().includes(k));
+    const isReclamacao = RECLAMACAO_KEYWORDS.some(k => textBody.toLowerCase().includes(k)) || contemDaLista('reclamacao', textBody);
     if (isReclamacao) {
       io?.emit('alert', {
         phone,
@@ -544,8 +545,8 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
       return;
     }
 
-    const pedidoPix = PEDIDO_PIX.test(textBody);
-    const pedidoEmail = !pedidoPix && PEDIDO_EMAIL.test(textBody);
+    const pedidoPix = PEDIDO_PIX.test(textBody) || contemDaLista('pix', textBody);
+    const pedidoEmail = !pedidoPix && (PEDIDO_EMAIL.test(textBody) || contemDaLista('email', textBody));
     if (pedidoPix || pedidoEmail) {
       await deliverOrQueue(phone, pedidoPix ? texto('fixa.pix', MSG_PIX) : texto('fixa.email', MSG_EMAIL), pedidoPix ? 'pedido_pix' : 'pedido_email', io, contact?.name);
       return;

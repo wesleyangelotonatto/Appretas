@@ -4,7 +4,7 @@ import { saveMessage } from '../memory/db';
 import { sendMessage } from '../responder/send';
 
 
-const WESLEY_NUMERO = process.env.WESLEY_NUMERO || '5544988596158';
+import { numero as numeroAjuste } from '../config/ajustes';
 
 // Dedup: evita processar o mesmo (telefone+corpo) duas vezes em 2 minutos
 const recentDetections = new Map<string, number>();
@@ -123,7 +123,7 @@ Responda APENAS com JSON válido:
 
   // 4. Notifica o agendador eletrônico
   try {
-    await sendMessage(WESLEY_NUMERO, `Agendar compromisso com ${name} em ${dateLabel}`, { assinar: false, interno: true });
+    await sendMessage(numeroAjuste('agenda'), `Agendar compromisso com ${name} em ${dateLabel}`, { assinar: false, interno: true });
   } catch (err) {
     console.error('[agenda] erro ao notificar agendador:', err);
   }

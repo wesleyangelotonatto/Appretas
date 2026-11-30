@@ -228,8 +228,18 @@ io.on('connection', (socket) => {
 const TZ = process.env.TZ_APP || 'America/Sao_Paulo';
 
 // Cron jobs
-cron.schedule('0 8 * * 1-5', () => cronAudiencias(), { timezone: TZ });   // seg-sex 08h (audiências + prazos)
-cron.schedule('0 8 * * 1-5', () => cronPrazos(), { timezone: TZ });        // seg-sex 08h
+// Rotinas diárias no horário de "Ajustes da Iara" (tela): audiências, prazos, resumos, ausência, backup e aprendizado
+setInterval(() => {
+  import('./config/ajustes').then(a => {
+    a.iniciarRotinas();
+    if (a.rotinaDevida('audiencias')) cronAudiencias();
+    if (a.rotinaDevida('prazos')) cronPrazos();
+    if (a.rotinaDevida('manha')) cronDiarioManha().catch(err => console.error('[cron-manha] erro:', err));
+    if (a.rotinaDevida('ausencia')) cronAusenciaPendentes();
+    if (a.rotinaDevida('backup')) import('./cron/backup').then(m => m.executarBackup()).catch(err => console.error('[backup] erro:', err));
+    if (a.rotinaDevida('aprendizado')) import('./vendas/aprendizado').then(({ destilar }) => destilar()).then(r => console.log(`[aprendizado] ${r.propostas} lição(ões) e ${r.roteiros} roteiro(s) propostos`)).catch(err => console.error('[aprendizado] erro:', err));
+  }).catch(err => console.error('[rotinas] erro:', err));
+}, 60 * 1000);
 cron.schedule('0 * * * *', () => cronFollowUps(), { timezone: TZ });       // a cada hora
 // Avisos de "não esquecemos": DESLIGADO. Disparou três vezes para clientes que não
 // aguardavam resposta. Decidir automaticamente quem está esperando retorno se mostrou
@@ -244,8 +254,6 @@ if (process.env.AVISOS_NAO_RESPONDIDOS === 'true') {
 }
 // Todo dia às 06h: resumos de cada conversa do dia anterior (nota Waspeed + Drive + banco)
 // e, em seguida, o relatório consolidado para o Wesley — ordem garantida na mesma rotina
-cron.schedule('0 6 * * *', () => { cronDiarioManha().catch(err => console.error('[cron-manha] erro:', err)); }, { timezone: TZ });
-cron.schedule('0 7 * * *', () => cronAusenciaPendentes(), { timezone: TZ }); // todo dia às 07h — entrega avisos de ausência pendentes
 // A cada minuto: responde as conversas cuja janela de agrupamento venceu. É o
 // que torna a janela resistente a reinício — ao subir, a primeira passagem
 // recolhe o que venceu enquanto o processo estava fora do ar.
@@ -263,9 +271,6 @@ setInterval(() => {
 }, 60 * 1000);
 
 // 03h: backup diário do banco, com teste de restauração e cópia no Drive
-cron.schedule('0 3 * * *', () => {
-  import('./cron/backup').then(m => m.executarBackup()).catch(err => console.error('[backup] erro:', err));
-}, { timezone: TZ });
 
 // A cada 10 min: vigia (Waspeed, recebimento de mensagens, CRM)
 // Follow-up automático de leads (5.1): só age com o botão "Follow-up automático" ligado
@@ -281,11 +286,6 @@ cron.schedule('*/10 * * * *', () => {
 }, { timezone: TZ });
 
 // Aprendizado contínuo (4.12): destilação noturna às 2h — só PROPÕE lições; o Wesley aprova
-cron.schedule('0 2 * * *', () => {
-  import('./vendas/aprendizado').then(({ destilar }) => destilar())
-    .then(r => console.log(`[aprendizado] ${r.propostas} lição(ões) e ${r.roteiros} roteiro(s) propostos`))
-    .catch(err => console.error('[aprendizado] erro:', err));
-}, { timezone: TZ });
 cron.schedule('30 3 * * *', async () => {                                    // todo dia às 03h30 — limpa IDs de eventos antigos
   const { limparEventosAntigos } = await import('./memory/db');
   limparEventosAntigos();

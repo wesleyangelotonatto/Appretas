@@ -1,0 +1,39 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ajustes da Iara</title>
+<style>
+:root{--bg:#0f1419;--card:#1a2129;--borda:#2d3748;--txt:#e6e6e6;--mut:#a0aec0;--az:#63b3ed;--vd:#68d391;--vm:#fc8181}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,sans-serif;font-size:14px}
+header{display:flex;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--borda);flex-wrap:wrap}header h1{font-size:18px;margin:0}
+a{color:var(--az);text-decoration:none}.mut{color:var(--mut);font-size:12px}main{max-width:900px;margin:0 auto;padding:16px}
+.bloco{background:var(--card);border:1px solid var(--borda);border-radius:10px;padding:14px;margin-bottom:12px}
+textarea,input{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--borda);border-radius:6px;padding:7px;font:inherit}
+textarea{min-height:60px}button{background:#3182ce;color:#fff;border:0;border-radius:6px;padding:9px 14px;cursor:pointer;font:inherit;margin:6px 6px 0 0}
+button.sec{background:#4a5568}.liga{font-size:16px;padding:12px 18px}.on{background:#276749}.off{background:#9b2c2c}
+.toque{display:grid;grid-template-columns:70px 1fr;gap:8px;margin:6px 0}label.chk{display:inline-flex;gap:6px;align-items:center;margin:4px 14px 4px 0}
+details summary{cursor:pointer;font-weight:600;padding:6px 0}
+</style></head><body>
+<header><a href="/iara">← Painel da Iara</a><h1>Ajustes da Iara</h1><span style="flex:1"></span></header>
+<main>
+<div class="bloco"><h3 style="margin-top:0">Telefones</h3><div id="nums"></div></div>
+<div class="bloco"><h3 style="margin-top:0">Horários das rotinas diárias</h3><p class="mut">Rodam uma vez por dia, a partir do horário escolhido. Avisos de audiência e prazo só em dias úteis.</p><div id="hrs" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px"></div></div>
+<div class="bloco"><h3 style="margin-top:0">Palavras que a Iara reconhece</h3><p class="mut">Somam-se às que já vêm prontas. Uma palavra ou expressão por linha.</p><div id="lst" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px"></div></div>
+<button onclick="salvar()">Salvar ajustes</button> <span id="msg" class="mut"></span>
+<div class="bloco" style="margin-top:16px"><h3 style="margin-top:0">Manutenção</h3><p class="mut">Ações que antes só rodavam sozinhas no horário.</p>
+<button class="sec" onclick="man('backup',this)">Fazer backup agora</button><button class="sec" onclick="man('resumos',this)">Gerar resumos de ontem</button><button class="sec" onclick="man('avisos',this)">Buscar audiências e prazos agora</button><button class="sec" onclick="man('monitor',this)">Checar a situação dos sistemas</button>
+<button class="sec" onclick="custo(this)">Gasto com IA do mês</button>
+<div id="manRes" class="mut" style="margin-top:8px;white-space:pre-wrap"></div></div>
+</main>
+<script>
+var D=null;
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+async function api(u,b){var r=await fetch(u,b?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}:{});if(r.status===401){location.href="/login";throw 0;}return r.json();}
+async function carregar(){D=await api("/command/ajustes");
+  document.getElementById("nums").innerHTML=Object.keys(D.numeros).map(function(k){var n=D.numeros[k];return '<label class="mut" style="display:block;margin:6px 0">'+esc(n.rotulo)+'<input data-n="'+k+'" value="'+esc(n.valor)+'" placeholder="'+esc(n.padrao)+'"></label>';}).join("");
+  document.getElementById("hrs").innerHTML=Object.keys(D.horarios).map(function(k){var h=D.horarios[k];return '<label class="mut">'+esc(h.rotulo)+(h.uteis?' (dias úteis)':'')+'<input type="time" data-h="'+k+'" value="'+esc(h.valor)+'"></label>';}).join("");
+  document.getElementById("lst").innerHTML=Object.keys(D.listas).map(function(k){var l=D.listas[k];return '<label class="mut">'+esc(l.rotulo)+'<textarea data-l="'+k+'">'+esc(l.valor.join("\n"))+'</textarea></label>';}).join("");}
+async function salvar(){var b={numeros:{},horarios:{},listas:{}};document.querySelectorAll("[data-n]").forEach(function(e){b.numeros[e.dataset.n]=e.value;});document.querySelectorAll("[data-h]").forEach(function(e){b.horarios[e.dataset.h]=e.value;});document.querySelectorAll("[data-l]").forEach(function(e){b.listas[e.dataset.l]=e.value.split("\n");});
+  var r=await api("/command/ajustes",b);document.getElementById("msg").textContent=r.erro||"Salvo.";if(!r.erro)carregar();}
+async function man(a,b){var t=b.textContent;b.disabled=true;b.textContent="Rodando…";var r=await api("/command/manutencao/"+a,{});b.disabled=false;b.textContent=t;document.getElementById("manRes").textContent=r.erro?"Erro: "+r.erro:t+": feito."+(r.status?" "+Object.keys(r.status.verificacoes||{}).map(function(k){return k+": "+(r.status.verificacoes[k].ok?"ok":r.status.verificacoes[k].detalhe);}).join(" · "):"");}
+async function custo(b){var r=await api("/command/custo-ia");document.getElementById("manRes").textContent=JSON.stringify(r,null,1).slice(0,1500);}
+carregar();
+</script></body></html>

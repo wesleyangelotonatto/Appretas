@@ -715,6 +715,19 @@ commandRouter.post('/enviar-proativo', async (req, res) => {
   if (r.status === 'enviado' || r.status === 'na_fila') saveMessage(String(phone), 'iara', String(message));
   res.json({ ok: r.status === 'enviado' || r.status === 'na_fila', ...r });
 });
+// Ajustes da Iara (telefones, horários das rotinas, listas de palavras) e manutenção
+commandRouter.get('/ajustes', async (_req, res) => res.json((await import('../config/ajustes')).tudo()));
+commandRouter.post('/ajustes', async (req, res) => { const r = (await import('../config/ajustes')).salvar(req.body || {}); res.status((r as any).erro ? 400 : 200).json(r); });
+commandRouter.post('/manutencao/:acao', async (req, res) => {
+  try {
+    const a = req.params.acao;
+    if (a === 'backup') { const m: any = await import('../cron/backup'); return res.json({ ok: true, r: await m.executarBackup() }); }
+    if (a === 'resumos') { const m: any = await import('../cron/resumos'); await m.cronResumosDiarios(); return res.json({ ok: true }); }
+    if (a === 'monitor') { const m: any = await import('../cron/monitor'); await m.executarMonitor(); return res.json({ ok: true, status: m.statusAtual() }); }
+    if (a === 'avisos') { const m: any = await import('../flow/avisos'); return res.json({ ok: true, r: await m.gerarAvisosParaConfirmacao() }); }
+    res.status(400).json({ erro: 'ação desconhecida' });
+  } catch (e) { res.status(500).json({ erro: (e as Error).message }); }
+});
 commandRouter.get('/funcao-secretaria', async (_req, res) => {
   const { secretariaLigada } = await import('../vendas/vendas');
   const { getSetting } = await import('../memory/db');

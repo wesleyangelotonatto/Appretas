@@ -3,7 +3,7 @@ import { getDb, salvarResumoDiario, getResumosDoDia } from '../memory/db';
 import { createNote, sendMessage } from '../responder/send';
 import { saveConversationSummary } from '../integrations/drive';
 
-const PHONE_WESLEY = process.env.PHONE_WESLEY || '5544999110862';
+import { numero as numeroAjuste } from '../config/ajustes';
 
 // Alerta no painel sem criar import circular com o servidor
 function alertarPainel(tipo: string, mensagem: string) {
@@ -290,7 +290,7 @@ export async function cronRelatorioWesley(periodo: PeriodoDia = diaAnteriorSaoPa
   const texto = partes.join('\n');
 
   try {
-    const r = await sendMessage(PHONE_WESLEY, texto, { assinar: false, rotulo: 'relatório diário', interno: true });
+    const r = await sendMessage(numeroAjuste('wesley'), texto, { assinar: false, rotulo: 'relatório diário', interno: true });
     if (r.status === 'enviado' || r.status === 'na_fila') {
       console.log(`[cron-relatorio] relatório ${r.status} — ${grupoCliente.length} p/ Wesley, ${grupoIara.length} p/ retorno cliente, ${grupoWesley.length} encerradas`);
     } else {

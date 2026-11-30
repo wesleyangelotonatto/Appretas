@@ -10,7 +10,8 @@ import { dentroDaJanelaComercial } from '../flow/janela';
 // Avisa no painel e no WhatsApp do Wesley na primeira falha confirmada (2 seguidas)
 // e de novo quando volta. Sem repetir o aviso a cada 10 minutos.
 
-const PHONE_WESLEY = () => process.env.PHONE_WESLEY || '5544999110862';
+import { numero as numeroAjuste } from '../config/ajustes';
+const PHONE_WESLEY = () => numeroAjuste('wesley');
 const HORAS_SILENCIO = () => parseFloat(process.env.MONITOR_HORAS_SILENCIO_WEBHOOK || '3');
 
 let ultimoEventoWebhook = Date.now(); // ao subir, conta a partir do início
