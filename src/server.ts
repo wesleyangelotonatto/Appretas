@@ -32,6 +32,12 @@ app.use(express.json({ limit: '200mb' }));
 // Login do painel (login único com o CRM). Webhook, /health, /status e a reconexão
 // do Google ficam públicos; todo o resto exige sessão.
 registrarRotasLogin(app);
+// Painel único: o endereço antigo leva direto ao CRM (antes do login daqui); ?direto=1 abre a Iara sozinha
+app.get('/', (req, res, next) => {
+  const unico = process.env.PAINEL_UNICO_URL;
+  if (unico && !req.headers['x-api-key'] && req.query.direto !== '1') return res.redirect(unico.replace(/\/$/, '') + '/iara');
+  next();
+});
 app.use(exigirLogin);
 // O painel é um arquivo só, e o navegador o guardava em cache: toda mudança de
 // tela exigia Ctrl+F5 para aparecer, o que já causou confusão (botão novo
