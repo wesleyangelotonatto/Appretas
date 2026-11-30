@@ -121,7 +121,10 @@ Responda APENAS com JSON válido:
   io?.emit('appointment', { phone, name, dateIso: info.dateIso, dateLabel, timestamp: Date.now() });
   console.log(`[agenda] atendimento registrado — ${name} — ${dateLabel}`);
 
-  // 4. Notifica o agendador eletrônico
+  // 4. Agendador eletrônico externo (robô de lembretes por WhatsApp, de set/2026): DESLIGADO por padrão
+  // desde 30/11 — a agenda oficial é a do CRM (passo 1b) e o Dr. Wesley não reconhece o número.
+  // Só volta a avisar se ele ligar em Ajustes da Iara.
+  if ((await import('../memory/db')).getSetting('avisar_agendador') !== '1') return;
   try {
     await sendMessage(numeroAjuste('agenda'), `Agendar compromisso com ${name} em ${dateLabel}`, { assinar: false, interno: true });
   } catch (err) {

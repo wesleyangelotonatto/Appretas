@@ -17,7 +17,9 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 <div class="bloco"><h3 style="margin-top:0">Quem a Iara atende</h3>
 <label class="chk" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="secLig" style="width:auto" onchange="mudarSec(this)"> Atender também os contatos que não são leads (clientes com processo: andamento, PIX, e-mail, avisos de prazo e audiência)</label>
 <p class="mut">Desmarcado, esses contatos ficam só registrados e os avisos de prazo, audiência e ausência não saem. Os leads seguem o seletor "Leads" do painel.</p></div>
-<div class="bloco"><h3 style="margin-top:0">Telefones</h3><div id="nums"></div></div>
+<div class="bloco"><h3 style="margin-top:0">Telefones</h3><div id="nums"></div>
+<label class="chk" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="agLig" style="width:auto" onchange="mudarAg(this)"> Avisar o agendador externo (robô de lembretes por WhatsApp) a cada compromisso detectado</label>
+<p class="mut">Desligado: os compromissos ficam só na Agenda do CRM e nenhum dado de cliente vai para esse número. As mensagens que o robô manda continuam sendo ignoradas pela Iara.</p></div>
 <div class="bloco"><h3 style="margin-top:0">Horários das rotinas diárias</h3><p class="mut">Rodam uma vez por dia, a partir do horário escolhido. Avisos de audiência e prazo só em dias úteis.</p><div id="hrs" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px"></div></div>
 <div class="bloco"><h3 style="margin-top:0">Palavras que a Iara reconhece</h3><p class="mut">Somam-se às que já vêm prontas. Uma palavra ou expressão por linha.</p><div id="lst" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px"></div></div>
 <button onclick="salvar()">Salvar ajustes</button> <span id="msg" class="mut"></span>
@@ -30,7 +32,7 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 var D=null;
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 async function api(u,b){var r=await fetch(u,b?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}:{});if(r.status===401){location.href="/login";throw 0;}return r.json();}
-async function carregar(){D=await api("/command/ajustes");
+async function carregar(){D=await api("/command/ajustes");document.getElementById("agLig").checked=!!D.avisarAgendador;
   document.getElementById("nums").innerHTML=Object.keys(D.numeros).map(function(k){var n=D.numeros[k];return '<label class="mut" style="display:block;margin:6px 0">'+esc(n.rotulo)+'<input data-n="'+k+'" value="'+esc(n.valor)+'" placeholder="'+esc(n.padrao)+'"></label>';}).join("");
   document.getElementById("hrs").innerHTML=Object.keys(D.horarios).map(function(k){var h=D.horarios[k];return '<label class="mut">'+esc(h.rotulo)+(h.uteis?' (dias úteis)':'')+'<input type="time" data-h="'+k+'" value="'+esc(h.valor)+'"></label>';}).join("");
   document.getElementById("lst").innerHTML=Object.keys(D.listas).map(function(k){var l=D.listas[k];return '<label class="mut">'+esc(l.rotulo)+'<textarea data-l="'+k+'">'+esc(l.valor.join("\n"))+'</textarea></label>';}).join("");}
@@ -38,6 +40,7 @@ async function salvar(){var b={numeros:{},horarios:{},listas:{}};document.queryS
   var r=await api("/command/ajustes",b);document.getElementById("msg").textContent=r.erro||"Salvo.";if(!r.erro)carregar();}
 async function man(a,b){var t=b.textContent;b.disabled=true;b.textContent="Rodando…";var r=await api("/command/manutencao/"+a,{});b.disabled=false;b.textContent=t;document.getElementById("manRes").textContent=r.erro?"Erro: "+r.erro:t+": feito."+(r.status?" "+Object.keys(r.status.verificacoes||{}).map(function(k){return k+": "+(r.status.verificacoes[k].ok?"ok":r.status.verificacoes[k].detalhe);}).join(" · "):"");}
 async function custo(b){var r=await api("/command/custo-ia");document.getElementById("manRes").textContent=JSON.stringify(r,null,1).slice(0,1500);}
+async function mudarAg(el){await api("/command/ajustes/agendador",{ligado:el.checked});document.getElementById("msg").textContent=el.checked?"Agendador externo: ligado.":"Agendador externo: desligado.";}
 async function carregarSec(){try{var j=await api("/command/funcao-secretaria");document.getElementById("secLig").checked=!!j.ligada;}catch(e){}}
 async function mudarSec(el){await api("/command/funcao-secretaria",{ligada:el.checked});document.getElementById("msg").textContent=el.checked?"A Iara volta a atender os demais contatos.":"Demais contatos: só registrar.";}
 carregar();carregarSec();

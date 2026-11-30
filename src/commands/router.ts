@@ -716,7 +716,8 @@ commandRouter.post('/enviar-proativo', async (req, res) => {
   res.json({ ok: r.status === 'enviado' || r.status === 'na_fila', ...r });
 });
 // Ajustes da Iara (telefones, horários das rotinas, listas de palavras) e manutenção
-commandRouter.get('/ajustes', async (_req, res) => res.json((await import('../config/ajustes')).tudo()));
+commandRouter.get('/ajustes', async (_req, res) => res.json({ ...(await import('../config/ajustes')).tudo(), avisarAgendador: getSetting('avisar_agendador') === '1' }));
+commandRouter.post('/ajustes/agendador', (req, res) => { setSetting('avisar_agendador', req.body?.ligado === true ? '1' : '0'); res.json({ ok: true, ligado: req.body?.ligado === true }); });
 commandRouter.post('/ajustes', async (req, res) => { const r = (await import('../config/ajustes')).salvar(req.body || {}); res.status((r as any).erro ? 400 : 200).json(r); });
 commandRouter.post('/manutencao/:acao', async (req, res) => {
   try {
