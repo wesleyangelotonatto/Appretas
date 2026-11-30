@@ -231,6 +231,9 @@
   <!-- COLUNA ESQUERDA -->
   <div class="col-left">
     <h2>Conversas</h2>
+    <div style="padding:8px 12px;border-bottom:1px solid var(--border);display:flex;gap:6px">
+      <input id="busca-conv" type="search" placeholder="Pesquisar nome, número ou palavra…" oninput="buscarConversas()" autocomplete="off" style="flex:1;min-width:0;padding:7px 10px;font-size:13px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text)">
+    </div>
     <div class="conv-list" id="conv-list">
       <div style="padding:16px;color:var(--text-muted);font-size:13px;">Aguardando mensagens...</div>
     </div>
@@ -398,9 +401,12 @@
         conversations[s.phone].name = s.name || s.phone;
         conversations[s.phone].type = s.type || 'DESCONHECIDO';
         conversations[s.phone].status = s.status || 'ativo';
-        conversations[s.phone].messages = (s.messages || []).map(m => ({
+        const novas = (s.messages || []).map(m => ({
           role: m.role, body: m.body, mediaUrl: m.mediaUrl, timestamp: m.timestamp * 1000,
         }));
+        const cv = conversations[s.phone];
+        if (cv.completa) { const ult = cv.messages.length ? cv.messages[cv.messages.length - 1].timestamp : 0; cv.messages = cv.messages.concat(novas.filter(m => m.timestamp > ult)); }
+        else cv.messages = novas;
       }
       renderConvList();
       // Vindo da ficha do CRM (/iara#5544...): abre direto a conversa desse contato
@@ -443,7 +449,35 @@
     if (!conversations[phone]) conversations[phone] = { name: phone, type: 'DESCONHECIDO', status: 'ativo', messages: [], processes: [] };
   }
 
+  // Pesquisa de conversas (nome, número e texto), em todo o histórico
+  let buscaT = null, buscaN = 0;
+  const semAc = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  function marca(txt, q) { const i = semAc(txt).indexOf(q); const e = escHtml; return i < 0 ? e(txt) : e(txt.slice(0, i)) + '<mark style="background:var(--orange);color:#000;border-radius:2px">' + e(txt.slice(i, i + q.length)) + '</mark>' + e(txt.slice(i + q.length)); }
+  function buscarConversas() {
+    clearTimeout(buscaT); const q = semAc(document.getElementById('busca-conv').value.trim());
+    if (q.length < 2) { renderConvList(); return; }
+    buscaT = setTimeout(async () => {
+      const n = ++buscaN, list = document.getElementById('conv-list');
+      let r; try { r = await (await fetch('/command/buscar?q=' + encodeURIComponent(q))).json(); } catch (e) { list.innerHTML = '<div style="padding:16px;color:var(--red);font-size:13px">Não consegui pesquisar. Tente de novo.</div>'; return; }
+      if (n !== buscaN || semAc(document.getElementById('busca-conv').value.trim()) !== q) return;
+      const dt = t => new Date(t * 1000).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' });
+      const tit = t => `<div style="padding:8px 14px 4px;font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px">${t}</div>`;
+      const ph = p => JSON.stringify(p).replace(/"/g, '&quot;');
+      let h = '';
+      if (r.contatos.length) h += tit('Contatos') + r.contatos.map(c => `<div class="conv-item" onclick="abrirDaBusca(${ph(c.phone)})"><div class="name">${marca(nomeENumero(c.name, c.phone), q)}</div><div class="last-msg">última atividade ${dt(c.timestamp)}</div></div>`).join('');
+      if (r.mensagens.length) h += tit('Mensagens') + r.mensagens.map(m => `<div class="conv-item" onclick="abrirDaBusca(${ph(m.phone)},${m.timestamp})"><div class="name">${escHtml(nomeENumero(m.name, m.phone))} <span style="font-weight:400;color:var(--text-muted);font-size:11px">${dt(m.timestamp)}</span></div><div class="last-msg" style="white-space:normal">${m.role === 'client' ? '' : '<i>escritório:</i> '}${marca(m.trecho, q)}</div></div>`).join('');
+      list.innerHTML = h || '<div style="padding:16px;color:var(--text-muted);font-size:13px">Nada encontrado.</div>';
+    }, 300);
+  }
+  async function abrirDaBusca(phone, ts) {
+    try { const c = await (await fetch('/command/conversa/' + encodeURIComponent(phone))).json(); ensureConv(phone);
+      const cv = conversations[phone]; cv.name = c.name || cv.name || phone; if (c.type) cv.type = c.type; cv.status = c.status || cv.status; cv.completa = true;
+      cv.messages = (c.messages || []).map(m => ({ role: m.role, body: m.body, mediaUrl: m.mediaUrl, timestamp: m.timestamp * 1000 })); } catch (e) { ensureConv(phone); }
+    selectConv(phone); buscarConversas();
+    if (ts) setTimeout(() => { const q = semAc(document.getElementById('busca-conv').value.trim()); const el = [...document.querySelectorAll('#messages > *')].reverse().find(x => semAc(x.textContent).includes(q)); if (el) { el.scrollIntoView({ block: 'center' }); el.style.outline = '2px solid var(--orange)'; setTimeout(() => { el.style.outline = ''; }, 4000); } }, 300);
+  }
   function renderConvList() {
+    if (semAc((document.getElementById('busca-conv') || {}).value || '').trim().length >= 2) return; // pesquisa aberta: mantém os resultados
     const list = document.getElementById('conv-list');
     const sorted = Object.entries(conversations).sort((a, b) => {
       const aL = a[1].messages[a[1].messages.length-1]?.timestamp || 0;
@@ -592,7 +626,7 @@
         <div class="msg-role ${m.role}">${{client:'Cliente',iara:'Iara',wesley:'Wesley'}[m.role]||m.role}</div>
         ${escHtml(m.body)}
         ${m.mediaUrl ? `<div class="msg-media"><a href="${escHtml(m.mediaUrl)}" target="_blank" rel="noopener">Abrir arquivo no Drive</a></div>` : ''}
-        <div class="msg-meta">${m.timestamp ? new Date(m.timestamp).toLocaleTimeString('pt-BR') : ''}</div>
+        <div class="msg-meta">${m.timestamp ? (new Date(m.timestamp).toDateString() === new Date().toDateString() ? '' : new Date(m.timestamp).toLocaleDateString('pt-BR') + ' ') + new Date(m.timestamp).toLocaleTimeString('pt-BR') : ''}</div>
       </div>
     `).join('');
     container.scrollTop = container.scrollHeight;

@@ -1,3 +1,4 @@
+import { getDb } from '../memory/db';
 import { Router, Request, Response } from 'express';
 import { parseCommand } from '../responder/claude';
 import { sendMessage, sendFile, sistemaPausado, modoCalibragem, reenviarAgora } from '../responder/send';
@@ -352,6 +353,28 @@ commandRouter.get('/pending', (_req, res) => {
 });
 
 // GET /command/conversations — reconstrói o estado do painel após refresh (F5)
+// GET /command/buscar?q= — pesquisa em TODAS as conversas (nome, número e texto das mensagens), sem acento nem maiúscula
+const semAcento = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+commandRouter.get('/buscar', (req, res) => {
+  const q = semAcento(String(req.query.q || '').trim()).slice(0, 80);
+  if (q.length < 2) return res.json({ contatos: [], mensagens: [] });
+  const db = getDb();
+  try { db.function('semacento', { deterministic: true }, semAcento); } catch { /* já registrada */ }
+  const like = '%' + q.replace(/[%_]/g, ' ') + '%', dig = q.replace(/\D/g, '');
+  const contatos = db.prepare(`SELECT phone, name, type, status, updated_at AS timestamp FROM sessions
+    WHERE semacento(name) LIKE ? ${dig.length >= 3 ? 'OR phone LIKE ?' : ''} ORDER BY updated_at DESC LIMIT 30`).all(...(dig.length >= 3 ? [like, '%' + dig + '%'] : [like])) as any[];
+  const mensagens = db.prepare(`SELECT m.phone, s.name, s.type, s.status, m.role, m.body, m.created_at AS timestamp FROM messages m LEFT JOIN sessions s ON s.phone = m.phone
+    WHERE semacento(m.body) LIKE ? ORDER BY m.created_at DESC LIMIT 60`).all(like) as any[];
+  res.json({ contatos, mensagens: mensagens.map(m => { const i = Math.max(0, semAcento(m.body).indexOf(q) - 30); return { ...m, body: undefined, trecho: (i > 0 ? '…' : '') + String(m.body).slice(i, i + 110) }; }) });
+});
+// GET /command/conversa/:phone — histórico completo de um contato (para abrir um resultado da pesquisa)
+commandRouter.get('/conversa/:phone', (req, res) => {
+  const db = getDb(), phone = String(req.params.phone);
+  const s = db.prepare('SELECT * FROM sessions WHERE phone = ?').get(phone) as any;
+  const msgs = (db.prepare('SELECT role, body, media_url as mediaUrl, created_at as timestamp FROM messages WHERE phone = ? ORDER BY created_at DESC LIMIT 800').all(phone) as any[]).reverse();
+  res.json({ phone, name: s?.name || null, type: s?.type || null, status: s?.status || 'ativo', messages: msgs });
+});
+
 commandRouter.get('/conversations', (_req, res) => {
   res.json(getActiveConversations(7));
 });
