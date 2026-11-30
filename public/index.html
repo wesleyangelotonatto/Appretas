@@ -14,7 +14,8 @@
       --red: #f25252; --purple: #a78bfa; --teal: #34d399;
     }
     body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; }
-    header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 20px; display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+    header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 8px 16px; display: flex; align-items: center; gap: 6px 4px; flex-shrink: 0; flex-wrap: wrap; }
+    header button, header select, header a { white-space: nowrap; }
     header h1 { font-size: 18px; font-weight: 600; color: var(--blue); }
     .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); animation: pulse 2s infinite; }
     @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
@@ -125,7 +126,7 @@
   </style>
 </head>
 <body>
-<a href="/logout" style="position:fixed;top:8px;right:12px;z-index:9999;font:13px system-ui;color:#555;background:#fff;padding:4px 10px;border-radius:6px;box-shadow:0 1px 4px #0002;text-decoration:none">Sair</a>
+
 
 <header>
   <div class="status-dot" id="conn-dot" style="background:var(--red)"></div>
@@ -377,6 +378,9 @@
     loadConversations();
   });
   socket.on('disconnect', () => { document.getElementById('conn-dot').style.background = 'var(--red)'; });
+  // O painel não depende do tempo real para abrir: carrega já e, sem conexão ao vivo, atualiza a cada 20 s
+  window.addEventListener('load', () => { loadPendingApprovals(); loadConversations(); });
+  setInterval(() => { if (!socket.connected) { loadPendingApprovals(); loadConversations(); } }, 20000);
 
   // Reconstrói o painel (sessões + mensagens) após conectar/atualizar a página
   async function loadConversations() {
