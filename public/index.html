@@ -502,7 +502,10 @@
       ? `<label>Etapa <select style="${bSel}" onchange="crmEtapa(this)">${CRM.etapas.map(e => `<option value="${e.codigo}"${e.codigo === CRM.etapa ? ' selected' : ''}>${escHtml(e.nome)}</option>`).join('')}</select></label>`
         + `<label>Produto <select style="${bSel}" onchange="crmProduto(this.value)"><option value="">—</option>${CRM.produtos.map(p => `<option value="${p.id}"${p.id === CRM.produto ? ' selected' : ''}>${escHtml(p.nome)}</option>`).join('')}</select></label>`
         + (CRM.origem ? `<span style="color:var(--text-muted)">origem: ${escHtml(CRM.origem)}</span>` : '')
-      : '<span style="color:var(--orange)">Este contato ainda não está no funil do CRM.</span><button class="btn btn-takeover" onclick="crmFormCadastro()">Cadastrar no CRM</button>')
+      : '<span style="color:var(--text-muted)">Fora do funil (só lead de anúncio entra sozinho).</span><button class="btn btn-takeover" onclick="crmFormCadastro()">Cadastrar no CRM</button>')
+      + (CRM.clienteAtivo
+        ? `<button class="btn" style="border:1px solid var(--green);color:#fff;background:var(--green)" title="Recebe as mensagens de relacionamento (a cada 3 meses). Clique para desmarcar." onclick="crmClienteAtivo(this,false)">✓ Cliente ativo</button>`
+        : `<button class="btn" style="border:1px solid var(--green);color:var(--green);background:none" title="Etiqueta como cliente com processo ativo, para receber as mensagens de relacionamento" onclick="crmClienteAtivo(this,true)">Cliente ativo</button>`)
       + `<button class="btn btn-followup" onclick="crmFormCaso()">+ Criar caso (card no Trello)</button><button class="btn btn-doc" onclick="crmFormTarefa()">+ Tarefa</button><button class="btn" style="border:1px solid var(--blue);color:var(--blue);background:none" onclick="abrirFicha()">Ficha completa</button>`
       + (casos ? `<span style="flex-basis:100%;color:var(--text-muted)">Casos: ${casos}</span>` : '');
   }
@@ -536,6 +539,12 @@
     if (r.erro && r.podeForcar) { const j = prompt(r.erro + '\n\nPara avançar mesmo assim, escreva a justificativa:'); if (!j) { sel.value = CRM.etapa; return; } d.forcar = true; d.justificativa = j; r = await crmApi('/api/ficha/' + crmTel() + '/etapa', d); }
     if (r.erro) { alert(r.erro); sel.value = CRM.etapa; return; }
     addLog(r.aguardando ? r.mensagem : 'Etapa alterada para ' + e.nome + ' (WhatsApp: ' + r.whatsapp + ')'); carregarEtapasCRM(); crmBar(); }
+  async function crmClienteAtivo(b, ligar) {
+    if (!ligar && !confirm('Desmarcar como cliente ativo? Ele deixa de receber as mensagens de relacionamento.')) return;
+    b.disabled = true; const r = await crmApi('/api/crm/contato/' + crmTel() + '/cliente-ativo', { ligar }); b.disabled = false;
+    if (r.erro) { alert(r.erro); return; }
+    addLog((ligar ? 'Marcado como cliente ativo' : 'Desmarcado de cliente ativo') + ' (WhatsApp: ' + r.whatsapp + ')' + (ligar && r.descadastrado ? ' — atenção: este contato pediu para não receber mensagens, então não receberá.' : ''));
+    crmBar(); }
   async function crmProduto(v) { const r = await crmApi('/api/crm/contato/' + crmTel() + '/cadastrar', { produto: v }); if (r.erro) alert(r.erro); else addLog('Produto atualizado no CRM.'); }
   function abrirFicha() { const u = '/ficha/' + crmTel(); document.getElementById('crm-gaveta-frame').src = u; document.getElementById('crm-gaveta-link').href = u; document.getElementById('crm-gaveta').hidden = false; }
   function fecharFicha() { document.getElementById('crm-gaveta').hidden = true; document.getElementById('crm-gaveta-frame').src = 'about:blank'; carregarEtapasCRM(); crmBar(); }
