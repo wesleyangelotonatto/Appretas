@@ -246,7 +246,7 @@
       <div class="chat-actions" id="chat-actions" style="display:none">
         <button class="btn btn-pause" onclick="pauseContact()">Pausar a Iara neste contato</button>
         <button class="btn btn-doc" onclick="openDocModal()">Enviar documento</button>
-        <button class="btn btn-followup" onclick="openFollowUpModal()">Lembrete manual para este contato</button>
+        <button class="btn btn-followup" onclick="openFollowUpModal()">Agendar mensagem / follow-up</button>
         <button class="btn btn-takeover" id="btn-takeover" onclick="toggleTakeover()">Eu respondo (a Iara para)</button>
       </div>
     </div>
@@ -319,9 +319,10 @@
 <!-- ── MODAL: FOLLOW-UP ── -->
 <div class="modal-overlay" id="modal-followup">
   <div class="modal">
-    <h3>Follow-up</h3>
+    <h3>Agendar mensagem / follow-up</h3>
+    <p style="font-size:12px;color:var(--text-muted);margin:0 0 8px">A mensagem sai como o senhor escrever, na data marcada (dias úteis, 8h às 21h). Em "Só treino" ou "Pausada" ela fica guardada e sai quando voltar ao Normal.</p>
 
-    <label>Mensagem inicial</label>
+    <label>Mensagem</label>
     <textarea id="fu-message" placeholder="Ex: Olá! Passando para verificar se conseguiu reunir a documentação. Qualquer dúvida estou à disposição."></textarea>
 
     <label>Início do envio</label>
@@ -506,17 +507,26 @@
       + (CRM.clienteAtivo
         ? `<button class="btn" style="border:1px solid var(--green);color:#fff;background:var(--green)" title="Recebe as mensagens de relacionamento (a cada 3 meses). Clique para desmarcar." onclick="crmClienteAtivo(this,false)">✓ Cliente ativo</button>`
         : `<button class="btn" style="border:1px solid var(--green);color:var(--green);background:none" title="Etiqueta como cliente com processo ativo, para receber as mensagens de relacionamento" onclick="crmClienteAtivo(this,true)">Cliente ativo</button>`)
+      + `<select style="${bSel}" title="Aplicar outra etiqueta do WhatsApp" onchange="crmEtiqueta(this.value,true)"><option value="">+ Etiqueta…</option>${(CRM.etiquetasDisponiveis || []).filter(n => !(CRM.etiquetas || []).includes(n)).map(n => `<option>${escHtml(n)}</option>`).join('')}</select>`
+      + `<button class="btn btn-followup" onclick="openFollowUpModal()">Agendar mensagem / follow-up</button>`
       + `<button class="btn btn-followup" onclick="crmFormCaso()">+ Criar caso (card no Trello)</button><button class="btn btn-doc" onclick="crmFormTarefa()">+ Tarefa</button><button class="btn" style="border:1px solid var(--blue);color:var(--blue);background:none" onclick="abrirFicha()">Ficha completa</button>`
+      + ((CRM.etiquetas || []).length ? `<span style="flex-basis:100%;color:var(--text-muted)">Etiquetas: ${CRM.etiquetas.map((n, i) => `<span style="border:1px solid var(--border);border-radius:10px;padding:1px 8px;margin-right:4px">${escHtml(n)} <a href="#" title="Retirar" style="color:var(--red);text-decoration:none" onclick="crmEtiqueta(CRM.etiquetas[${i}],false);return false">×</a></span>`).join('')}</span>` : '')
       + (casos ? `<span style="flex-basis:100%;color:var(--text-muted)">Casos: ${casos}</span>` : '');
   }
   function crmFormCadastro() { const f = document.getElementById('crm-form'), conv = conversations[activePhone] || {}; f.hidden = false;
     const nome = /[a-zA-ZÀ-ÿ]/.test(conv.name || '') && conv.name !== activePhone ? conv.name : (CRM.nome || '');
     f.innerHTML = `<b>Cadastrar no CRM</b><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;align-items:center"><input id="cf-nome" placeholder="Nome do contato" value="${escHtml(nome)}" style="${bSel};min-width:200px">
       <select id="cf-prod" style="${bSel}"><option value="">Produto: ainda não sei</option>${CRM.produtos.map(p => `<option value="${p.id}">${escHtml(p.nome)}</option>`).join('')}</select>
-      <select id="cf-et" style="${bSel}">${CRM.etapas.filter(e => !e.decisao && e.codigo !== '12').map(e => `<option value="${e.codigo}">${escHtml(e.nome)}</option>`).join('')}</select>
-      <button class="btn btn-takeover" onclick="crmCadastrar(this)">Cadastrar</button><button class="btn" onclick="document.getElementById('crm-form').hidden=true">Cancelar</button></div><div style="color:var(--text-muted);margin-top:4px">Entra no funil na etapa escolhida, e a etiqueta é aplicada no WhatsApp.</div>`; }
-  async function crmCadastrar(b) { b.disabled = true; const r = await crmApi('/api/crm/contato/' + crmTel() + '/cadastrar', { nome: document.getElementById('cf-nome').value, produto: document.getElementById('cf-prod').value, etapa: document.getElementById('cf-et').value }); b.disabled = false;
-    if (r.erro) { alert(r.erro); return; } carregarEtapasCRM(); crmBar(); }
+      <select id="cf-et" style="${bSel}">${CRM.etapas.map(e => `<option value="${e.codigo}">${escHtml(e.nome)}</option>`).join('')}</select>
+      <select id="cf-etq" style="${bSel}"><option value="">Outra etiqueta: nenhuma</option>${(CRM.etiquetasDisponiveis || []).map(n => `<option>${escHtml(n)}</option>`).join('')}</select>
+      <button class="btn btn-takeover" onclick="crmCadastrar(this)">Cadastrar</button><button class="btn" onclick="document.getElementById('crm-form').hidden=true">Cancelar</button></div><div style="color:var(--text-muted);margin-top:4px">Entra no funil na etapa escolhida, e a etiqueta é aplicada no WhatsApp. Descartar, Fechado e Retornar em pedem motivo, checklist ou data: o contato entra como Novo Lead e a ficha abre para completar.</div>`; }
+  async function crmCadastrar(b) { const et = document.getElementById('cf-et').value, etq = document.getElementById('cf-etq').value, especial = ['02', '11', '12'].includes(et);
+    b.disabled = true; const r = await crmApi('/api/crm/contato/' + crmTel() + '/cadastrar', { nome: document.getElementById('cf-nome').value, produto: document.getElementById('cf-prod').value, etapa: especial ? '01' : et }); b.disabled = false;
+    if (r.erro) { alert(r.erro); return; }
+    if (etq) { const e = await crmApi('/api/crm/contato/' + crmTel() + '/etiqueta', { nome: etq, ligar: true }); if (e.erro) alert('Cadastrado, mas a etiqueta "' + etq + '" não foi aplicada: ' + e.erro); }
+    carregarEtapasCRM(); await crmBar(); if (especial) { addLog('Cadastrado como Novo Lead. Conclua a etapa na ficha.'); abrirFicha(); } }
+  async function crmEtiqueta(nome, ligar) { if (!nome) return; if (!ligar && !confirm('Retirar a etiqueta "' + nome + '"?')) return;
+    const r = await crmApi('/api/crm/contato/' + crmTel() + '/etiqueta', { nome, ligar }); if (r.erro) alert(r.erro); else addLog((ligar ? 'Etiqueta aplicada: ' : 'Etiqueta retirada: ') + nome); crmBar(); }
   async function crmFormCaso() { const f = document.getElementById('crm-form'); f.hidden = false; f.innerHTML = 'Carregando as listas do Trello…';
     const l = await crmApi('/api/crm/listas'); if (l.erro) { f.innerHTML = escHtml(l.erro); return; }
     const sug = String(CRM.listaSugerida || '').toLowerCase();
