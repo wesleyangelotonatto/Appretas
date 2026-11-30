@@ -16,6 +16,7 @@
     body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; }
     header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 8px 16px; display: flex; align-items: center; gap: 6px 4px; flex-shrink: 0; flex-wrap: wrap; }
     header button, header select, header a { white-space: nowrap; }
+    [hidden] { display: none !important; }
     header h1 { font-size: 18px; font-weight: 600; color: var(--blue); }
     .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); animation: pulse 2s infinite; }
     @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
@@ -250,6 +251,9 @@
       </div>
     </div>
 
+    <!-- CRM dentro da conversa (painel único): cadastro, etapa, caso + card no Trello e ficha completa -->
+    <div id="crm-bar" hidden style="padding:8px 16px;border-bottom:1px solid var(--border);background:var(--surface2);font-size:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"></div>
+    <div id="crm-form" hidden style="padding:10px 16px;border-bottom:1px solid var(--border);background:var(--surface);font-size:12px"></div>
     <div class="approvals-section" id="approvals-section">
       <h4 style="display:flex;align-items:center;justify-content:space-between;">
         Aguardando aprovacao antes de enviar
@@ -476,8 +480,66 @@
     renderConvList();
     renderMessages();
     updateChatHeader();
+    crmBar();
     document.getElementById('chat-actions').style.display = 'flex';
   }
+
+  // ===== CRM dentro da conversa =====
+  let CRM = null, CRM_OK = null;
+  const crmTel = () => String(activePhone || '').replace(/\D/g, '');
+  async function crmApi(u, b) { const r = await fetch(u, b ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) } : {}); let j = {}; try { j = await r.json(); } catch (e) {} if (!r.ok && !j.erro) j.erro = 'Erro ' + r.status; return j; }
+  const bSel = 'padding:4px 6px;font-size:12px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text)';
+  async function crmBar() {
+    const bar = document.getElementById('crm-bar'), form = document.getElementById('crm-form'); form.hidden = true;
+    if (!activePhone) { bar.hidden = true; return; }
+    if (CRM_OK === null) { try { CRM_OK = (await fetch('/api/eu')).ok; } catch (e) { CRM_OK = false; } }
+    if (!CRM_OK) { bar.hidden = true; return; } // Iara aberta sozinha (sem o CRM): sem a barra
+    const tel = crmTel(); CRM = await crmApi('/api/crm/contato/' + tel); if (tel !== crmTel()) return;
+    bar.hidden = false;
+    if (CRM.erro) { bar.innerHTML = '<span style="color:var(--text-muted)">CRM: ' + escHtml(CRM.erro) + '</span>'; return; }
+    const casos = (CRM.casos || []).map(c => c.cardUrl ? `<a href="${escHtml(c.cardUrl)}" target="_blank" rel="noopener" style="color:var(--blue)">${escHtml(c.titulo)} ↗</a>` : escHtml(c.titulo)).join(' · ');
+    bar.innerHTML = '<b style="color:var(--blue)">CRM</b>' + (CRM.cadastrado
+      ? `<label>Etapa <select style="${bSel}" onchange="crmEtapa(this)">${CRM.etapas.map(e => `<option value="${e.codigo}"${e.codigo === CRM.etapa ? ' selected' : ''}>${escHtml(e.nome)}</option>`).join('')}</select></label>`
+        + `<label>Produto <select style="${bSel}" onchange="crmProduto(this.value)"><option value="">—</option>${CRM.produtos.map(p => `<option value="${p.id}"${p.id === CRM.produto ? ' selected' : ''}>${escHtml(p.nome)}</option>`).join('')}</select></label>`
+        + (CRM.origem ? `<span style="color:var(--text-muted)">origem: ${escHtml(CRM.origem)}</span>` : '')
+      : '<span style="color:var(--orange)">Este contato ainda não está no funil do CRM.</span><button class="btn btn-takeover" onclick="crmFormCadastro()">Cadastrar no CRM</button>')
+      + `<button class="btn btn-followup" onclick="crmFormCaso()">+ Criar caso (card no Trello)</button><button class="btn btn-doc" onclick="crmFormTarefa()">+ Tarefa</button><button class="btn" style="border:1px solid var(--blue);color:var(--blue);background:none" onclick="abrirFicha()">Ficha completa</button>`
+      + (casos ? `<span style="flex-basis:100%;color:var(--text-muted)">Casos: ${casos}</span>` : '');
+  }
+  function crmFormCadastro() { const f = document.getElementById('crm-form'), conv = conversations[activePhone] || {}; f.hidden = false;
+    const nome = /[a-zA-ZÀ-ÿ]/.test(conv.name || '') && conv.name !== activePhone ? conv.name : (CRM.nome || '');
+    f.innerHTML = `<b>Cadastrar no CRM</b><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;align-items:center"><input id="cf-nome" placeholder="Nome do contato" value="${escHtml(nome)}" style="${bSel};min-width:200px">
+      <select id="cf-prod" style="${bSel}"><option value="">Produto: ainda não sei</option>${CRM.produtos.map(p => `<option value="${p.id}">${escHtml(p.nome)}</option>`).join('')}</select>
+      <select id="cf-et" style="${bSel}">${CRM.etapas.filter(e => !e.decisao && e.codigo !== '12').map(e => `<option value="${e.codigo}">${escHtml(e.nome)}</option>`).join('')}</select>
+      <button class="btn btn-takeover" onclick="crmCadastrar(this)">Cadastrar</button><button class="btn" onclick="document.getElementById('crm-form').hidden=true">Cancelar</button></div><div style="color:var(--text-muted);margin-top:4px">Entra no funil na etapa escolhida, e a etiqueta é aplicada no WhatsApp.</div>`; }
+  async function crmCadastrar(b) { b.disabled = true; const r = await crmApi('/api/crm/contato/' + crmTel() + '/cadastrar', { nome: document.getElementById('cf-nome').value, produto: document.getElementById('cf-prod').value, etapa: document.getElementById('cf-et').value }); b.disabled = false;
+    if (r.erro) { alert(r.erro); return; } carregarEtapasCRM(); crmBar(); }
+  async function crmFormCaso() { const f = document.getElementById('crm-form'); f.hidden = false; f.innerHTML = 'Carregando as listas do Trello…';
+    const l = await crmApi('/api/crm/listas'); if (l.erro) { f.innerHTML = escHtml(l.erro); return; }
+    const sug = String(CRM.listaSugerida || '').toLowerCase();
+    f.innerHTML = `<b>Criar caso</b> <span style="color:var(--text-muted)">(card no quadro ${escHtml(l.quadro)}, com resumo, dados do contato e etiquetas)</span><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;align-items:center"><input id="cc-tit" placeholder="Título do caso (ex.: Proagro negado safra 2025)" style="${bSel};min-width:280px;flex:1">
+      <label>Lista <select id="cc-lista" style="${bSel}">${l.listas.map(x => `<option value="${x.id}"${x.nome.toLowerCase() === sug ? ' selected' : ''}>${escHtml(x.nome)}</option>`).join('')}</select></label>
+      <button class="btn btn-followup" onclick="crmCriarCaso(this)">Criar caso</button><button class="btn" onclick="document.getElementById('crm-form').hidden=true">Cancelar</button></div><div style="color:var(--text-muted);margin-top:4px">Se o contato já tiver card nesse quadro, ele é atualizado e movido para a lista escolhida, sem duplicar.</div>`; }
+  async function crmCriarCaso(b) { const t = document.getElementById('cc-tit').value.trim(); if (!t) { alert('Escreva o título do caso.'); return; } b.disabled = true; b.textContent = 'Criando…';
+    const r = await crmApi('/api/crm/contato/' + crmTel() + '/caso', { titulo: t, lista: document.getElementById('cc-lista').value }); b.disabled = false; b.textContent = 'Criar caso';
+    if (r.erro) { alert(r.erro); return; } alert((r.reaproveitado ? 'Card atualizado' : 'Card criado') + ' na lista "' + r.lista + '".'); crmBar(); }
+  function crmFormTarefa() { const f = document.getElementById('crm-form'); f.hidden = false;
+    f.innerHTML = `<b>Nova tarefa para este contato</b><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;align-items:center"><input id="ct-tit" placeholder="O que fazer" style="${bSel};min-width:260px;flex:1"><input id="ct-prazo" type="date" style="${bSel}"><select id="ct-resp" style="${bSel}"><option>Wesley</option><option>Secretária</option><option>Iara</option></select>
+      <button class="btn btn-doc" onclick="crmCriarTarefa(this)">Criar tarefa</button><button class="btn" onclick="document.getElementById('crm-form').hidden=true">Cancelar</button></div>`; }
+  async function crmCriarTarefa(b) { const t = document.getElementById('ct-tit').value.trim(); if (!t) { alert('Escreva a tarefa.'); return; } b.disabled = true;
+    const r = await crmApi('/api/tarefas/nova', { titulo: t, tel: crmTel(), prazo: document.getElementById('ct-prazo').value, responsavel: document.getElementById('ct-resp').value }); b.disabled = false;
+    if (r.erro) { alert(r.erro); return; } document.getElementById('crm-form').hidden = true; addLog('Tarefa criada no CRM: ' + t); }
+  async function crmEtapa(sel) { const para = sel.value, e = CRM.etapas.find(x => x.codigo === para);
+    // Descartar, fechar e "retornar em" pedem dados próprios (motivo, checklist, data): vão pela ficha
+    if (['02', '11', '12'].includes(para)) { sel.value = CRM.etapa; alert('"' + e.nome + '" pede informações próprias (motivo, checklist ou data). A ficha completa vai abrir para o senhor preencher.'); abrirFicha(); return; }
+    let d = { para }, r = await crmApi('/api/ficha/' + crmTel() + '/etapa', d);
+    if (r.erro && r.podeForcar) { const j = prompt(r.erro + '\n\nPara avançar mesmo assim, escreva a justificativa:'); if (!j) { sel.value = CRM.etapa; return; } d.forcar = true; d.justificativa = j; r = await crmApi('/api/ficha/' + crmTel() + '/etapa', d); }
+    if (r.erro) { alert(r.erro); sel.value = CRM.etapa; return; }
+    addLog(r.aguardando ? r.mensagem : 'Etapa alterada para ' + e.nome + ' (WhatsApp: ' + r.whatsapp + ')'); carregarEtapasCRM(); crmBar(); }
+  async function crmProduto(v) { const r = await crmApi('/api/crm/contato/' + crmTel() + '/cadastrar', { produto: v }); if (r.erro) alert(r.erro); else addLog('Produto atualizado no CRM.'); }
+  function abrirFicha() { const u = '/ficha/' + crmTel(); document.getElementById('crm-gaveta-frame').src = u; document.getElementById('crm-gaveta-link').href = u; document.getElementById('crm-gaveta').hidden = false; }
+  function fecharFicha() { document.getElementById('crm-gaveta').hidden = true; document.getElementById('crm-gaveta-frame').src = 'about:blank'; carregarEtapasCRM(); crmBar(); }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.getElementById('crm-gaveta').hidden) fecharFicha(); });
 
   function updateChatHeader() {
     const conv = conversations[activePhone];
@@ -1482,5 +1544,9 @@
   </div>
 </div>
 
+<div id="crm-gaveta" hidden style="position:fixed;top:0;right:0;bottom:0;width:min(720px,100vw);background:#0f1419;border-left:1px solid var(--border);z-index:9500;display:flex;flex-direction:column;box-shadow:-8px 0 30px #000a">
+  <div style="display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border)"><b style="flex:1">Ficha do CRM</b><a id="crm-gaveta-link" href="#" target="_blank" style="color:var(--blue);font-size:12px">abrir em tela cheia</a><button class="btn" onclick="fecharFicha()">Fechar ✕</button></div>
+  <iframe id="crm-gaveta-frame" style="flex:1;border:0;width:100%" title="Ficha do CRM"></iframe>
+</div>
 </body>
 </html>
