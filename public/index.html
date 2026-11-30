@@ -397,6 +397,9 @@
         }));
       }
       renderConvList();
+      // Vindo da ficha do CRM (/iara#5544...): abre direto a conversa desse contato
+      const alvo = decodeURIComponent(location.hash.slice(1)).replace(/\D/g, '');
+      if (!activePhone && alvo.length >= 10) { const ph = Object.keys(conversations).find(k => k.replace(/\D/g, '').slice(-10) === alvo.slice(-10)); if (ph) selectConv(ph); }
       if (activePhone) renderMessages();
     } catch (e) { console.error('erro ao carregar conversas', e); }
   }
@@ -443,8 +446,7 @@
     });
     list.innerHTML = sorted.map(([phone, conv]) => `
       <div class="conv-item ${activePhone === phone ? 'active' : ''}" onclick="selectConv(${JSON.stringify(phone).replace(/"/g, '&quot;')})">
-        <div class="name">${escHtml(nomeENumero(conv.name, phone))}<span class="type-badge type-${conv.type}">${conv.type.replace('_',' ')}</span></div>
-        <div class="phone">${escHtml(phone)}</div>
+        <div class="name">${escHtml(nomeENumero(conv.name, phone))}${seloContato(phone, conv)}</div>
         <div class="last-msg">${escHtml((conv.messages[conv.messages.length-1]?.body||'').substring(0,60))}</div>
         <div class="status-indicator ${conv.status}">${statusLabel(conv.status)}</div>
       </div>
@@ -452,8 +454,20 @@
   }
 
   function statusLabel(s) {
-    return {ativo:'IA respondendo',takeover:'Takeover ativo',atendimento_wesley:'Você está atendendo',pausado:'Pausado',encerrado:'Encerrado'}[s]||s;
+    const modo = (document.getElementById('sel-modo') || {}).value;
+    const ativo = modo === 'pausada' ? 'Iara pausada (só registra)' : modo === 'treino' ? 'Iara em treino (nada sai)' : 'Iara atende';
+    return {ativo,takeover:'Você está atendendo (Iara em silêncio)',atendimento_wesley:'Você está atendendo',pausado:'Iara pausada neste contato',encerrado:'Encerrado'}[s]||s;
   }
+  // Etapa do funil (CRM) ao lado do nome; sem etapa, o tipo do contato quando conhecido
+  let etapasCRM = {};
+  async function carregarEtapasCRM() { try { const r = await fetch('/api/funil'); if (!r.ok) return; const j = await r.json(); const m = {}; (j.leads || []).forEach(l => { m[String(l.tel).replace(/@.*/, '').slice(-10)] = l; }); etapasCRM = m; renderConvList(); } catch (e) {} }
+  function seloContato(phone, conv) {
+    const l = etapasCRM[String(phone).replace(/\D/g, '').slice(-10)];
+    if (l) return `<span class="type-badge" style="background:#1e3a5f;color:#90cdf4">${escHtml(l.etapaNome || '')}</span>`;
+    const t = { LEAD_NOVO: 'lead novo', CLIENTE: 'cliente', CLIENTE_ATIVO: 'cliente', AMIGO: 'amigo', INSTITUCIONAL: 'institucional' }[conv.type];
+    return t ? `<span class="type-badge" style="background:#2d3748;color:#cbd5e0">${t}</span>` : '';
+  }
+  window.addEventListener('load', carregarEtapasCRM); setInterval(carregarEtapasCRM, 120000);
 
   function selectConv(phone) {
     activePhone = phone;
@@ -468,7 +482,7 @@
     const conv = conversations[activePhone];
     if (!conv) return;
     document.getElementById('chat-name').textContent = nomeENumero(conv.name, activePhone);
-    document.getElementById('chat-phone').textContent = activePhone + (conv.processes?.length ? ` • Processos: ${conv.processes.join(', ')}` : '');
+    document.getElementById('chat-phone').innerHTML = escHtml(activePhone + (conv.processes?.length ? ` • Processos: ${conv.processes.join(', ')}` : '')) + ` · <a href="/ficha/${encodeURIComponent(String(activePhone).replace(/\D/g, ''))}" style="color:var(--blue)">abrir a ficha no CRM</a>`;
     const btn = document.getElementById('btn-takeover');
     btn.textContent = conv.status === 'takeover' ? 'Devolver à Iara' : 'Eu respondo (a Iara para)';
     btn.className = 'btn ' + (conv.status === 'takeover' ? 'btn-handback' : 'btn-takeover');
