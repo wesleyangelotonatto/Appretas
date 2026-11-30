@@ -519,12 +519,24 @@
       <select id="cf-prod" style="${bSel}"><option value="">Produto: ainda não sei</option>${CRM.produtos.map(p => `<option value="${p.id}">${escHtml(p.nome)}</option>`).join('')}</select>
       <select id="cf-et" style="${bSel}">${CRM.etapas.map(e => `<option value="${e.codigo}">${escHtml(e.nome)}</option>`).join('')}</select>
       <select id="cf-etq" style="${bSel}"><option value="">Outra etiqueta: nenhuma</option>${(CRM.etiquetasDisponiveis || []).map(n => `<option>${escHtml(n)}</option>`).join('')}</select>
-      <button class="btn btn-takeover" onclick="crmCadastrar(this)">Cadastrar</button><button class="btn" onclick="document.getElementById('crm-form').hidden=true">Cancelar</button></div><div style="color:var(--text-muted);margin-top:4px">Entra no funil na etapa escolhida, e a etiqueta é aplicada no WhatsApp. Descartar, Fechado e Retornar em pedem motivo, checklist ou data: o contato entra como Novo Lead e a ficha abre para completar.</div>`; }
-  async function crmCadastrar(b) { const et = document.getElementById('cf-et').value, etq = document.getElementById('cf-etq').value, especial = ['02', '11', '12'].includes(et);
-    b.disabled = true; const r = await crmApi('/api/crm/contato/' + crmTel() + '/cadastrar', { nome: document.getElementById('cf-nome').value, produto: document.getElementById('cf-prod').value, etapa: especial ? '01' : et }); b.disabled = false;
-    if (r.erro) { alert(r.erro); return; }
-    if (etq) { const e = await crmApi('/api/crm/contato/' + crmTel() + '/etiqueta', { nome: etq, ligar: true }); if (e.erro) alert('Cadastrado, mas a etiqueta "' + etq + '" não foi aplicada: ' + e.erro); }
-    carregarEtapasCRM(); await crmBar(); if (especial) { addLog('Cadastrado como Novo Lead. Conclua a etapa na ficha.'); abrirFicha(); } }
+      <button class="btn btn-takeover" onclick="crmCadastrar(this)">Cadastrar</button><button class="btn" onclick="document.getElementById('crm-form').hidden=true">Cancelar</button></div><div id="cf-aviso" style="color:var(--text-muted);margin-top:4px">Entra no funil na etapa escolhida, e a etiqueta é aplicada no WhatsApp. Descartar, Fechado e Retornar em pedem motivo, checklist ou data: o contato entra como Novo Lead e a ficha abre para completar.</div>`; }
+  async function crmCadastrar(b) {
+    const tel = crmTel(), aviso = document.getElementById('cf-aviso'), diz = (t, cor) => { if (aviso) { aviso.textContent = t; aviso.style.color = cor || 'var(--text-muted)'; } };
+    try {
+      const et = document.getElementById('cf-et').value, etq = (document.getElementById('cf-etq') || {}).value || '', especial = ['02', '11', '12'].includes(et);
+      if (tel.length < 12) { diz('Não consegui identificar o telefone desta conversa.', 'var(--red)'); return; }
+      b.disabled = true; b.textContent = 'Cadastrando…'; diz('Cadastrando no CRM e aplicando a etiqueta no WhatsApp…');
+      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 60000);
+      const resp = await fetch('/api/crm/contato/' + tel + '/cadastrar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctl.signal, body: JSON.stringify({ nome: document.getElementById('cf-nome').value, produto: document.getElementById('cf-prod').value, etapa: especial ? '01' : et }) });
+      clearTimeout(tm); let r = {}; try { r = await resp.json(); } catch (e) {}
+      if (resp.status === 401) { diz('Sua sessão expirou. Recarregue a página e entre de novo.', 'var(--red)'); return; }
+      if (!resp.ok || r.erro) { diz('Não cadastrou: ' + (r.erro || 'erro ' + resp.status), 'var(--red)'); return; }
+      if (etq) { const e = await crmApi('/api/crm/contato/' + tel + '/etiqueta', { nome: etq, ligar: true }); if (e.erro) alert('Cadastrado, mas a etiqueta "' + etq + '" não foi aplicada: ' + e.erro); }
+      addLog('Cadastrado no CRM' + (especial ? ' como Novo Lead. Conclua a etapa na ficha.' : '.'));
+      carregarEtapasCRM(); await crmBar(); if (especial) abrirFicha();
+    } catch (e) { diz('Não cadastrou: ' + (e.name === 'AbortError' ? 'o servidor demorou demais para responder' : e.message) + '. Tente de novo.', 'var(--red)'); }
+    finally { if (b.isConnected) { b.disabled = false; b.textContent = 'Cadastrar'; } }
+  }
   async function crmEtiqueta(nome, ligar) { if (!nome) return; if (!ligar && !confirm('Retirar a etiqueta "' + nome + '"?')) return;
     const r = await crmApi('/api/crm/contato/' + crmTel() + '/etiqueta', { nome, ligar }); if (r.erro) alert(r.erro); else addLog((ligar ? 'Etiqueta aplicada: ' : 'Etiqueta retirada: ') + nome); crmBar(); }
   async function crmFormCaso() { const f = document.getElementById('crm-form'); f.hidden = false; f.innerHTML = 'Carregando as listas do Trello…';
