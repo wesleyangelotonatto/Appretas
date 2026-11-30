@@ -14,6 +14,9 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 </style></head><body>
 <header><a href="/iara">← Painel da Iara</a><h1>Ajustes da Iara</h1><span style="flex:1"></span></header>
 <main>
+<div class="bloco"><h3 style="margin-top:0">Quem a Iara atende</h3>
+<label class="chk" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="secLig" style="width:auto" onchange="mudarSec(this)"> Atender também os contatos que não são leads (clientes com processo: andamento, PIX, e-mail, avisos de prazo e audiência)</label>
+<p class="mut">Desmarcado, esses contatos ficam só registrados e os avisos de prazo, audiência e ausência não saem. Os leads seguem o seletor "Leads" do painel.</p></div>
 <div class="bloco"><h3 style="margin-top:0">Telefones</h3><div id="nums"></div></div>
 <div class="bloco"><h3 style="margin-top:0">Horários das rotinas diárias</h3><p class="mut">Rodam uma vez por dia, a partir do horário escolhido. Avisos de audiência e prazo só em dias úteis.</p><div id="hrs" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px"></div></div>
 <div class="bloco"><h3 style="margin-top:0">Palavras que a Iara reconhece</h3><p class="mut">Somam-se às que já vêm prontas. Uma palavra ou expressão por linha.</p><div id="lst" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px"></div></div>
@@ -35,5 +38,7 @@ async function salvar(){var b={numeros:{},horarios:{},listas:{}};document.queryS
   var r=await api("/command/ajustes",b);document.getElementById("msg").textContent=r.erro||"Salvo.";if(!r.erro)carregar();}
 async function man(a,b){var t=b.textContent;b.disabled=true;b.textContent="Rodando…";var r=await api("/command/manutencao/"+a,{});b.disabled=false;b.textContent=t;document.getElementById("manRes").textContent=r.erro?"Erro: "+r.erro:t+": feito."+(r.status?" "+Object.keys(r.status.verificacoes||{}).map(function(k){return k+": "+(r.status.verificacoes[k].ok?"ok":r.status.verificacoes[k].detalhe);}).join(" · "):"");}
 async function custo(b){var r=await api("/command/custo-ia");document.getElementById("manRes").textContent=JSON.stringify(r,null,1).slice(0,1500);}
-carregar();
+async function carregarSec(){try{var j=await api("/command/funcao-secretaria");document.getElementById("secLig").checked=!!j.ligada;}catch(e){}}
+async function mudarSec(el){await api("/command/funcao-secretaria",{ligada:el.checked});document.getElementById("msg").textContent=el.checked?"A Iara volta a atender os demais contatos.":"Demais contatos: só registrar.";}
+carregar();carregarSec();
 </script></body></html>
