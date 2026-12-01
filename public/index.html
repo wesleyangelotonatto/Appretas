@@ -537,7 +537,7 @@
       ? `<label>Etapa <select style="${bSel}" onchange="crmEtapa(this)">${CRM.etapas.map(e => `<option value="${e.codigo}"${e.codigo === CRM.etapa ? ' selected' : ''}>${escHtml(e.nome)}</option>`).join('')}</select></label>`
         + `<label>Produto <select style="${bSel}" onchange="crmProduto(this.value)"><option value="">—</option>${CRM.produtos.map(p => `<option value="${p.id}"${p.id === CRM.produto ? ' selected' : ''}>${escHtml(p.nome)}</option>`).join('')}</select></label>`
         + (CRM.origem ? `<span style="color:var(--text-muted)">origem: ${escHtml(CRM.origem)}</span>` : '')
-      : '<span style="color:var(--text-muted)">Fora do funil (só lead de anúncio entra sozinho).</span><button class="btn btn-takeover" onclick="crmFormCadastro()">Cadastrar no CRM</button>')
+      : `<span style="color:var(--text-muted)">${CRM.excluido ? 'Excluído do funil em ' + new Date(CRM.excluido.em).toLocaleDateString('pt-BR') + ': ' + escHtml(String(CRM.excluido.motivoNome || '').replace(/ \(exclui.*/, '')) + '.' : 'Fora do funil (só lead de anúncio entra sozinho).'}</span><button class="btn btn-takeover" onclick="crmFormCadastro()">Cadastrar no CRM</button>`)
       + (CRM.clienteAtivo
         ? `<button class="btn" style="border:1px solid var(--green);color:#fff;background:var(--green)" title="Recebe as mensagens de relacionamento (a cada 3 meses). Clique para desmarcar." onclick="crmClienteAtivo(this,false)">✓ Cliente ativo</button>`
         : `<button class="btn" style="border:1px solid var(--green);color:var(--green);background:none" title="Etiqueta como cliente com processo ativo, para receber as mensagens de relacionamento" onclick="crmClienteAtivo(this,true)">Cliente ativo</button>`)
