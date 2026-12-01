@@ -179,7 +179,11 @@ Responda SOMENTE com um JSON, sem markdown:
  "respostas": {"<número da pergunta do roteiro>": "resumo curto do que o lead respondeu"} — só as que a conversa (inclusive a última mensagem) respondeu e ainda não estão como JÁ RESPONDIDA; {} se nenhuma,
  "objecao": null ou {"codigo": "ex.: 5.1, 5.16, OB-C", "resumo": "a objeção com as palavras dele", "resposta": "como você respondeu", "superada": true ou false},
  "indicios": {"<tese do produto>": "sim" | "nao" | "nao_sabe"} — só quando o lead deu informação sobre a tese (ex.: no leilão: intimação pessoal, valor da avaliação, bem de família, pequena propriedade); {} se nenhum,
- "negociacao": null ou {"rodada": número da rodada da escada usada NESTA mensagem (1 a 5), "forma_aceita": "ex.: cartão 10x, boleto 10x, 1º vencimento após o protocolo" — só se o lead ACEITOU agora uma forma de pagamento, senão null}}`;
+ "negociacao": null ou {"rodada": número da rodada da escada usada NESTA mensagem (1 a 5), "forma_aceita": "ex.: cartão 10x, boleto 10x, 1º vencimento após o protocolo" — só se o lead ACEITOU agora uma forma de pagamento, senão null},
+ "triagem": {"veredito": "lead" | "lixo" | "indefinido", "motivo": "uma frase curta"} — julgue pelo que a PESSOA escreveu ou falou na conversa inteira:
+   "lead" = mostrou ser público-alvo com interesse real (produtor rural, ou alguém falando por ele, que relatou um problema ligado aos nossos serviços: seguro agrícola ou de máquina, Proagro, dívida/financiamento rural, leilão de imóvel rural) ou respondeu de forma coerente a alguma pergunta do roteiro;
+   "lixo" = só mandou coisas desconexas, sem relação com o anúncio nem com o público-alvo (brincadeira, propaganda, assunto de outra área sem ligação com o campo, mensagem sem sentido, clique por engano declarado);
+   "indefinido" = só existe a frase automática do anúncio, só um cumprimento, ou ainda não dá para saber. Na dúvida, "indefinido"; nunca "lixo" por causa de erro de escrita, áudio mal transcrito ou resposta curta}`;
 
   const r = await criarMensagem('resposta', { max_tokens: 1200, system, cacheSystem: true, messages: [{ role: 'user', content: pedido }] });
   const bloco = r.content[0];
@@ -203,6 +207,9 @@ Responda SOMENTE com um JSON, sem markdown:
       registrarNaFicha(phone, { tipo: 'entrevista', entrevista: { produto: produto?.nome, respostas: resp, objecao: obj, indicios: ind, negociacao: neg } }).catch(() => {});
     }
   }
+  // Triagem (lead de verdade x lixo): o CRM só etiqueta depois de "lead" e exclui quem for "lixo"
+  const tri = j?.triagem && typeof j.triagem === 'object' ? String(j.triagem.veredito || '') : '';
+  if (!toque && !sim && (tri === 'lead' || tri === 'lixo')) registrarNaFicha(phone, { tipo: 'triagem', veredito: tri, motivo: String(j.triagem.motivo || '').slice(0, 300), mensagem: String(mensagemCliente || '').slice(0, 300) }).catch(() => {});
   const etapa = j?.etapa_sugerida && /^\d{2}$/.test(String(j.etapa_sugerida)) ? String(j.etapa_sugerida) : null;
   return {
     mensagem, etapaSugerida: etapa, proximoPasso: j?.proximo_passo || null, regra: j?.regra || null,
