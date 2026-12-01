@@ -233,7 +233,9 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     // consultaria a própria mensagem que acabou de chegar e sempre retornaria true.
     // Usa a sessão como proxy: sem sessão = primeiro contato absoluto (30 min);
     // com sessão = cliente conhecido, pode ter conversa ativa (60 min).
-    const minutosEsperaJanela = session ? JANELA_MIN_EM_ANDAMENTO : JANELA_MIN_PRIMEIRO_HOJE;
+    // Frase pronta de anúncio ("Vi o anúncio…"): lead novo não espera meia hora pela sugestão de resposta
+    const fraseDeAnuncio = /\bvi (o|seu|um|esse|este|a) (anuncio|propaganda|publicacao|video)\b|\bpelo anuncio\b|\bno anuncio\b/.test(String(textBody || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
+    const minutosEsperaJanela = fraseDeAnuncio ? JANELA_MIN_ANUNCIO : session ? JANELA_MIN_EM_ANDAMENTO : JANELA_MIN_PRIMEIRO_HOJE;
 
     // 5. SEMPRE salva a mensagem do cliente e emite para o painel
     saveMessage(phone, 'client', textBody, mediaUrl);
@@ -296,6 +298,7 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
 // - Primeiro contato do dia (sem troca prévia hoje): 30 min — mais calmo, cliente pode ainda estar digitando
 // - Conversa em andamento hoje: 60 min — Wesley pode já ter respondido, Iara espera mais antes de intervir
 const JANELA_MIN_PRIMEIRO_HOJE = parseInt(process.env.MINUTOS_AGRUPAMENTO_NOVO || '') || 30;
+const JANELA_MIN_ANUNCIO = parseInt(process.env.MINUTOS_AGRUPAMENTO_ANUNCIO || '') || 2;
 const JANELA_MIN_EM_ANDAMENTO  = parseInt(process.env.MINUTOS_AGRUPAMENTO_ATIVO || '') || 60;
 
 function agendarResposta(phone: string, texto: string, _io: any, waName?: string, minutosEspera?: number) {
