@@ -235,6 +235,11 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     // com sessão = cliente conhecido, pode ter conversa ativa (60 min).
     // Frase pronta de anúncio ("Vi o anúncio…"): lead novo não espera meia hora pela sugestão de resposta
     const fraseDeAnuncio = /\bvi (o|seu|um|esse|este|a) (anuncio|propaganda|publicacao|video)\b|\bpelo anuncio\b|\bno anuncio\b/.test(String(textBody || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
+    // Rede de segurança: avisa o CRM do lead de anúncio (se o CRM já o reconheceu, não muda nada)
+    if (fraseDeAnuncio && process.env.CRM_URL && process.env.CRM_API_KEY) {
+      fetch(process.env.CRM_URL.replace(/\/$/, '') + '/api/anuncio/registrar', { method: 'POST', headers: { 'x-api-key': process.env.CRM_API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ telefone: phone.replace(/\D/g, ''), texto: String(textBody).slice(0, 300) }), signal: AbortSignal.timeout(15000) }).catch(err => console.error('[anuncio] aviso ao CRM falhou:', (err as Error).message));
+    }
     const minutosEsperaJanela = fraseDeAnuncio ? JANELA_MIN_ANUNCIO : session ? JANELA_MIN_EM_ANDAMENTO : JANELA_MIN_PRIMEIRO_HOJE;
 
     // 5. SEMPRE salva a mensagem do cliente e emite para o painel
