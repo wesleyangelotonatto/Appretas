@@ -78,10 +78,13 @@ export function soltarFreio() { setSetting('disparo_freio', 'null'); setSetting(
 
 export interface ResultadoDisparo { status: string; motivo?: string }
 
-export async function enviarProativo(phone: string, texto: string, o: { prioridade: Prioridade; tipo: string; retomada?: boolean }): Promise<ResultadoDisparo> {
+export async function enviarProativo(phone: string, texto: string, o: { prioridade: Prioridade; tipo: string; retomada?: boolean; grupo?: string | null }): Promise<ResultadoDisparo> {
   tabela();
   const db = getDb(), d = hoje();
   if (descadastrado(phone)) return { status: 'descadastrado' };
+  // Regras por linha: o que pode sair por cada número (ver config/linhas.ts)
+  const bloq = await (await import('../config/linhas')).bloqueioDeLinha(phone, o.tipo, o.grupo);
+  if (bloq) return { status: 'linha', motivo: bloq };
   const c = consumoHoje();
   if (c.freio) return { status: 'freio', motivo: c.freio.motivo };
   // Limite: 30/dia; até 50 só para leads ativos. Desaceleração (item 9): muito mais enviadas que recebidas → 15

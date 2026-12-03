@@ -99,6 +99,7 @@ export async function rodarCadencias(): Promise<{ enviados: number; analisados: 
     if (!msgs.length) continue;
     const phone = msgs[msgs.length - 1].phone;
     if (descadastrado(phone)) continue;
+    if (await (await import('../config/linhas')).bloqueioDeLinha(phone, 'followup')) continue; // regra por linha
     const ultCliente = [...msgs].reverse().find(m => m.role === 'client');
     const ultimo = msgs[msgs.length - 1];
     if (!ultCliente || ultimo.role === 'client') continue; // lead falou por último: é resposta, não follow-up
@@ -176,6 +177,7 @@ async function cobrarDocumentos(leads: Array<{ tel: string; nome: string | null 
     if (feitos >= 4) continue;
     const ultToque = (db.prepare('SELECT MAX(enviado_em) t FROM vendas_toques WHERE phone = ?').get(phone) as any).t;
     if (ultToque && agora - ultToque < 2 * 86400 - 3600) continue;
+    if (await (await import('../config/linhas')).bloqueioDeLinha(phone, 'cobranca_docs')) continue; // regra por linha
     const ficha = await fichaDoCRM(phone);
     const docs = ficha?.documentos;
     if (!docs || docs.completos || !docs.faltam.length) continue;

@@ -824,7 +824,8 @@ commandRouter.post('/relacionamento', async (req, res) => {
 commandRouter.get('/disparos', async (_req, res) => {
   const { consumoHoje } = await import('../vendas/disparo');
   const { getSetting } = await import('../memory/db');
-  res.json({ ...consumoHoje(), descadastrados: JSON.parse(getSetting('descadastro_meta') || '{}') });
+  const { regrasDeLinhaLigadas, linhaIaraAtiva } = await import('../config/linhas');
+  res.json({ ...consumoHoje(), descadastrados: JSON.parse(getSetting('descadastro_meta') || '{}'), regrasLinha: regrasDeLinhaLigadas(), linhaIaraAtiva: linhaIaraAtiva() });
 });
 commandRouter.post('/disparos/config', async (req, res) => {
   const { salvarConfigDisparo } = await import('../vendas/disparo');
@@ -832,6 +833,7 @@ commandRouter.post('/disparos/config', async (req, res) => {
   for (const k of ['limite', 'limiteLeads', 'intervaloMin', 'intervaloMax', 'inicio', 'fim', 'falhasFreio']) if (b[k] !== undefined && b[k] !== '') c[k] = Number(b[k]);
   res.json({ ok: true, config: salvarConfigDisparo(c) });
 });
+commandRouter.post('/disparos/regras-linha', async (req, res) => { const { setSetting } = await import('../memory/db'); setSetting('regras_linha', (req.body || {}).ligadas === false ? '0' : '1'); res.json({ ok: true }); });
 commandRouter.post('/disparos/soltar-freio', async (_req, res) => { (await import('../vendas/disparo')).soltarFreio(); res.json({ ok: true }); });
 commandRouter.post('/disparos/recadastrar', async (req, res) => {
   const { recadastrar } = await import('../vendas/disparo');

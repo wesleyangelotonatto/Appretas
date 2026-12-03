@@ -792,7 +792,10 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
 async function deliverOrQueue(phone: string, draft: string, context: string, io: any, contactName?: string): Promise<boolean> {
   // Em calibragem a resposta nunca é enviada: vai sempre para a fila de revisão,
   // onde Wesley edita e o resultado é gravado no banco de treinamento
-  const modoTreino = process.env.MODO_TREINO === 'true' || modoCalibragem();
+  // Cliente com processo ativo escrevendo no número da Iara: a resposta não sai sozinha
+  const porLinha = await (await import('../config/linhas')).exigeAprovacaoPorLinha(phone).catch(() => false);
+  if (porLinha) registrarNaFicha(phone, { tipo: 'tarefa', tarefa: { tipo: 'cliente_na_linha_iara', titulo: 'Cliente com processo escreveu no número da Iara', prazoDiasUteis: 1, detalhe: 'A resposta ficou aguardando a sua aprovação. O atendimento de cliente com processo é pelo número do escritório.' } }).catch(() => {});
+  const modoTreino = process.env.MODO_TREINO === 'true' || modoCalibragem() || porLinha;
 
   if (modoTreino) {
     const id = savePendingApproval(phone, draft, context);

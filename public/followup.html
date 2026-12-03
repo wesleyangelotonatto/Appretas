@@ -25,6 +25,11 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
 <div class="bloco"><h3 style="margin-top:0">Textos (frases prontas)</h3>
 <p class="mut">Lacunas entre chaves são completadas pela Iara com o que está na conversa: {nome}, {produto}, {documento}, {ponto}, {data}. Se ela não tiver a informação, a mensagem vai para a sua aprovação em vez de sair.</p>
 <div id="textos"></div><button onclick="salvar(true)">Salvar textos</button><button class="sec" onclick="restaurar()">Voltar aos textos do plano</button> <span id="msg" class="mut"></span></div>
+<div class="bloco"><h3 style="margin-top:0">O que sai por cada número</h3>
+<label class="chk"><input type="checkbox" id="regLinha" onchange="salvarRegLinha(this.checked)"> Separar as funções por número (recomendado)</label>
+<p class="mut" style="margin-top:6px"><b>Número do Dr. Wesley:</b> a Iara só responde quem escreveu, manda avisos de prazo e audiência, as mensagens que o senhor agendar e o relacionamento dos clientes com processo ativo. Follow-up de lead não sai por ele.<br>
+<b>Número da Iara:</b> atendimento e follow-up de leads. Cliente com processo ativo nunca recebe mensagem de iniciativa por ele; se escrever lá, a resposta fica para a sua aprovação.</p>
+<div id="regLinhaSit" class="mut"></div></div>
 <div class="bloco"><h3 style="margin-top:0">Proteção contra banimento (hoje)</h3><div id="disp" class="mut"></div></div>
 <div class="bloco"><h3 style="margin-top:0">Limites dos envios automáticos</h3><p class="mut">Valem para follow-up, cobrança de documentos, relacionamento e lembretes. Respostas a quem escreveu não contam.</p>
 <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px">
@@ -52,12 +57,13 @@ function lerTextos(){var t={};document.querySelectorAll("#textos [data-e]").forE
 async function salvar(comTextos){var et={};document.querySelectorAll("#etapas input").forEach(function(c){et[c.dataset.e]=c.checked;});
   var b={etapas:et,diasConversa:+document.getElementById("dias").value,cobrancaDocs:document.getElementById("cobDocs").checked};if(comTextos)b.textos=lerTextos();
   await api("/command/followup-auto",b);document.getElementById("msg").textContent="Salvo.";carregar();}
-async function carregarDisp(){var d=await api("/command/disparos");var cf=d.config||{};[["dLim","limite"],["dLimL","limiteLeads"],["dIMin","intervaloMin"],["dIMax","intervaloMax"],["dIni","inicio"],["dFim","fim"],["dFr","falhasFreio"]].forEach(function(x){var el=document.getElementById(x[0]);if(el&&document.activeElement!==el)el.value=cf[x[1]];});
+async function carregarDisp(){var d=await api("/command/disparos");document.getElementById("regLinha").checked=d.regrasLinha!==false;document.getElementById("regLinhaSit").innerHTML=d.linhaIaraAtiva?"O número da Iara está ligado ao sistema.":"<b>O número da Iara ainda não está ligado.</b> Enquanto isso, com esta opção marcada, nenhum follow-up de lead é enviado: todos os contatos estão no número do Dr. Wesley.";var cf=d.config||{};[["dLim","limite"],["dLimL","limiteLeads"],["dIMin","intervaloMin"],["dIMax","intervaloMax"],["dIni","inicio"],["dFim","fim"],["dFr","falhasFreio"]].forEach(function(x){var el=document.getElementById(x[0]);if(el&&document.activeElement!==el)el.value=cf[x[1]];});
   document.getElementById("disp").innerHTML='Mensagens de iniciativa do escritório hoje: <b>'+d.enviados+'</b> de '+d.limite+' (até '+d.limiteLeads+' só para leads ativos) · mensagens recebidas hoje: '+d.recebidas+
    '<br>Intervalo de 3 a 10 min entre envios; nada repetido para dois contatos no mesmo dia; sem link na 1ª retomada; não-leads só em dias úteis, 08h–21h.'+
    (d.freio?'<br><b style="color:var(--vm)">FREIO ACIONADO: '+esc(d.freio.motivo)+'</b> <button onclick="soltar()">Retomar envios automáticos</button>':'');
   var ks=Object.keys(d.descadastrados);document.getElementById("desc").innerHTML=ks.length?ks.map(function(t){var x=d.descadastrados[t];return esc(t)+' · '+(x.motivo==="exclusao"?"pediu exclusão dos dados":"pediu para parar")+' em '+new Date(x.em).toLocaleDateString("pt-BR")+' <button class="sec" onclick="recad(\''+t+'\')">Voltar a enviar para este número</button>';}).join("<br>"):"Ninguém.";}
 async function salvarDisp(){var r=await api("/command/disparos/config",{limite:document.getElementById("dLim").value,limiteLeads:document.getElementById("dLimL").value,intervaloMin:document.getElementById("dIMin").value,intervaloMax:document.getElementById("dIMax").value,inicio:document.getElementById("dIni").value,fim:document.getElementById("dFim").value,falhasFreio:document.getElementById("dFr").value});document.getElementById("dMsg").textContent="Salvo.";carregarDisp();}
+async function salvarRegLinha(v){if(!v&&!confirm("Desmarcar faz o follow-up de leads voltar a sair também pelo número do Dr. Wesley. Confirmar?")){carregarDisp();return;}await api("/command/disparos/regras-linha",{ligadas:v});carregarDisp();}
 async function soltar(){await api("/command/disparos/soltar-freio",{});carregarDisp();}
 async function recad(t){if(!confirm("Voltar a incluir "+t+" nas mensagens automáticas? Só faça isso se o próprio contato pediu."))return;await api("/command/disparos/recadastrar",{phone:t});carregarDisp();}
 carregarDisp();

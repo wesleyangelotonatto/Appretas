@@ -45,6 +45,23 @@ async function main() {
   descadastrar('5544911112222', 'parar');
   confere('descadastrado reconhece com ou sem 55', descadastrado('44911112222') && descadastrado('5544911112222'));
 
+  console.log('Regras por número (linhas)');
+  const ln = await import('../src/config/linhas');
+  confere('contato começa na linha principal', ln.linhaDe('5544933334444') === 'principal');
+  confere('principal: follow-up de lead não sai', !!(await ln.bloqueioDeLinha('5544933334444', 'followup')));
+  confere('principal: mensagem agendada pelo Dr. Wesley sai', (await ln.bloqueioDeLinha('5544933334444', 'retorno_agendado')) === null);
+  confere('principal: relacionamento de cliente ativo sai', (await ln.bloqueioDeLinha('5544933334444', 'relacionamento', 'cliente_ativo')) === null);
+  confere('principal: relacionamento de descartado não sai', !!(await ln.bloqueioDeLinha('5544933334444', 'relacionamento', 'descartado')));
+  const rl = await enviarProativo('5544933334444', 'Oi, e os documentos?', { prioridade: 'lead_ativo', tipo: 'followup' });
+  confere('enviarProativo respeita a regra da linha', rl.status === 'linha', rl);
+  for (const p of ['5544933334444', '5544955556666', '5544977700000', '5544977710000', '5544977720000']) ln.marcarLinha(p, 'iara');
+  confere('contato que escreveu no número da Iara fica na linha dela', ln.linhaDe('5544933334444@c.us') === 'iara');
+  confere('iara: follow-up de lead sai', (await ln.bloqueioDeLinha('5544933334444', 'followup')) === null);
+  confere('iara: cliente com processo ativo não recebe', !!(await ln.bloqueioDeLinha('5544933334444', 'relacionamento', 'cliente_ativo')));
+  db.setSetting('regras_linha', '0');
+  confere('regras desligadas: tudo volta a sair pela principal', (await ln.bloqueioDeLinha('5544900001111', 'followup')) === null);
+  db.setSetting('regras_linha', '1');
+
   console.log('Proteção contra banimento (5.4)');
   const agora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }));
   const naJanela = agora.getHours() >= 8 && agora.getHours() < 21;

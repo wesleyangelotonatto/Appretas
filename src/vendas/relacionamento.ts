@@ -97,6 +97,7 @@ export async function rodarRelacionamento(): Promise<{ status: string }> {
     if (!cfg.grupos[c.grupo]) continue;
     const phone = c.tel;
     if (descadastrado(phone)) continue;
+    if (await (await import('../config/linhas')).bloqueioDeLinha(phone, 'relacionamento', c.grupo)) continue; // regra por linha: não gasta IA com quem não pode receber
     const msgs = historico(phone);
     const ult = msgs[msgs.length - 1];
     // 5.3: adia se conversou nos últimos 30 dias (exceto clientes ativos e pós-fechamento)
@@ -124,7 +125,7 @@ export async function rodarRelacionamento(): Promise<{ status: string }> {
       if (pos === 'convite_grupo') registrarNaFicha(phone, { tipo: 'tarefa', tarefa: { tipo: 'audio_grupo', titulo: 'Mandar o áudio do grupo de clientes', prazoDiasUteis: 1, detalhe: 'A Iara convidou para o grupo; falta o seu áudio.' } }).catch(() => {});
       return { status: 'rascunho' };
     }
-    const s = await enviarProativo(phone, final, { prioridade: pos ? 'posvenda' : 'campanha', tipo: 'relacionamento', retomada: !pos });
+    const s = await enviarProativo(phone, final, { prioridade: pos ? 'posvenda' : 'campanha', tipo: 'relacionamento', retomada: !pos, grupo: c.grupo });
     if (s.status === 'enviado' || s.status === 'na_fila') {
       saveMessage(phone, 'iara', final); marcar(); somar();
       if (pos === 'convite_grupo') registrarNaFicha(phone, { tipo: 'tarefa', tarefa: { tipo: 'audio_grupo', titulo: 'Mandar o áudio do grupo de clientes', prazoDiasUteis: 1, detalhe: 'A Iara convidou para o grupo; falta o seu áudio.' } }).catch(() => {});
