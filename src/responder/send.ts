@@ -12,7 +12,7 @@ export type StatusEnvio = 'enviado' | 'na_fila' | 'bloqueado' | 'calibragem' | '
 export interface ResultadoEnvio { status: StatusEnvio; corpo: string; }
 
 const API_URL = () => process.env.WASPEED_API_URL || 'https://api-whatsapp.wascript.com.br';
-const TOKEN = () => process.env.WASPEED_TOKEN || '';
+import { tokenWaspeed } from '../config/linhas';
 
 // Trava de emergência: quando pausado, nenhum envio sai para o WhatsApp.
 // Ponto único de bloqueio — cobre webhook, crons e painel, já que todos passam por aqui.
@@ -144,7 +144,7 @@ const ESPERAS_REENVIO_SEG = [60, 120, 300, 600, 1800, 3600, 7200, 14400, 28800];
 const JANELA_REENVIO_SEG = 24 * 3600;
 
 async function postarTexto(phone: string, corpo: string): Promise<void> {
-  await axios.post(`${API_URL()}/api/enviar-texto/${TOKEN()}`, { phone, message: corpo }, { timeout: 60000 });
+  await axios.post(`${API_URL()}/api/enviar-texto/${tokenWaspeed(phone)}`, { phone, message: corpo }, { timeout: 60000 });
 }
 
 function descreverErro(err: any): string {
@@ -225,7 +225,7 @@ export async function sendAudio(phone: string, audioUrl: string): Promise<void> 
   }
   if (interceptadoParaCalibragem(phone, `[áudio] ${audioUrl}`, 'áudio')) return;
   try {
-    await axios.post(`${API_URL()}/api/enviar-audio/${TOKEN()}`, {
+    await axios.post(`${API_URL()}/api/enviar-audio/${tokenWaspeed(phone)}`, {
       phone,
       url: audioUrl,
     });
@@ -241,7 +241,7 @@ export async function sendFile(phone: string, fileUrl: string, caption?: string)
   }
   if (interceptadoParaCalibragem(phone, `[arquivo] ${fileUrl}${caption ? ' — ' + caption : ''}`, 'arquivo')) return;
   try {
-    await axios.post(`${API_URL()}/api/enviar-arquivo/${TOKEN()}`, {
+    await axios.post(`${API_URL()}/api/enviar-arquivo/${tokenWaspeed(phone)}`, {
       phone,
       url: fileUrl,
       caption: caption || '',
@@ -258,7 +258,7 @@ export async function createNote(phone: string, note: string): Promise<void> {
     return;
   }
   try {
-    await axios.post(`${API_URL()}/api/criar-nota/${TOKEN()}`, {
+    await axios.post(`${API_URL()}/api/criar-nota/${tokenWaspeed(phone)}`, {
       phone,
       note,
     });
