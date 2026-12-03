@@ -40,7 +40,7 @@ import { fichaDoCRM } from '../integrations/crm';
 
 export function regrasDeLinhaLigadas(): boolean { return getSetting('regras_linha') !== '0'; }
 const GRUPOS_DE_CLIENTE = ['cliente_ativo', 'posfechamento'];
-const SEMPRE_PELA_PRINCIPAL = ['retorno_agendado', 'crm']; // o Dr. Wesley agendou ou mandou pelo painel
+const SEMPRE_PELA_PRINCIPAL = ['retorno_agendado', 'crm', 'lembrete_agenda']; // o Dr. Wesley agendou ou mandou pelo painel; lembrete de horário marcado é aviso
 
 /** Devolve o motivo do bloqueio, ou null se o envio de iniciativa do escritório pode sair por esta linha. */
 export async function bloqueioDeLinha(phone: string, tipo: string, grupo?: string | null): Promise<string | null> {
