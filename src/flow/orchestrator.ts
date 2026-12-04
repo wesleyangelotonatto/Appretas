@@ -167,10 +167,38 @@ const RECLAMACAO_KEYWORDS = [
   'vou processar', 'vou reclamar', 'oab', 'denúncia',
 ];
 
+async function marcarClientePelaPlanilha(phone: string): Promise<void> {
+  if (jaEnviouTipo(phone, 'etiqueta_cliente_ativo', 24 * 30)) return;
+  const c = await lookupSheets(phone);
+  if (!c?.processes?.length) return;
+  registrarTipoEnviado(phone, 'etiqueta_cliente_ativo');
+  await registrarNaFicha(phone, { tipo: 'etiqueta', nome: 'Clientes Processos ativos', motivo: 'Telefone na planilha de processos' + (c.name ? ' (' + c.name + ')' : '') + ': ' + c.processes.slice(0, 2).join(', ') });
+}
+
+// Quem é o interlocutor: nosso cliente, a parte contrária, advogado/escritório de terceiro ou outro
+async function papelDoContato(phone: string, historico: Array<{ role: string; body: string }>): Promise<{ papel: string; certeza: string; motivo: string }> {
+  const conversa = historico.slice(-30).map(m => (m.role === 'client' ? 'CONTATO' : 'ESCRITÓRIO') + ': ' + String(m.body || '').slice(0, 400)).join('\n');
+  try {
+    const r = await criarMensagem('rapido', { max_tokens: 200, essencial: false, messages: [{ role: 'user', content:
+      `Conversa de WhatsApp do escritório Wesley Veiga Advogados com um contato. Diga quem é o CONTATO.
+"cliente" = pessoa que o escritório representa (fala do próprio processo, pergunta andamento, manda documentos seus, trata o escritório como seu advogado).
+"parte_contraria" = a outra parte do processo, ou alguém falando por ela.
+"advogado_ou_escritorio" = advogado, escritório, preposto, banco, seguradora, cooperativa, cartório ou órgão tratando de acordo, prazo, proposta ou cobrança.
+"outro" = nenhum dos anteriores ou não dá para saber.
+Na dúvida entre cliente e qualquer outro, NÃO responda cliente.
+Responda SOMENTE JSON: {"papel": "cliente"|"parte_contraria"|"advogado_ou_escritorio"|"outro", "certeza": "alta"|"media"|"baixa", "motivo": "frase curta"}
+${conversa}` }] });
+    const b = r.content[0]; const t = b && b.type === 'text' ? b.text : '';
+    const j = JSON.parse((t.match(/\{[\s\S]*\}/) || ['{}'])[0]);
+    return { papel: String(j.papel || 'outro'), certeza: String(j.certeza || 'baixa'), motivo: String(j.motivo || '').slice(0, 200) };
+  } catch (err) { return { papel: 'outro', certeza: 'baixa', motivo: 'sem análise: ' + (err as Error).message.slice(0, 80) }; }
+}
+
 // Foto e vídeo só vão para o Drive quando o contato é lead já verificado ou cliente (4/12):
 // curioso, promoção e spam não precisam de cópia. Documento (PDF etc.) é guardado sempre.
 async function guardaNoDrive(phone: string, tipo: unknown): Promise<boolean> {
   if (tipo !== 'image' && tipo !== 'video') return true;
+  if ((await lookupSheets(phone).catch(() => null))?.processes?.length) return true; // cliente com processo na planilha
   const f: any = await fichaDoCRM(phone).catch(() => null);
   if (!f) return true; // CRM não respondeu: na dúvida, guarda
   return !!f.clienteAtivo || (!!f.etapa && !f.triagemPendente);
@@ -196,6 +224,10 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
 
     // 2. Cancela follow-ups com condição 'reply' ao receber resposta do cliente
     cancelFollowUpsOnReply(phone);
+
+    // 2b. Cliente com processo: o telefone está na planilha de processos (coluna do cliente) → marca
+    // "Clientes Processos ativos". É o sinal mais seguro: parte contrária e advogado de terceiro não estão lá.
+    marcarClientePelaPlanilha(phone).catch(() => {});
 
     // 3. Sessão existente
     const session = getSession(phone);
@@ -725,9 +757,14 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           }
 
           // Cliente com processo reconhecido: etiqueta "Clientes Processos ativos" (2.3), no máximo 1 vez por mês
-          if (trelloCard && !jaEnviouTipo(phone, 'etiqueta_cliente_ativo', 24 * 30)) {
+          // Quem cita o número do processo ou os nomes das partes pode ser a parte contrária ou o advogado dela:
+          // sem o telefone na planilha, só marca se a conversa mostrar com clareza que é o NOSSO cliente.
+          if (trelloCard && !sheetsContact && !jaEnviouTipo(phone, 'etiqueta_cliente_ativo', 24 * 30)) {
             registrarTipoEnviado(phone, 'etiqueta_cliente_ativo');
-            registrarNaFicha(phone, { tipo: 'etiqueta', nome: 'Clientes Processos ativos' }).catch(() => {});
+            papelDoContato(phone, historicoConversa.concat([{ role: 'client', body: textBody }])).then(p => {
+              if (p.papel === 'cliente' && p.certeza === 'alta') registrarNaFicha(phone, { tipo: 'etiqueta', nome: 'Clientes Processos ativos', motivo: 'Processo localizado no Trello e conversa de cliente: ' + p.motivo }).catch(() => {});
+              else console.log(`[cliente-ativo] ${phone} NÃO marcado: ${p.papel} (${p.certeza}) — ${p.motivo}`);
+            }).catch(() => {});
           }
           const djenData = numBusca ? await consultarDjen(numBusca) : null;
           context = JSON.stringify({ contact, djen: djenData, trello: trelloCard, nomeMencionado, contraParteMencionada, customInstruction });
