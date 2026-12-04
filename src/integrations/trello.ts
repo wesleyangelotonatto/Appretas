@@ -57,6 +57,27 @@ export async function buscarCardPorNomes(nomeParte: string, nomeContraParte?: st
   }
 }
 
+// Procura o caso pelo NOME do contato, tolerando nome do meio e acentos: o card precisa ter o primeiro
+// e o último nome (ex.: "Vander Puntel" acha "VANDER LUIZ PUNTEL x BANCO"). Uma chamada só ao quadro.
+export async function buscarCardPorNomeFlexivel(nome: string): Promise<any | null> {
+  try {
+    const limpa = (x: string) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const partes = limpa(nome).split(/[^a-z]+/).filter(t => t.length >= 3 && !['dos', 'das', 'del'].includes(t));
+    if (partes.length < 2) return null;
+    const primeiro = partes[0], ultimo = partes[partes.length - 1];
+    const res = await axios.get(`${BASE}/boards/${BOARD_OP()}/cards`, { params: { ...auth(), fields: 'name,desc,dateLastActivity,idList,shortUrl', actions: 'commentCard', actions_limit: 5 } });
+    const re = (t: string) => new RegExp('\\b' + t + '\\b');
+    const achados = (res.data || []).filter((c: any) => { const n = limpa(c.name); return re(primeiro).test(n) && re(ultimo).test(n); });
+    if (!achados.length) return null;
+    // Mais de um caso com o mesmo nome: fica com o de movimentação mais recente
+    achados.sort((a: any, b: any) => String(b.dateLastActivity || '').localeCompare(String(a.dateLastActivity || '')));
+    return Object.assign(achados[0], { outrosCasosComEsseNome: achados.length - 1 });
+  } catch (err) {
+    console.error('[trello] erro ao buscar card pelo nome:', (err as Error).message);
+    return null;
+  }
+}
+
 export async function atualizarCardTrello(cardId: string, updates: { name?: string; desc?: string; idList?: string }): Promise<void> {
   try {
     await axios.put(`${BASE}/cards/${cardId}`, { ...updates, ...auth() });

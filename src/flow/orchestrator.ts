@@ -502,7 +502,11 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
       // Tenta detectar o assunto: primeiro por regex (rápido), depois por IA se ambíguo.
       // Só pergunta ao cliente quando nenhuma das análises consegue identificar o tema.
       const assuntoDetectado = primeiraMessagemComAssunto(textBody) || await detectarAssuntoComIA(textBody);
-      const saudacao = assuntoDetectado ? MSG_INICIAL_COM_ASSUNTO(genero) : SAUDACAO(genero);
+      // Recepção com variações (regra permanente de 04/12): saudação do período, acolhimento, paciência e prioridade.
+      // Advogado ou escritório da parte contrária recebe a recepção própria (o cliente será consultado).
+      const rec = await import('../recepcao');
+      const saudacao = rec.ehColegaDaParteContraria(textBody) ? rec.recepcaoColega(waName)
+        : rec.recepcaoGeral(genero, !!assuntoDetectado, waName);
       await deliverOrQueue(phone, saudacao, 'saudação inicial', io, waName);
       registrarTipoEnviado(phone, 'saudacao');
       return;
@@ -713,7 +717,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
             io?.emit('pending_approval', { id, phone, draft: rv.mensagem, context: ctxVendas, timestamp: Date.now(), nome: displayName, tipo_contato: 'LEAD (Vendas)' });
             console.log(`[vendas] rascunho de treino para ${phone} (${rv.produto || 'produto ?'} · ${rv.regra || '-'})`);
           } else {
-            await deliverOrQueue(phone, rv.mensagem, ctxVendas, io, displayName);
+            await deliverOrQueue(phone, (await import('../recepcao')).comAberturaDoDia(phone, rv.mensagem, displayName), ctxVendas, io, displayName);
           }
           return;
         }
@@ -842,10 +846,23 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           // DESCONHECIDO: cobrança de prazo, reclamação de demora, agradecimento etc.
           // Nunca reenviar a saudação aqui — usa a IA com o histórico para responder com contexto.
           if (session) {
-            context = JSON.stringify({ contact, intent: classification.intent, customInstruction });
+            // Contato que já conversa com o escritório mas não está na planilha pelo telefone: procura o caso no
+            // Trello pelo nome, para a Iara poder dizer se houve andamento em vez de "não localizei o cadastro".
+            let trelloPorNome: any = null;
+            try {
+              const nomeBusca = [contact?.name, displayName, session?.name].find(n => n && String(n).trim().split(/\s+/).length >= 2 && !/\d{4,}/.test(String(n)));
+              // Já foi atendido pelo escritório alguma vez (não só nos últimos dias)
+              const jaAtendido = historicoConversa.some(m => m.role === 'wesley') || !!(await import('../memory/db')).getDb().prepare("SELECT 1 FROM messages WHERE phone = ? AND role = 'wesley' LIMIT 1").get(phone);
+              if (!contact?.processes?.length && nomeBusca && jaAtendido) {
+                const card = await (await import('../integrations/trello')).buscarCardPorNomeFlexivel(String(nomeBusca));
+                if (card) trelloPorNome = { aviso: 'Caso localizado no Trello pelo NOME do contato (o telefone não está na planilha). Use para informar a última movimentação registrada, sem citar valores.', nome: card.name, descricao: String(card.desc || '').slice(0, 1500), ultimaAtividade: card.dateLastActivity || null, outrosCasosComEsseNome: card.outrosCasosComEsseNome || 0,
+                  comentarios: (card.actions || []).filter((a: any) => a?.data?.text).slice(0, 5).map((a: any) => ({ em: a.date, texto: String(a.data.text).slice(0, 400) })) };
+              }
+            } catch (err) { console.error('[orchestrator] busca no Trello pelo nome:', (err as Error).message); }
+            context = JSON.stringify({ contact, intent: classification.intent, trelloPorNome, customInstruction });
             draft = await draftResponse('DESCONHECIDO', textBody, context, generoFinal, historicoConversa);
           } else {
-            draft = SAUDACAO(generoFinal);
+            draft = (await import('../recepcao')).recepcaoGeral(generoFinal, false, displayName);
           }
           io?.emit('alert', { phone, type: 'desconhecido', message: `Contato desconhecido: ${phone}` });
         }
@@ -861,6 +878,8 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     }
     if (draft) {
       draft = aplicarGlossario(draft);
+      // Primeira resposta do dia a este contato: cumprimenta pelo período e se apresenta antes do recado
+      draft = (await import('../recepcao')).comAberturaDoDia(phone, draft, contact?.name || displayName || session?.name);
       // Re-checa Wesley logo antes de enviar: ele pode ter respondido enquanto a IA processava
       if (!modoCalibragem() && (wesleyFoiOUltimoAResponder(phone) || houveRespostaDeWesley(MINUTOS_ATIVIDADE_WESLEY, phone))) {
         console.log(`[orchestrator] rascunho pronto mas Wesley respondeu durante o processamento — descartando para ${phone}`);

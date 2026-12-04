@@ -147,7 +147,7 @@ Se o lead resistir à entrada, use SOMENTE a rodada ${Math.min(rod + 1, 5)} (um 
   const correcoes = getRecentCorrections(10);
   const hist = historico.length
     ? historico.map(m => `${m.role === 'client' ? 'Cliente' : m.role === 'iara' ? 'Iara' : 'Dr. Wesley'}: ${m.body}`).join('\n')
-    : '(primeira mensagem do lead — PRIMEIRO CONTATO: apresente-se em uma linha como Iara, secretária do Dr. Wesley; acolha o motivo que ele trouxe; e já faça a primeira pergunta do roteiro. Não diga que vai "repassar ao Dr. Wesley" nem que ele "dará um retorno": o atendimento do lead começa agora, com você.)';
+    : '(primeira mensagem do lead — PRIMEIRO CONTATO. Não escreva saudação nem se apresente: o sistema já coloca "Boa tarde! Aqui é a Iara, secretária do Dr. Wesley Veiga." antes do seu texto. Acolha em uma frase o motivo que ele trouxe e faça UMA pergunta: se ele é agricultor e se continua em atividade na lavoura. Não diga que vai "repassar ao Dr. Wesley" nem que ele "dará um retorno": o atendimento do lead começa agora, com você.)';
 
   const pedido = `FICHA DO LEAD NO CRM:
 ${resumoFicha(ficha)}
@@ -165,6 +165,13 @@ Regras do follow-up: traga algo NOVO e útil (nunca "só passando para saber"), 
 "${mensagemCliente}"`}
 ${exemplosParecidos(produto?.nome || null, mensagemCliente)}
 ${correcoes.length ? `\nCORREÇÕES RECENTES DO DR. WESLEY (prefira o estilo corrigido):\n${correcoes.map((c, i) => `${i + 1}. Original: "${c.original.slice(0, 400)}" → Corrigido: "${c.corrected.slice(0, 400)}"`).join('\n')}\n` : ''}
+REGRAS PERMANENTES DO DR. WESLEY PARA LEADS DE ANÚNCIO:
+- Antes de começar a entrevista do produto, é preciso saber se o lead É AGRICULTOR e se CONTINUA EM ATIVIDADE NA LAVOURA. Se isso ainda não estiver claro na conversa, esta é a sua pergunta agora (uma só, com naturalidade). Só depois siga o roteiro.
+- Escute o que o lead diz e corrija a sua hipótese: se ele disser que NÃO é seguradora, ou que foi "o banco" que fez, entenda que pode ser FINANCIAMENTO ou dívida bancária, e não insista em seguro. Pergunte o que é (financiamento rural, cartão, empréstimo pessoal) em vez de supor.
+- Se ficar claro que ele não é produtor rural, ou que o assunto é cartão de crédito, empréstimo pessoal, consignado ou outra dívida pequena sem ligação com a atividade rural, NÃO siga o roteiro nem faça mais perguntas de entrevista: agradeça, diga que vai confirmar com o Dr. Wesley se o escritório atende esse tipo de caso e marque a triagem como "lixo" com o motivo "fora do público" (quem decide e responde é o Dr. Wesley).
+- Se o lead mandar só um link, uma figurinha ou a frase automática do anúncio, não peça para ele "contar a situação" de forma genérica: acolha, e pergunte se é agricultor e se continua em atividade na lavoura.
+- Tom receptivo e acolhedor, com seriedade. Chame pelo primeiro nome quando souber.
+
 Redija a PRÓXIMA mensagem da Iara para este lead, seguindo a função Vendas e o POP.
 Se a última mensagem for um documento ou foto ("[Documento recebido: …]"), CONFIRME na hora o que chegou (pelo nome do arquivo),
 diga com clareza o que ainda falta (veja "Documentos" na ficha; se não houver lista, peça o próximo documento do POP)
