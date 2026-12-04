@@ -653,7 +653,9 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     // Nome dito na conversa ("meu nome é…", "aqui é o…", "sou a…") quando ainda não há nome
     const nomeDito = nomeNaMensagem(textBody);
     const candidatos = [waName, session?.name, lookupName, nomeDito];
-    const displayName = candidatos.find(n => isLikelyPersonName(n || '')) || phone;
+    // Nome escrito à mão no painel fica; nos demais casos, o primeiro candidato que é nome de gente (não número)
+    const nomesMod = await import('../contatos/nomes');
+    const displayName = (nomesMod.nomeFixo(phone) && session?.name) || candidatos.find(n => isLikelyPersonName(n || '') && nomesMod.ehNome(n)) || phone;
 
     upsertSession(phone, {
       name: displayName,

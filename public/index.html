@@ -632,7 +632,8 @@
     const conv = conversations[activePhone];
     if (!conv) return;
     document.getElementById('chat-name').textContent = nomeENumero(conv.name, activePhone);
-    document.getElementById('chat-phone').innerHTML = escHtml(activePhone + (conv.processes?.length ? ` • Processos: ${conv.processes.join(', ')}` : '')) + ` · <a href="/ficha/${encodeURIComponent(String(activePhone).replace(/\D/g, ''))}" style="color:var(--blue)">abrir a ficha no CRM</a>`;
+    document.getElementById('chat-phone').innerHTML = escHtml(activePhone + (conv.processes?.length ? ` • Processos: ${conv.processes.join(', ')}` : '')) + ` · <a href="/ficha/${encodeURIComponent(String(activePhone).replace(/\D/g, ''))}" style="color:var(--blue)">abrir a ficha no CRM</a>`
+      + (/@|-/.test(String(activePhone)) ? '' : ` · <a href="#" style="color:var(--blue)" title="Escrever ou corrigir o nome deste contato. O nome escrito aqui fica fixo." onclick="editarNome();return false">✎ ${/[a-zà-ú]/i.test(conv.name || '') && conv.name !== activePhone ? 'corrigir nome' : 'colocar nome'}</a>`);
     const btn = document.getElementById('btn-takeover');
     btn.textContent = conv.status === 'takeover' ? 'Devolver à Iara' : 'Eu respondo (a Iara para)';
     btn.className = 'btn ' + (conv.status === 'takeover' ? 'btn-handback' : 'btn-takeover');
@@ -734,6 +735,18 @@
   }
 
   // Nome e número juntos; sem nome, só o número
+  // Nome do contato escrito à mão: salva na Iara (fica fixo) e no cadastro do CRM
+  async function editarNome() {
+    const fone = activePhone, conv = conversations[fone] || {};
+    const atual = /[a-zà-ú]/i.test(conv.name || '') && conv.name !== fone ? conv.name : '';
+    const nome = prompt('Nome do contato ' + fone + ':', atual);
+    if (nome === null) return;
+    let r; try { r = await (await fetch('/command/contato/' + encodeURIComponent(fone) + '/nome', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome }) })).json(); } catch (e) { r = { erro: 'O servidor não respondeu. Tente de novo.' }; }
+    if (r.erro) { alert(r.erro); return; }
+    if (conversations[fone]) conversations[fone].name = r.nome;
+    renderConvList();
+    if (activePhone === fone) { document.getElementById('chat-name').textContent = nomeENumero(r.nome, fone); }
+  }
   function nomeENumero(nome, fone) { return nome && nome !== fone && /[a-zà-ú]/i.test(nome) ? nome + ' · ' + fone : fone; }
 
   // Rascunho da função Vendas: mostra produto, regra do roteiro e etapa sugerida

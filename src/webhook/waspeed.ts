@@ -1,3 +1,4 @@
+import { melhorNome, aprenderNome } from '../contatos/nomes';
 import { marcarLinha } from '../config/linhas';
 import { Router, Request, Response } from 'express';
 import { handleIncomingMessage } from '../flow/orchestrator';
@@ -90,7 +91,9 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
     const mediaUrl: string | undefined = det.mediaUrl || det.url || undefined;
     const fromMe: boolean = !!(det.id?.fromMe || det.fromMe);
     const isGroup: boolean = from.includes('@g.us') || String(from).includes('-');
-    const waName: string = String(payload.name || det.notifyName || '').trim();
+    // Nome do contato: o da agenda/conversa (payload.name); se vier só o número, o nome de perfil que a pessoa
+    // usa no WhatsApp (notifyName), que só vale em mensagem DELA (na enviada pelo escritório é o nosso nome).
+    const waName: string = (melhorNome(payload.name, !fromMe ? det.notifyName : null) || String(payload.name || '')).trim();
 
     if (!from) return;
 
@@ -177,6 +180,8 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
     }
 
     const phone = normalizePhone(from);
+    // Contato que ainda aparece só pelo número ganha o nome assim que uma fonte segura o traz
+    aprenderNome(phone, [waName], req.app.locals.io);
 
     // Número do agendador eletrônico: nunca é tratado como cliente, só recebe a notificação
     // automática de compromisso (ver appointmentDetector.ts) — qualquer mensagem vinda dele é ignorada

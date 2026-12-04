@@ -736,6 +736,12 @@ commandRouter.get('/auditoria', async (req, res) => {
   const dia = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.dia || '')) ? String(req.query.dia) : diaSP();
   res.json(relatorioDoDia(dia));
 });
+// Nome do contato escrito à mão (campo ao lado do número): fica fixo e vai para o CRM
+commandRouter.post('/contato/:phone/nome', async (req, res) => {
+  const r = (await import('../contatos/nomes')).fixarNome(String(req.params.phone).replace(/\D/g, ''), String(req.body?.nome || ''));
+  res.status(r.erro ? 400 : 200).json(r);
+});
+commandRouter.post('/nomes/preencher', async (_req, res) => res.json({ ok: true, preenchidos: await (await import('../contatos/nomes')).preencherNomesQueFaltam(300) }));
 // Audiências do Trello num dia (para a lista noturna da agenda, montada pelo CRM)
 commandRouter.get('/audiencias', async (req, res) => {
   const ok = (x: any) => /^\d{4}-\d{2}-\d{2}$/.test(String(x || ''));
