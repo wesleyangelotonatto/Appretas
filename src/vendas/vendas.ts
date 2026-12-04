@@ -147,7 +147,7 @@ Se o lead resistir à entrada, use SOMENTE a rodada ${Math.min(rod + 1, 5)} (um 
   const correcoes = getRecentCorrections(10);
   const hist = historico.length
     ? historico.map(m => `${m.role === 'client' ? 'Cliente' : m.role === 'iara' ? 'Iara' : 'Dr. Wesley'}: ${m.body}`).join('\n')
-    : '(primeira mensagem)';
+    : '(primeira mensagem do lead — PRIMEIRO CONTATO: apresente-se em uma linha como Iara, secretária do Dr. Wesley; acolha o motivo que ele trouxe; e já faça a primeira pergunta do roteiro. Não diga que vai "repassar ao Dr. Wesley" nem que ele "dará um retorno": o atendimento do lead começa agora, com você.)';
 
   const pedido = `FICHA DO LEAD NO CRM:
 ${resumoFicha(ficha)}
