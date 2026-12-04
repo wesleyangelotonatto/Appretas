@@ -752,6 +752,13 @@ commandRouter.post('/manutencao/:acao', async (req, res) => {
     res.status(400).json({ erro: 'ação desconhecida' });
   } catch (e) { res.status(500).json({ erro: (e as Error).message }); }
 });
+// Nome da atendente (como ela se apresenta ao cliente)
+commandRouter.get('/atendente', async (_req, res) => { const { nomeAtendente } = await import('../responder/send'); res.json({ nome: nomeAtendente() }); });
+commandRouter.post('/atendente', async (req, res) => {
+  const nome = String(req.body?.nome || '').replace(/\s+/g, ' ').trim();
+  if (nome.length < 2 || nome.length > 30 || !/^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ .'-]*$/.test(nome)) return res.status(400).json({ erro: 'Use de 2 a 30 letras (sem números nem símbolos).' });
+  setSetting('nome_atendente', nome); res.json({ ok: true, nome });
+});
 commandRouter.get('/funcao-secretaria', async (_req, res) => {
   const { secretariaLigada } = await import('../vendas/vendas');
   const { getSetting } = await import('../memory/db');

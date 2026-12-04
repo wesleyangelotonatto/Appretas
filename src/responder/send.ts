@@ -56,6 +56,13 @@ export function isEcoDeEnvioProprio(phone: string, text: string): boolean {
 
 // Assinatura em negrito e itálico no topo de toda fala da Iara (no WhatsApp,
 // *_texto_* é negrito + itálico). Fica em linha própria, antes do texto.
+// Nome com que a atendente se apresenta ao cliente (Central da Iara → Atendente). Por dentro o
+// sistema continua chamando de "Iara"; a troca é feita só no texto que sai para o cliente.
+export function nomeAtendente(): string { const n = String(getSetting('nome_atendente') || '').trim(); return n || 'Iara'; }
+export function comNomeDaAtendente(texto: string): string {
+  const n = nomeAtendente();
+  return n === 'Iara' ? texto : texto.replace(/\bIara\b/g, n);
+}
 export const ASSINATURA_IARA = '*_Iara - Secretária_*';
 
 function assinarComoIara(text: string): string {
@@ -96,7 +103,7 @@ export async function sendMessage(
   text: string,
   opts: { assinar?: boolean; rotulo?: string; interno?: boolean } = {}
 ): Promise<ResultadoEnvio> {
-  const corpo = opts.assinar === false ? text : assinarComoIara(text);
+  const corpo = opts.assinar === false ? text : comNomeDaAtendente(assinarComoIara(text));
   // Avisos internos ao Wesley (relatório diário, alertas do sistema, agendamentos)
   // não são atendimento a cliente: a pausa e a calibragem não os bloqueiam
   const interno = opts.interno === true;

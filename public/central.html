@@ -1,0 +1,155 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Central da Iara</title>
+<style>
+:root{--bg:#0f1419;--card:#1a2129;--card2:#141a21;--borda:#2d3748;--txt:#e6e6e6;--mut:#a0aec0;--az:#63b3ed;--vd:#48bb78;--vm:#fc8181;--lj:#f6ad55}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,sans-serif;font-size:14px}
+header{display:flex;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--borda);flex-wrap:wrap}header h1{font-size:18px;margin:0}
+a{color:var(--az);text-decoration:none}.mut{color:var(--mut);font-size:12.5px;line-height:1.45}
+main{max-width:880px;margin:0 auto;padding:0 16px 40px}
+nav.abas{display:flex;gap:4px;border-bottom:1px solid var(--borda);margin:0 0 16px;overflow-x:auto;position:sticky;top:0;background:var(--bg);padding-top:10px;z-index:2}
+nav.abas button{background:none;border:0;border-bottom:2px solid transparent;color:var(--mut);padding:10px 14px;font:inherit;cursor:pointer;white-space:nowrap}
+nav.abas button.sel{color:var(--txt);border-bottom-color:var(--az);font-weight:600}
+section{display:none}section.sel{display:block}
+.item{background:var(--card);border:1px solid var(--borda);border-radius:10px;padding:14px 16px;margin-bottom:10px}
+.linha{display:flex;gap:14px;align-items:flex-start;justify-content:space-between}
+.linha h3{margin:0 0 3px;font-size:15px}.estado{font-size:12px;font-weight:600;margin-top:6px}
+.on{color:var(--vd)}.off{color:var(--mut)}.av{color:var(--lj)}
+/* interruptor */
+.sw{position:relative;flex:none;width:46px;height:26px;margin-top:2px}.sw input{opacity:0;width:0;height:0}
+.sw span{position:absolute;inset:0;background:#4a5568;border-radius:26px;cursor:pointer;transition:.15s}
+.sw span:before{content:"";position:absolute;width:20px;height:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.15s}
+.sw input:checked+span{background:var(--vd)}.sw input:checked+span:before{transform:translateX(20px)}
+.sw input:focus-visible+span{outline:2px solid var(--az);outline-offset:2px}
+/* escolha de 3 posições */
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.seg button{background:var(--card2);border:1px solid var(--borda);color:var(--txt);border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer;text-align:left}
+.seg button b{display:block}.seg button small{color:var(--mut);font-size:11.5px}
+.seg button.sel{border-color:var(--vd);background:#15301f}.seg button.sel.treino{border-color:var(--lj);background:#33260f}.seg button.sel.parado{border-color:var(--vm);background:#3a1717}
+input[type=text],input[type=number],textarea{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--borda);border-radius:6px;padding:8px;font:inherit}
+textarea{min-height:64px;resize:vertical}
+button.pri{background:#3182ce;color:#fff;border:0;border-radius:6px;padding:9px 14px;cursor:pointer;font:inherit;margin-top:8px}
+button.sec{background:#4a5568;color:#fff;border:0;border-radius:6px;padding:7px 10px;cursor:pointer;font:inherit}
+.toque{display:grid;grid-template-columns:96px 1fr 34px;gap:8px;margin:8px 0;align-items:start}.toque label{font-size:11.5px;color:var(--mut)}
+.aviso{background:#33260f;border:1px solid var(--lj);border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:13px}
+#ok{position:fixed;right:16px;bottom:16px;background:#276749;color:#fff;padding:9px 14px;border-radius:8px;display:none}
+details summary{cursor:pointer;color:var(--az);margin-top:8px;font-size:13px}
+</style></head><body>
+<header><a href="/">← Conversas</a><h1>Central da Iara</h1><span class="mut">liga, desliga e ajusta cada função em um só lugar</span></header>
+<main>
+<nav class="abas" id="abas"></nav>
+<div id="alerta"></div>
+
+<section id="s-funcoes">
+  <div class="item"><h3 style="margin:0 0 3px">Atendimento</h3><div class="mut">O controle geral. Ele manda em todos os outros: em "Só treino" ou "Pausada" nenhuma mensagem sai para cliente.</div><div class="seg" id="segModo"></div></div>
+  <div class="item"><h3 style="margin:0 0 3px">Vendas (leads)</h3><div class="mut">Como a Iara trata os leads do funil. Só envia de fato quando o Atendimento está em "Normal".</div><div class="seg" id="segVendas"></div></div>
+  <div id="chaves"></div>
+</section>
+
+<section id="s-atendente">
+  <div class="item"><h3 style="margin:0 0 3px">Nome da atendente</h3><div class="mut">É como ela se apresenta e assina as mensagens ao cliente. Dentro do painel ela continua aparecendo como "Iara".</div>
+    <input type="text" id="nome" maxlength="30" style="max-width:320px;margin-top:10px"><br><button class="pri" onclick="salvarNome()">Salvar nome</button> <span id="nomeMsg" class="mut"></span>
+    <div class="mut" id="nomeEx" style="margin-top:8px"></div></div>
+  <div class="item"><h3 style="margin:0 0 3px">Jeito de falar e regras</h3><div class="mut">O tom da Iara vem do que o senhor corrige e aprova. Para ajustar: <a href="/aprendizado.html">Aprendizado e simulador</a> (lições e roteiros) e <a href="/vendas.html">Treino de vendas</a>. Ela nunca nega ser uma assistente virtual e nunca promete resultado; isso não é configurável.</div></div>
+</section>
+
+<section id="s-followup">
+  <div class="item"><div class="linha"><div><h3>Follow-up automático de leads</h3><div class="mut">Retoma o lead que parou de responder. Cada etapa do funil tem a sua sequência: ligue só as que quiser e ajuste o dia e o texto de cada mensagem.</div><div class="estado" id="fuEstado"></div></div><label class="sw"><input type="checkbox" id="fuGeral" onchange="salvarFu({ativo:this.checked},this)"><span></span></label></div></div>
+  <div id="fuEtapas"></div>
+  <div class="item"><div class="mut">Nos textos, o que está entre chaves é completado pela Iara com a conversa: {nome}, {produto}, {documento}, {ponto}, {data}. A última mensagem de cada sequência encerra o follow-up daquele lead. Limites diários e intervalo entre envios ficam em <a href="/followup.html">Mensagens automáticas</a>.</div></div>
+</section>
+
+<section id="s-relac">
+  <div class="item"><div class="linha"><div><h3>Relacionamento e pós-fechamento</h3><div class="mut">Mensagens recorrentes escritas pela Iara para cada pessoa. Escolha abaixo quais públicos recebem.</div><div class="estado" id="reEstado"></div></div><label class="sw"><input type="checkbox" id="reGeral" onchange="salvarRe({ativo:this.checked},this)"><span></span></label></div></div>
+  <div class="item"><div class="linha"><div><h3>Aprovar cada mensagem antes de enviar</h3><div class="mut">Ligado: toda mensagem de relacionamento vai para a sua fila de aprovação.</div></div><label class="sw"><input type="checkbox" id="reAprova" onchange="salvarRe({aprovarAntes:this.checked},this)"><span></span></label></div></div>
+  <div id="reGrupos"></div>
+  <div class="item"><div class="mut">Links do grupo de clientes e da avaliação no Google: <a href="/relacionamento.html">Relacionamento</a>.</div></div>
+</section>
+
+<section id="s-grupos">
+  <div class="item"><div class="mut">Por padrão a Iara não responde em grupos. Ligue só os grupos em que ela deve atender. Um grupo aparece aqui depois que chega alguma mensagem dele.</div></div>
+  <div id="grupos"></div>
+</section>
+
+<section id="s-avisos">
+  <div class="item"><h3 style="margin:0 0 3px">Para onde vão os avisos do sistema</h3><div class="mut" id="nums"></div><div class="mut" style="margin-top:8px">Para alterar números e horários das rotinas: <a href="/ajustes.html">Ajustes e manutenção</a>.</div></div>
+  <div class="item"><h3 style="margin:0 0 3px">Proteção do número hoje</h3><div class="mut" id="protecao"></div></div>
+</section>
+</main>
+<div id="ok">Salvo</div>
+<script>
+var ABAS=[["funcoes","Funções"],["atendente","Atendente"],["followup","Follow-up"],["relac","Relacionamento"],["grupos","Grupos"],["avisos","Avisos"]];
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+async function api(u,b){var r=await fetch(u,b?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}:{});if(r.status===401){location.href="/login";throw 0;}var j={};try{j=await r.json();}catch(e){}if(!r.ok&&!j.erro)j.erro="Erro "+r.status;return j;}
+function salvo(t){var e=document.getElementById("ok");e.textContent=t||"Salvo";e.style.display="block";clearTimeout(salvo.t);salvo.t=setTimeout(function(){e.style.display="none";},1800);}
+function aba(a){ABAS.forEach(function(x){document.getElementById("s-"+x[0]).classList.toggle("sel",x[0]===a);document.getElementById("b-"+x[0]).classList.toggle("sel",x[0]===a);});try{history.replaceState(null,"","#"+a);}catch(e){}}
+document.getElementById("abas").innerHTML=ABAS.map(function(x){return '<button id="b-'+x[0]+'" onclick="aba(\''+x[0]+'\')">'+x[1]+'</button>';}).join("");
+
+/* ===== Funções ===== */
+var E={};
+function seg(id,ops,atual,fn){document.getElementById(id).innerHTML=ops.map(function(o){return '<button class="'+(o[0]===atual?"sel "+(o[3]||""):"")+'" onclick="'+fn+'(\''+o[0]+'\')"><b>'+o[1]+'</b><small>'+o[2]+'</small></button>';}).join("");}
+function chave(id,titulo,texto,ligado,fn,estado){return '<div class="item"><div class="linha"><div><h3>'+titulo+'</h3><div class="mut">'+texto+'</div>'+(estado?'<div class="estado">'+estado+'</div>':'')+'</div><label class="sw"><input type="checkbox" id="'+id+'" '+(ligado?"checked":"")+' onchange="'+fn+'(this)"><span></span></label></div></div>';}
+async function carregarFuncoes(){
+  var r=await Promise.all([api("/command/secretaria"),api("/command/calibragem"),api("/command/vendas"),api("/command/funcao-secretaria"),api("/command/followup-auto"),api("/command/relacionamento"),api("/command/disparos"),api("/command/pending")]);
+  var cal=!!(r[1].ativa!=null?r[1].ativa:r[1].ativo);E.modo=!r[0].ativa?"pausada":(cal?"treino":"normal");E.vendas=r[2].posicao;E.sec=r[3].ligada;E.fu=r[4].config;E.re=r[5].config;E.reGrupos=r[5].grupos;E.fuRot=r[4].rotulos;E.fuPad=r[4].padrao;E.disp=r[6];E.pend=Array.isArray(r[7])?r[7].length:0;
+  seg("segModo",[["normal","Normal","Atende e envia"],["treino","Só treino","Redige tudo, nada sai","treino"],["pausada","Pausada","Só registra as mensagens","parado"]],E.modo,"mudarModo");
+  seg("segVendas",[["ligada","Ativo","Responde os leads sozinha"],["treino","Treino","Sugere, o senhor aprova","treino"],["desligada","Desativado","Não atende leads","parado"]],E.vendas,"mudarVendas");
+  var sai=E.modo==="normal";
+  document.getElementById("chaves").innerHTML=
+    chave("cSec","Demais contatos (secretária)","Responde quem não é lead: clientes, saudação de processo, avisos de ausência. Desligado, essas conversas ficam só registradas.",E.sec,"mudarSec")+
+    chave("cFu","Follow-up automático de leads","Retoma o lead que parou de responder. Textos e dias na aba Follow-up.",E.fu.ativo,"mudarFu",E.disp.regrasLinha!==false&&!E.disp.linhaIaraAtiva?'<span class="av">Mesmo ligado, não envia: o número da Iara ainda não existe e pelo seu número ela não faz follow-up de lead.</span>':'')+
+    chave("cDoc","Cobrança de documentos","Na etapa \"05 Aguard. Docs\", lembra o lead a cada 2 dias, até 4 vezes, respeitando a data que ele prometeu.",E.fu.cobrancaDocs,"mudarDoc")+
+    chave("cRe","Relacionamento e pós-fechamento","Mensagens recorrentes para clientes e leads antigos. Públicos na aba Relacionamento.",E.re.ativo,"mudarRe",E.re.aprovarAntes?'<span class="off">Cada mensagem passa pela sua aprovação.</span>':'<span class="av">Sem aprovação: as mensagens saem sozinhas.</span>')+
+    chave("cLinha","Separar as funções por número","Pelo seu número a Iara só responde quem escreveu e manda avisos; follow-up de lead sai pelo número dela. Cliente com processo nunca recebe nada pelo número dela.",E.disp.regrasLinha!==false,"mudarLinha",E.disp.linhaIaraAtiva?'<span class="on">Número da Iara ligado ao sistema.</span>':'<span class="off">Número da Iara ainda não ligado.</span>');
+  var al=[];if(!sai)al.push("O Atendimento está em <b>"+(E.modo==="treino"?"Só treino":"Pausada")+"</b>: nenhuma mensagem está saindo para clientes, qualquer que seja a posição das outras funções.");
+  if(E.pend>20)al.push("Há <b>"+E.pend+" rascunhos</b> na fila de aprovação. Antes de passar para \"Normal\", descarte os que já não fazem sentido.");
+  if(E.disp.freio)al.push("<b>Freio de proteção acionado:</b> "+esc(E.disp.freio.motivo)+". Veja em <a href='/followup.html'>Mensagens automáticas</a>.");
+  document.getElementById("alerta").innerHTML=al.map(function(a){return '<div class="aviso">'+a+'</div>';}).join("");
+  document.getElementById("protecao").innerHTML="Mensagens de iniciativa do escritório hoje: <b>"+E.disp.enviados+"</b> de "+E.disp.limite+" (até "+E.disp.limiteLeads+" para leads). Recebidas hoje: "+E.disp.recebidas+". "+(E.disp.freio?'<b style="color:var(--vm)">Freio acionado.</b>':'Sem freio acionado.');
+  renderFu();renderRe();
+}
+async function mudarModo(m){if(m===E.modo)return;var t={normal:"A Iara volta a atender e ENVIAR as respostas."+(E.pend?" Há "+E.pend+" rascunho(s) na fila.":""),treino:"A Iara redige tudo, mas nenhuma mensagem sai.",pausada:"Nada sai e nada é redigido."}[m];if(!confirm(t+" Confirmar?"))return;
+  await api(m==="pausada"?"/command/secretaria/pausar":"/command/secretaria/ativar",{});await api(m==="treino"?"/command/calibragem/ativar":"/command/calibragem/desativar",{});salvo();carregarFuncoes();}
+async function mudarVendas(p){if(p===E.vendas)return;if(p==="ligada"&&!confirm("Em Ativo a Iara responde os leads sozinha, sem aprovação (quando o Atendimento estiver em Normal). Confirmar?"))return;await api("/command/vendas",{posicao:p});salvo();carregarFuncoes();}
+async function mudarSec(c){await api("/command/funcao-secretaria",{ligada:c.checked});salvo();carregarFuncoes();}
+async function mudarFu(c){if(c.checked&&!confirm("Ligar o follow-up automático de leads?")){c.checked=false;return;}await api("/command/followup-auto",{ativo:c.checked});salvo();carregarFuncoes();}
+async function mudarDoc(c){await api("/command/followup-auto",{cobrancaDocs:c.checked});salvo();carregarFuncoes();}
+async function mudarRe(c){if(c.checked&&!confirm("Ligar o relacionamento e o pós-fechamento?"+(E.re.aprovarAntes?" Cada mensagem vai para a sua aprovação.":" ATENÇÃO: sem aprovação, as mensagens saem sozinhas."))){c.checked=false;return;}await api("/command/relacionamento",{ativo:c.checked});salvo();carregarFuncoes();}
+async function mudarLinha(c){if(!c.checked&&!confirm("Desligar faz o follow-up de leads voltar a sair também pelo seu número. Confirmar?")){c.checked=true;return;}await api("/command/disparos/regras-linha",{ligadas:c.checked});salvo();carregarFuncoes();}
+
+/* ===== Atendente ===== */
+async function carregarNome(){var r=await api("/command/atendente");document.getElementById("nome").value=r.nome||"Iara";exNome(r.nome||"Iara");}
+function exNome(n){document.getElementById("nomeEx").innerHTML='Exemplo de como o cliente vê: <i>"Olá. Aqui é a <b>'+esc(n)+'</b>, secretária do Dr. Wesley Veiga."</i>';}
+async function salvarNome(){var r=await api("/command/atendente",{nome:document.getElementById("nome").value});document.getElementById("nomeMsg").textContent=r.erro||"";if(!r.erro){salvo();exNome(r.nome);}}
+
+/* ===== Follow-up ===== */
+function renderFu(){var c=E.fu;document.getElementById("fuGeral").checked=!!c.ativo;document.getElementById("fuEstado").innerHTML=c.ativo?'<span class="on">Ligado</span>':'<span class="off">Desligado: nenhuma sequência é enviada, mesmo com etapas ligadas abaixo.</span>';
+  document.getElementById("fuEtapas").innerHTML=Object.keys(E.fuRot).sort().map(function(e){var tq=(c.textos&&c.textos[e]&&c.textos[e].length?c.textos[e]:E.fuPad[e])||[];
+    return '<div class="item" data-et="'+e+'"><div class="linha"><div><h3>'+esc(E.fuRot[e])+'</h3><div class="mut">'+tq.length+' mensagem(ns): '+tq.map(function(t){return "dia "+t.dia;}).join(", ")+'</div></div><label class="sw"><input type="checkbox" '+(c.etapas&&c.etapas[e]?"checked":"")+' onchange="ligarEtapa(\''+e+'\',this)"><span></span></label></div>'+
+      '<details><summary>Ver e editar as mensagens</summary><div class="tqs">'+tq.map(linhaToque).join("")+'</div><button class="sec" onclick="maisToque(this)">+ mensagem</button> <button class="pri" onclick="salvarTextos(\''+e+'\',this)">Salvar mensagens desta etapa</button> <button class="sec" onclick="padrao(\''+e+'\')">Voltar ao texto original</button></details></div>';}).join("");}
+function linhaToque(t){return '<div class="toque"><div><label>Dias sem resposta</label><input type="number" min="0" max="365" class="tdia" value="'+esc(t.dia)+'"></div><div><label>Mensagem</label><textarea class="ttxt" maxlength="1000">'+esc(t.texto)+'</textarea></div><button class="sec" title="Remover" style="margin-top:18px" onclick="this.parentNode.remove()">×</button></div>';}
+function maisToque(b){var d=b.parentNode.querySelector(".tqs"),u=d.querySelectorAll(".tdia"),ult=u.length?+u[u.length-1].value:0;d.insertAdjacentHTML("beforeend",linhaToque({dia:ult+3,texto:""}));}
+async function ligarEtapa(e,c){var et=Object.assign({},E.fu.etapas||{});et[e]=c.checked;var r=await api("/command/followup-auto",{etapas:et});if(r.config)E.fu=r.config;salvo();}
+async function salvarTextos(e,b){var tq=[].map.call(b.parentNode.querySelectorAll(".toque"),function(l){return{dia:+l.querySelector(".tdia").value,texto:l.querySelector(".ttxt").value};}).filter(function(t){return t.texto.trim();}).sort(function(a,b){return a.dia-b.dia;});
+  if(!tq.length){alert("Deixe pelo menos uma mensagem, ou desligue a etapa.");return;}var tx=Object.assign({},E.fu.textos||{});Object.keys(E.fuPad).forEach(function(k){if(!tx[k])tx[k]=E.fuPad[k];});tx[e]=tq;
+  var r=await api("/command/followup-auto",{textos:tx});if(r.config){E.fu=r.config;salvo();renderFu();}else alert(r.erro||"Não salvou.");}
+async function padrao(e){if(!confirm("Voltar as mensagens desta etapa ao texto original do plano?"))return;var tx=Object.assign({},E.fu.textos||{});Object.keys(E.fuPad).forEach(function(k){if(!tx[k])tx[k]=E.fuPad[k];});tx[e]=E.fuPad[e];var r=await api("/command/followup-auto",{textos:tx});if(r.config){E.fu=r.config;salvo();renderFu();}}
+async function salvarFu(b,c){if(b.ativo&&!confirm("Ligar o follow-up automático de leads?")){c.checked=false;return;}await api("/command/followup-auto",b);salvo();carregarFuncoes();}
+
+/* ===== Relacionamento ===== */
+function renderRe(){var c=E.re;document.getElementById("reGeral").checked=!!c.ativo;document.getElementById("reAprova").checked=!!c.aprovarAntes;document.getElementById("reEstado").innerHTML=c.ativo?'<span class="on">Ligado</span>':'<span class="off">Desligado: ninguém recebe, mesmo com públicos ligados abaixo.</span>';
+  document.getElementById("reGrupos").innerHTML=Object.keys(E.reGrupos).map(function(g){var p=String(E.reGrupos[g]).match(/^(.*?)\s*\((.*)\)\s*$/)||[0,E.reGrupos[g],""];
+    return '<div class="item"><div class="linha"><div><h3>'+esc(p[1])+'</h3><div class="mut">'+esc(p[2])+'</div></div><label class="sw"><input type="checkbox" '+(c.grupos&&c.grupos[g]?"checked":"")+' onchange="ligarGrupoRe(\''+g+'\',this)"><span></span></label></div></div>';}).join("");}
+async function ligarGrupoRe(g,c){var gs=Object.assign({},E.re.grupos||{});gs[g]=c.checked;var r=await api("/command/relacionamento",{grupos:gs});if(r.config)E.re=r.config;salvo();}
+async function salvarRe(b,c){if(b.ativo&&!confirm("Ligar o relacionamento e o pós-fechamento?")){c.checked=false;return;}await api("/command/relacionamento",b);salvo();carregarFuncoes();}
+
+/* ===== Grupos ===== */
+async function carregarGrupos(){var g=await api("/command/groups");var d=document.getElementById("grupos");if(!Array.isArray(g)||!g.length){d.innerHTML='<div class="item mut">Nenhum grupo detectado ainda.</div>';return;}
+  d.innerHTML=g.map(function(x,i){return '<div class="item"><div class="linha"><div><h3>'+esc(x.group_name||x.group_id)+'</h3><div class="mut">'+(x.active?"A Iara responde neste grupo.":"A Iara não responde neste grupo.")+'</div></div><label class="sw"><input type="checkbox" '+(x.active?"checked":"")+' onchange="ligarGrupo('+i+',this)"><span></span></label></div></div>';}).join("");carregarGrupos.lista=g;}
+async function ligarGrupo(i,c){var x=carregarGrupos.lista[i];await api("/command/groups/"+encodeURIComponent(x.group_id)+"/"+(c.checked?"activate":"deactivate"),{});salvo();carregarGrupos();}
+
+/* ===== Avisos ===== */
+async function carregarAvisos(){var a=await api("/command/ajustes");document.getElementById("nums").innerHTML=Object.keys(a.numeros||{}).map(function(k){var n=a.numeros[k];return esc(n.rotulo)+': <b style="color:var(--txt)">'+esc(n.valor||n.padrao)+'</b>';}).join("<br>");}
+
+aba((location.hash||"").slice(1)&&ABAS.some(function(x){return x[0]===location.hash.slice(1);})?location.hash.slice(1):"funcoes");
+carregarFuncoes();carregarNome();carregarGrupos();carregarAvisos();
+</script></body></html>
