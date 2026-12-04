@@ -1,0 +1,98 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prospecção</title>
+<style>
+:root{--bg:#0f1419;--card:#1a2129;--card2:#141a21;--borda:#2d3748;--txt:#e6e6e6;--mut:#a0aec0;--az:#63b3ed;--vd:#48bb78;--vm:#fc8181;--lj:#f6ad55}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,sans-serif;font-size:14px}
+header{display:flex;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--borda);flex-wrap:wrap}header h1{font-size:18px;margin:0}
+a{color:var(--az);text-decoration:none}.mut{color:var(--mut);font-size:12.5px;line-height:1.45}
+main{max-width:900px;margin:0 auto;padding:14px 16px 60px}
+.item{background:var(--card);border:1px solid var(--borda);border-radius:10px;margin-bottom:10px}.pad{padding:14px}
+.cab{display:flex;gap:12px;align-items:center;padding:12px 14px;cursor:pointer}.cab h3{margin:0;font-size:15px;flex:1;min-width:0}
+.cab .seta{color:var(--mut);width:14px;flex:none}.cab .res{color:var(--mut);font-size:12.5px;text-align:right}
+.corpo{display:none;padding:2px 14px 14px;border-top:1px solid var(--borda)}.item.aberto .corpo{display:block}.item.aberto .seta{transform:rotate(90deg)}
+.sec{font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);margin:16px 0 6px}
+.sw{position:relative;flex:none;width:46px;height:26px;display:inline-block}.sw input{opacity:0;width:0;height:0}
+.sw span{position:absolute;inset:0;background:#4a5568;border-radius:26px;cursor:pointer;transition:.15s}
+.sw span:before{content:"";position:absolute;width:20px;height:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.15s}
+.sw input:checked+span{background:var(--vd)}.sw input:checked+span:before{transform:translateX(20px)}.sw input:focus-visible+span{outline:2px solid var(--az);outline-offset:2px}
+input[type=text],input[type=number],select,textarea{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--borda);border-radius:6px;padding:8px;font:inherit}
+textarea{min-height:90px;resize:vertical}
+button{font:inherit;cursor:pointer;border-radius:6px;border:0;padding:8px 12px}
+.pri{background:#3182ce;color:#fff}.neu{background:#4a5568;color:#fff}.per{background:none;border:1px solid var(--vm);color:var(--vm)}.lig{background:none;border:1px solid var(--borda);color:var(--az);padding:5px 9px;font-size:12.5px}
+.aviso{background:#33260f;border:1px solid var(--lj);border-radius:10px;padding:10px 14px;margin-bottom:10px;font-size:13px}
+.nums{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:10px}.nums div{background:var(--card2);border:1px solid var(--borda);border-radius:8px;padding:8px 10px}.nums b{display:block;font-size:18px}
+.botoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+.teste{background:#15301f;border:1px solid var(--vd);border-radius:8px;padding:10px;margin-top:8px;white-space:pre-wrap}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:5px 6px;border-bottom:1px solid var(--borda)}
+.solta{border:2px dashed var(--borda);border-radius:10px;padding:18px;text-align:center}
+#ok{position:fixed;right:16px;bottom:16px;background:#276749;color:#fff;padding:9px 14px;border-radius:8px;display:none;z-index:5}
+</style></head><body>
+<header><a href="/">← Conversas</a><h1>Prospecção</h1><span class="mut">listas de contato frio, abordadas pela Iara pelo terceiro número</span></header>
+<main>
+<div id="alerta"></div>
+
+<div class="item"><div class="pad"><b>Subir uma lista (Excel)</b>
+  <div class="mut" style="margin:4px 0 10px">A planilha precisa de uma coluna de telefone (Telefone, Celular ou WhatsApp). Nome, cidade, cultura e outras colunas ajudam a Iara a escrever para cada pessoa. O arquivo é lido aqui no seu navegador; só os dados das linhas vão para o sistema.</div>
+  <div class="solta"><input type="file" id="arq" accept=".xlsx,.xls,.csv" onchange="lerArquivo(this)"> <span class="mut" id="arqMsg"></span></div>
+  <div id="previa"></div></div></div>
+
+<div class="item"><div class="pad" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:240px"><b>Máximo de abordagens por dia</b><div class="mut">Soma de todas as listas. Comece baixo: número novo com muito envio para desconhecidos é bloqueado. Só em dias úteis, das 9h às 18h.</div></div>
+  <input type="number" id="lim" min="0" max="50" style="width:90px"><button class="pri" onclick="salvarLim()">Salvar</button></div></div>
+
+<div class="sec">Listas</div>
+<div id="listas"></div>
+</main>
+<div id="ok">Salvo</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+var D=null,ABERTO=null,LINHAS=null;
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+async function api(u,b){var r=await fetch(u,b?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}:{});if(r.status===401){location.href="/login";throw 0;}var j={};try{j=await r.json();}catch(e){}if(!r.ok&&!j.erro)j.erro="Erro "+r.status;return j;}
+function salvo(t){var e=document.getElementById("ok");e.textContent=t||"Salvo";e.style.display="block";clearTimeout(salvo.t);salvo.t=setTimeout(function(){e.style.display="none";},1800);}
+var ROT={pronto:"na fila",enviado:"abordado, aguardando resposta",respondeu:"respondeu",sem_resposta:"não respondeu",descadastrado:"pediu para sair",falha:"falha no envio"};
+
+async function carregar(){D=await api("/command/prospeccao");if(D.erro){document.getElementById("listas").innerHTML='<div class="aviso">'+esc(D.erro)+'</div>';return;}
+  var al=[];if(!D.numeroLigado)al.push("<b>O terceiro número ainda não está ligado ao sistema.</b> O senhor já pode subir listas e escrever os modelos; os envios só começam quando o número de prospecção estiver ativo.");
+  if(D.pausado)al.push("O Atendimento está <b>Pausado</b>: nada é redigido nem enviado.");else if(D.treino)al.push("O Atendimento está em <b>Só treino</b>: as abordagens vão para a fila de aprovação, nada sai sozinho.");
+  document.getElementById("alerta").innerHTML=al.map(function(a){return '<div class="aviso">'+a+'</div>';}).join("");
+  document.getElementById("lim").value=D.limite;
+  document.getElementById("listas").innerHTML=D.listas.map(cartao).join("")||'<div class="item"><div class="pad mut">Nenhuma lista ainda. Suba uma planilha acima.</div></div>';}
+function cartao(l){return '<div class="item'+(ABERTO===l.id?" aberto":"")+'" id="l-'+l.id+'"><div class="cab" onclick="abrir('+l.id+',event)"><span class="seta">▶</span><h3>'+esc(l.nome)+(l.pausa?' <span style="color:var(--lj);font-size:12px">· parada</span>':'')+'</h3>'+
+  '<span class="res"><b style="color:var(--txt)">'+l.total+'</b> contatos · '+l.abordados+' abordados · <b style="color:var(--vd)">'+l.responderam+'</b> responderam</span>'+
+  '<label class="sw" onclick="event.stopPropagation()"><input type="checkbox" '+(l.ativo?"checked":"")+' onchange="ligar('+l.id+',this)"><span></span></label></div><div class="corpo">'+(ABERTO===l.id?corpo(l):"")+'</div></div>';}
+function corpo(l){var taxa=l.abordados?Math.round(100*l.responderam/l.abordados)+"%":"—";
+  return (l.pausa?'<div class="aviso" style="margin-top:12px">'+esc(l.pausa)+' Para retomar, revise o modelo e ligue a lista de novo.</div>':'')+
+  '<div class="nums"><div><span class="mut">Na fila</span><b>'+l.prontos+'</b></div><div><span class="mut">Aguardando resposta</span><b>'+l.aguardando+'</b></div><div><span class="mut">Responderam</span><b style="color:var(--vd)">'+l.responderam+'</b></div><div><span class="mut">Não responderam</span><b>'+l.semResposta+'</b></div><div><span class="mut">Pediram para sair</span><b>'+l.pediramSair+'</b></div><div><span class="mut">Taxa de resposta</span><b>'+taxa+'</b></div></div>'+
+  '<div class="sec">Nome da lista</div><input type="text" class="fNome" maxlength="60" value="'+esc(l.nome)+'">'+
+  '<div class="sec">Modelo da primeira mensagem <span style="text-transform:none;letter-spacing:0">— a Iara reescreve com outras palavras para cada pessoa</span></div><textarea class="fMod" maxlength="1200" placeholder="Ex.: Aqui é do escritório do Dr. Wesley Veiga, de Campo Mourão. Trabalhamos com produtores que tiveram o seguro agrícola ou o Proagro negado. O senhor passou por algo assim nas últimas safras?">'+esc(l.modelo)+'</textarea>'+
+  '<div class="sec">Segunda tentativa (opcional) <span style="text-transform:none;letter-spacing:0">— só para quem não respondeu; em branco, ninguém recebe a segunda</span></div><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">Enviar após <select class="fAp" style="width:auto">'+[[2,"2 dias"],[7,"7 dias"],[15,"15 dias"],[30,"1 mês"]].map(function(p){return '<option value="'+p[0]+'"'+(l.apos2===p[0]?" selected":"")+'>'+p[1]+' sem resposta</option>';}).join("")+'</select></div><textarea class="fMod2" maxlength="1200" style="min-height:66px" placeholder="Ex.: Só passando para deixar o contato do escritório, caso um dia precise.">'+esc(l.modelo2)+'</textarea>'+
+  '<div class="sec">Aprovação</div><select class="fApr"><option value="1"'+(l.aprovar?" selected":"")+'>Cada abordagem passa pela minha aprovação</option><option value="0"'+(l.aprovar?"":" selected")+'>Sai sozinha, dentro do máximo por dia</option></select>'+
+  '<div class="mut" style="margin-top:8px">Regras fixas: no máximo duas mensagens por pessoa; quem responde entra no funil aguardando a triagem da Iara; quem pede para sair nunca mais recebe; 30 abordagens sem nenhuma resposta param a lista sozinha.</div>'+
+  '<div class="botoes"><button class="pri" onclick="salvarLista('+l.id+')">Salvar</button><button class="neu" onclick="testar('+l.id+',this)">Ver duas variações</button><button class="lig" onclick="verContatos('+l.id+',this)">ver os contatos</button><span style="flex:1"></span><button class="per" onclick="remover('+l.id+')">Excluir a lista</button></div><div class="fTeste"></div><div class="fCont"></div>';}
+function abrir(id,ev){if(ev&&ev.target.closest(".sw"))return;ABERTO=ABERTO===id?null:id;document.getElementById("listas").innerHTML=D.listas.map(cartao).join("");}
+function ler(id){var c=document.getElementById("l-"+id);return{nome:c.querySelector(".fNome").value,modelo:c.querySelector(".fMod").value,modelo2:c.querySelector(".fMod2").value,apos2:+c.querySelector(".fAp").value,aprovar:c.querySelector(".fApr").value==="1"};}
+async function salvarLista(id){var b=ler(id);if(!b.aprovar&&!confirm("Sem aprovação, as abordagens desta lista saem sozinhas quando o Atendimento estiver em Normal. Confirmar?"))return;var r=await api("/command/prospeccao/lista/"+id,b);if(r.erro){alert(r.erro);return;}salvo();ABERTO=id;carregar();}
+async function ligar(id,c){var l=D.listas.filter(function(x){return x.id===id;})[0];if(c.checked&&!confirm('Ligar a lista "'+l.nome+'"? '+l.prontos+' contato(s) na fila, até '+D.limite+' abordagens por dia.'+(l.aprovar?" Cada uma passa pela sua aprovação.":" Elas saem SOZINHAS.")+(D.numeroLigado?"":" O terceiro número ainda não está ligado: nada sai até lá."))){c.checked=false;return;}
+  var b={ativo:c.checked};if(ABERTO===id)Object.assign(b,ler(id));var r=await api("/command/prospeccao/lista/"+id,b);if(r.erro){alert(r.erro);c.checked=!c.checked;return;}salvo(c.checked?"Ligada":"Desligada");carregar();}
+async function remover(id){var l=D.listas.filter(function(x){return x.id===id;})[0];if(!confirm('Excluir a lista "'+l.nome+'" e os '+l.total+' contatos dela? Isso não tem volta.'))return;await api("/command/prospeccao/lista/"+id+"/remover",{});ABERTO=null;salvo("Excluída");carregar();}
+async function verContatos(id,b){var d=b.closest(".corpo").querySelector(".fCont");if(d.innerHTML){d.innerHTML="";return;}var l=await api("/command/prospeccao/lista/"+id+"/contatos");
+  d.innerHTML='<div style="max-height:280px;overflow:auto;margin-top:10px"><table><tr><th>Contato</th><th>Telefone</th><th>Situação</th><th>Último envio</th></tr>'+(Array.isArray(l)?l:[]).map(function(x){return '<tr><td>'+esc(x.nome||"—")+'</td><td>'+(x.status==="respondeu"?'<a href="/#'+esc(x.phone)+'">'+esc(x.phone)+'</a>':esc(x.phone))+'</td><td class="mut">'+esc(ROT[x.status]||x.status)+'</td><td class="mut">'+(x.ultimo_envio?new Date(x.ultimo_envio*1000).toLocaleDateString("pt-BR"):"—")+'</td></tr>';}).join("")+'</table></div>';}
+async function testar(id,b){var d=b.closest(".corpo").querySelector(".fTeste"),m=ler(id).modelo;if(!m.trim()){alert("Escreva o modelo da primeira mensagem.");return;}d.innerHTML='<div class="mut" style="margin-top:10px">A Iara está escrevendo duas versões. Nada é enviado.</div>';b.disabled=true;
+  var cs=await api("/command/prospeccao/lista/"+id+"/contatos"),ex=(Array.isArray(cs)?cs:[]).slice(0,2).map(function(c){return{nome:c.nome,dados:{}};});if(ex.length<2)ex=[{nome:"João",dados:{Cidade:"Mamborê"}},{nome:null,dados:{}}];
+  var r=await api("/command/prospeccao/testar",{modelo:m,exemplos:ex});b.disabled=false;d.innerHTML=r.erro?'<div class="aviso" style="margin-top:10px">'+esc(r.erro)+'</div>':(r.textos||[]).map(function(t,i){return '<div class="teste"><span class="mut">Versão '+(i+1)+':</span>\n'+esc(t)+'</div>';}).join("");}
+async function salvarLim(){await api("/command/prospeccao/limite",{limite:+document.getElementById("lim").value});salvo();carregar();}
+
+/* ===== Planilha ===== */
+async function lerArquivo(inp){var f=inp.files[0],msg=document.getElementById("arqMsg"),pv=document.getElementById("previa");pv.innerHTML="";LINHAS=null;if(!f)return;
+  if(typeof XLSX==="undefined"){msg.textContent="Não consegui carregar o leitor de planilhas. Verifique a internet e recarregue a página.";return;}
+  try{var wb=XLSX.read(await f.arrayBuffer(),{type:"array"}),ws=wb.Sheets[wb.SheetNames[0]];LINHAS=XLSX.utils.sheet_to_json(ws,{defval:"",raw:false});}catch(e){msg.textContent="Não consegui ler esse arquivo: "+e.message;return;}
+  if(!LINHAS.length){msg.textContent="A planilha está vazia.";return;}msg.textContent=LINHAS.length+" linha(s) lidas. Conferindo…";
+  var a=await api("/command/prospeccao/analisar",{linhas:LINHAS});msg.textContent="";
+  if(a.erro){pv.innerHTML='<div class="aviso" style="margin-top:10px">'+esc(a.erro)+(a.colunas?" Colunas encontradas: "+esc(a.colunas.join(", ")):"")+'</div>';return;}
+  var f2=a.fora,ret=[["invalido","telefone inválido"],["repetido","repetidos na planilha"],["jaNoSistema","já estão no funil ou são clientes"],["jaConversou","já conversaram com o escritório"],["outraLista","já estão em outra lista"],["pediuParaSair","pediram para não receber"]].filter(function(x){return f2[x[0]];}).map(function(x){return f2[x[0]]+" "+x[1];});
+  pv.innerHTML='<div style="margin-top:12px"><b>'+a.total+'</b> na planilha · <b style="color:var(--vd)">'+a.prontos+'</b> prontos para abordar'+(ret.length?' · retirados: '+esc(ret.join("; ")):"")+'<div class="mut">Telefone: coluna "'+esc(a.colTel)+'"'+(a.colNome?' · Nome: coluna "'+esc(a.colNome)+'"':' · sem coluna de nome')+'</div>'+
+    (a.amostra&&a.amostra.length?'<table style="margin-top:8px"><tr><th>Nome</th><th>Telefone</th><th>O que a Iara saberá da pessoa</th></tr>'+a.amostra.map(function(c){return '<tr><td>'+esc(c.nome||"—")+'</td><td>'+esc(c.phone)+'</td><td class="mut">'+esc(Object.keys(c.dados).map(function(k){return k+": "+c.dados[k];}).join(" · ")||"—")+'</td></tr>';}).join("")+'</table>':"")+
+    (a.prontos?'<div class="botoes"><input type="text" id="nomeLista" placeholder="Nome da lista (ex.: Produtores de Mamborê)" maxlength="60" style="max-width:340px" value="'+esc((f.name||"").replace(/\.[a-z]+$/i,""))+'"><button class="pri" onclick="importar()">Criar a lista com '+a.prontos+' contato(s)</button></div><div class="mut" style="margin-top:6px">A lista nasce desligada. Nada é enviado até o senhor escrever o modelo e ligar.</div>':'<div class="aviso" style="margin-top:10px">Nenhum contato novo depois da limpeza.</div>')+'</div>';}
+async function importar(){var r=await api("/command/prospeccao/importar",{nome:document.getElementById("nomeLista").value,linhas:LINHAS});if(r.erro){alert(r.erro);return;}document.getElementById("previa").innerHTML="";document.getElementById("arq").value="";LINHAS=null;salvo("Lista criada");ABERTO=r.id;carregar();}
+carregar();
+</script></body></html>

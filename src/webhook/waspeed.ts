@@ -76,7 +76,7 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
 
     const from: string = payload.number || det.from || '';
     // Linha por onde chegou (o CRM repassa _linha; direto do Waspeed, ?linha=iara na URL)
-    { const ln = String(payload._linha || req.query.linha || ''); if (from && (ln === 'iara' || ln === 'principal') && !(det.id?.fromMe || det.fromMe)) marcarLinha(from, ln); }
+    { const ln = String(payload._linha || req.query.linha || ''); if (from && ['iara', 'principal', 'prospeccao'].includes(ln) && !(det.id?.fromMe || det.fromMe)) marcarLinha(from, ln); }
     // Em mídia, o Waspeed coloca o arquivo inteiro em base64 no campo body. Sem esse
     // filtro o blob era gravado no histórico como se fosse o texto da mensagem: inchava
     // o banco, aparecia no painel e estourava o limite de tokens das chamadas de IA

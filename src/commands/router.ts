@@ -782,6 +782,21 @@ commandRouter.get('/fu/manual/:phone', async (req, res) => { const fu = await im
 commandRouter.post('/fu/manual', async (req, res) => { const r = (await import('../followup/motor')).incluirManual(String(req.body?.phone || ''), String(req.body?.tipo || ''), (req as any).usuario?.login || 'painel'); res.status((r as any).erro ? 400 : 200).json(r); });
 commandRouter.post('/fu/manual/retirar', async (req, res) => res.json((await import('../followup/motor')).retirarManual(String(req.body?.phone || ''))));
 
+// ===== Prospecção ativa por lista (7/12) =====
+commandRouter.get('/prospeccao', async (_req, res) => { const p = await import('../followup/prospeccao'); const { linhaProspeccaoAtiva } = await import('../config/linhas'); const { modoCalibragem, sistemaPausado } = await import('../responder/send');
+  res.json({ listas: p.listas(), limite: p.limiteDiario(), numeroLigado: linhaProspeccaoAtiva(), treino: modoCalibragem(), pausado: sistemaPausado() }); });
+commandRouter.post('/prospeccao/analisar', async (req, res) => { const a: any = await (await import('../followup/prospeccao')).analisar(Array.isArray(req.body?.linhas) ? req.body.linhas : []); if (a.prontos) { a.amostra = a.prontos.slice(0, 8); a.prontos = a.prontos.length; } res.json(a); });
+commandRouter.post('/prospeccao/importar', async (req, res) => { const r: any = await (await import('../followup/prospeccao')).importar(String(req.body?.nome || ''), Array.isArray(req.body?.linhas) ? req.body.linhas : [], (req as any).usuario?.login || 'painel'); res.status(r.erro ? 400 : 200).json(r); });
+commandRouter.post('/prospeccao/lista/:id', async (req, res) => { const r: any = (await import('../followup/prospeccao')).salvarLista(Number(req.params.id), req.body || {}); res.status(r.erro ? 400 : 200).json(r); });
+commandRouter.post('/prospeccao/lista/:id/remover', async (req, res) => res.json((await import('../followup/prospeccao')).removerLista(Number(req.params.id))));
+commandRouter.get('/prospeccao/lista/:id/contatos', async (req, res) => res.json((await import('../followup/prospeccao')).contatosDaLista(Number(req.params.id))));
+commandRouter.post('/prospeccao/limite', async (req, res) => { (await import('../followup/prospeccao')).salvarLimite(Number(req.body?.limite)); res.json({ ok: true }); });
+commandRouter.post('/prospeccao/testar', async (req, res) => {
+  try { const p = await import('../followup/prospeccao'); const b = req.body || {}; const out: string[] = [];
+    for (const ex of (Array.isArray(b.exemplos) ? b.exemplos : []).slice(0, 2)) { const t = await p.variar(String(b.modelo || ''), ex.nome || null, ex.dados || {}, b.segunda === true); if (t) out.push(t); }
+    res.json({ textos: out }); } catch (e) { res.status(502).json({ erro: 'A Iara não conseguiu escrever agora: ' + (e as Error).message }); }
+});
+
 // Nome da atendente (como ela se apresenta ao cliente)
 commandRouter.get('/atendente', async (_req, res) => { const { nomeAtendente } = await import('../responder/send'); res.json({ nome: nomeAtendente() }); });
 commandRouter.post('/atendente', async (req, res) => {

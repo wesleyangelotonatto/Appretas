@@ -3,7 +3,9 @@
 // Sem WASPEED_TOKEN_IARA configurado, tudo continua saindo pela linha principal.
 import { getDb } from '../memory/db';
 
-export type Linha = 'principal' | 'iara';
+export type Linha = 'principal' | 'iara' | 'prospeccao';
+const EXTRAS: Linha[] = ['iara', 'prospeccao'];
+const valida = (l: unknown): Linha => (EXTRAS as string[]).includes(String(l)) ? (l as Linha) : 'principal';
 let pronto = false;
 function db() {
   const d = getDb();
@@ -13,21 +15,20 @@ function db() {
 const dig = (p: string) => String(p || '').replace(/@.*/, '').replace(/\D/g, '');
 
 export function linhaDe(phone: string): Linha {
-  try { const r = db().prepare('SELECT linha FROM linhas WHERE phone = ?').get(dig(phone)) as { linha?: string } | undefined; return r?.linha === 'iara' ? 'iara' : 'principal'; }
+  try { const r = db().prepare('SELECT linha FROM linhas WHERE phone = ?').get(dig(phone)) as { linha?: string } | undefined; return valida(r?.linha); }
   catch { return 'principal'; }
 }
 export function marcarLinha(phone: string, linha: string) {
-  const l: Linha = linha === 'iara' ? 'iara' : 'principal', p = dig(phone);
+  const l = valida(linha), p = dig(phone);
   if (!p || linhaDe(p) === l) return;
   try { db().prepare('INSERT INTO linhas (phone, linha, em) VALUES (?, ?, ?) ON CONFLICT(phone) DO UPDATE SET linha = excluded.linha, em = excluded.em').run(p, l, Date.now()); }
   catch (e) { console.error('[linhas]', (e as Error).message); }
 }
+const tokenDaLinha = (l: Linha) => l === 'iara' ? process.env.WASPEED_TOKEN_IARA : l === 'prospeccao' ? process.env.WASPEED_TOKEN_PROSPECCAO : process.env.WASPEED_TOKEN;
 // Chave do Waspeed da linha em que o contato está
-export function tokenWaspeed(phone: string): string {
-  const t = process.env.WASPEED_TOKEN_IARA;
-  return linhaDe(phone) === 'iara' && t ? t : (process.env.WASPEED_TOKEN || '');
-}
+export function tokenWaspeed(phone: string): string { return tokenDaLinha(linhaDe(phone)) || process.env.WASPEED_TOKEN || ''; }
 export function linhaIaraAtiva(): boolean { return !!process.env.WASPEED_TOKEN_IARA; }
+export function linhaProspeccaoAtiva(): boolean { return !!process.env.WASPEED_TOKEN_PROSPECCAO; }
 
 // ===== Regras por linha (4/12) =====
 // Linha principal (número do Dr. Wesley): a Iara só responde quem escreveu, manda avisos de prazo e
@@ -42,24 +43,36 @@ export function regrasDeLinhaLigadas(): boolean { return getSetting('regras_linh
 const GRUPOS_DE_CLIENTE = ['cliente_ativo', 'posfechamento'];
 const SEMPRE_PELA_PRINCIPAL = ['retorno_agendado', 'crm', 'lembrete_agenda']; // o Dr. Wesley agendou ou mandou pelo painel; lembrete de horário marcado é aviso
 
-/** Devolve o motivo do bloqueio, ou null se o envio de iniciativa do escritório pode sair por esta linha. */
+/**
+ * Decide por qual número sai um envio de iniciativa do escritório e devolve o motivo do bloqueio (ou null).
+ * Desenho dos três números (7/12):
+ *  - principal (Dr. Wesley): recebe os anúncios e atende clientes com processo; a Iara só responde quem
+ *    escreveu, manda avisos, o que ele agendou e o relacionamento dos clientes com processo ativo;
+ *  - iara: follow-up de LEADS. O lead escreveu no número principal; o follow-up sai pelo número dela e,
+ *    a partir daí, a conversa desse lead passa a ser por lá;
+ *  - prospeccao: só listas de prospecção.
+ * Quando o envio é liberado por outra linha, o contato é movido para ela antes de enviar.
+ */
 export async function bloqueioDeLinha(phone: string, tipo: string, grupo?: string | null): Promise<string | null> {
   if (!regrasDeLinhaLigadas()) return null;
-  const linha = linhaDe(phone);
-  if (linha === 'principal') {
-    if (SEMPRE_PELA_PRINCIPAL.includes(tipo)) return null;
-    if (tipo === 'relacionamento' && grupo && GRUPOS_DE_CLIENTE.includes(grupo)) return null;
-    return 'pelo número do Dr. Wesley a Iara só responde quem escreveu e manda avisos; follow-up de lead sai pelo número dela';
+  if (tipo === 'prospeccao') {
+    if (!linhaProspeccaoAtiva()) return 'o número de prospecção ainda não está ligado ao sistema';
+    marcarLinha(phone, 'prospeccao'); return null;
   }
-  // linha da Iara
-  if (grupo && GRUPOS_DE_CLIENTE.includes(grupo)) return 'cliente com processo ativo é atendido pelo número do Dr. Wesley';
+  const linha = linhaDe(phone);
+  const deCliente = !!grupo && GRUPOS_DE_CLIENTE.includes(grupo);
+  if (SEMPRE_PELA_PRINCIPAL.includes(tipo)) return null;            // sai pela linha em que o contato está
+  if (deCliente) { if (linha !== 'principal') marcarLinha(phone, 'principal'); return null; } // cliente: sempre pelo número do Dr. Wesley
+  // follow-up de lead: pelo número da Iara
+  if (!linhaIaraAtiva()) return 'follow-up de lead sai pelo número da Iara, que ainda não está ligado ao sistema';
   const f: any = await fichaDoCRM(phone).catch(() => null);
   if (f?.clienteAtivo) return 'cliente com processo ativo é atendido pelo número do Dr. Wesley';
+  if (linha !== 'iara') marcarLinha(phone, 'iara');
   return null;
 }
 /** Cliente com processo ativo escrevendo no número da Iara: a resposta não sai sozinha, vai para aprovação. */
 export async function exigeAprovacaoPorLinha(phone: string): Promise<boolean> {
-  if (!regrasDeLinhaLigadas() || linhaDe(phone) !== 'iara') return false;
+  if (!regrasDeLinhaLigadas() || linhaDe(phone) === 'principal') return false;
   const f: any = await fichaDoCRM(phone).catch(() => null);
   return !!f?.clienteAtivo;
 }

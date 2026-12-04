@@ -225,6 +225,9 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     // 2. Cancela follow-ups com condição 'reply' ao receber resposta do cliente
     cancelFollowUpsOnReply(phone);
 
+    // 2a. Contato de lista de prospecção que respondeu: marca e põe no funil aguardando triagem
+    import('../followup/prospeccao').then(p => p.aoReceber(phone)).catch(() => {});
+
     // 2b. Cliente com processo: o telefone está na planilha de processos (coluna do cliente) → marca
     // "Clientes Processos ativos". É o sinal mais seguro: parte contrária e advogado de terceiro não estão lá.
     marcarClientePelaPlanilha(phone).catch(() => {});

@@ -286,6 +286,7 @@ let fuRodando = false;
 cron.schedule('*/5 8-20 * * *', () => {
   if (fuRodando) return; fuRodando = true;
   import('./followup/motor').then(({ rodarFollowups }) => rodarFollowups())
+    .then(async r => { const pr = await (await import('./followup/prospeccao')).rodarProspeccao().catch(e => ({ status: 'erro: ' + e.message } as any)); if (!['desligado', 'nada', 'fora_da_janela', 'sem_numero', 'teto_diario'].includes(pr.status)) console.log(`[prospeccao] ${pr.status}${pr.phone ? ' — lista ' + pr.lista + ' para ' + pr.phone : ''}`); return r; })
     .then(r => { if (!['desligado', 'nada', 'fora_da_janela'].includes(r.status)) console.log(`[followup] ${r.status}${r.tipo ? ' — ' + r.tipo + ' para ' + r.phone : ''}`); })
     .catch(err => console.error('[followup] erro:', err)).finally(() => { fuRodando = false; });
 }, { timezone: 'America/Sao_Paulo' });
