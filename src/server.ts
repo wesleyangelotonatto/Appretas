@@ -285,7 +285,8 @@ setInterval(() => {
 let fuRodando = false;
 cron.schedule('*/5 8-20 * * *', () => {
   if (fuRodando) return; fuRodando = true;
-  import('./followup/pendencias').then(({ rodarPendencias }) => rodarPendencias()).then(pe => { if (!['nada', 'fora_da_janela'].includes(pe.status)) console.log(`[pendencias] ${pe.status}${pe.phone ? ' — ' + pe.phone : ''}`); }).catch(err => console.error('[pendencias] erro:', err))
+  import('./financeiro/cobranca').then(({ rodarCobrancas }) => rodarCobrancas()).then(fc => { if (!['nada', 'fora_da_janela', 'desligado'].includes(fc.status)) console.log(`[financeiro] ${fc.status}${fc.phone ? ' — lançamento ' + fc.id + ' para ' + fc.phone : ''}`); }).catch(err => console.error('[financeiro] erro:', err))
+    .then(() => import('./followup/pendencias')).then(({ rodarPendencias }) => rodarPendencias()).then(pe => { if (!['nada', 'fora_da_janela'].includes(pe.status)) console.log(`[pendencias] ${pe.status}${pe.phone ? ' — ' + pe.phone : ''}`); }).catch(err => console.error('[pendencias] erro:', err))
     .then(() => import('./followup/motor')).then(({ rodarFollowups }) => rodarFollowups())
     .then(async r => { const pr = await (await import('./followup/prospeccao')).rodarProspeccao().catch(e => ({ status: 'erro: ' + e.message } as any)); if (!['desligado', 'nada', 'fora_da_janela', 'sem_numero', 'teto_diario'].includes(pr.status)) console.log(`[prospeccao] ${pr.status}${pr.phone ? ' — lista ' + pr.lista + ' para ' + pr.phone : ''}`); return r; })
     .then(r => { if (!['desligado', 'nada', 'fora_da_janela'].includes(r.status)) console.log(`[followup] ${r.status}${r.tipo ? ' — ' + r.tipo + ' para ' + r.phone : ''}`); })

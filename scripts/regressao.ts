@@ -110,6 +110,14 @@ async function main() {
   confere('número escolhido no cartão vale: meu número libera, Iara exige o número dela', (await ln.bloqueioDeLinha('5544900005555', 'followup', null, 'principal')) === null && ln.linhaDe('5544900005555') === 'principal' && (await ln.bloqueioDeLinha('5544900005555', 'followup', null, 'iara')) === null && ln.linhaDe('5544900005555') === 'iara');
   confere('cliente com processo nunca sai pelo número da Iara, mesmo se escolhido', !!(await ln.bloqueioDeLinha('5544900005555', 'relacionamento', 'cliente_ativo', 'iara')));
 
+  console.log('Financeiro (cobrança pela Iara)');
+  delete process.env.WASPEED_TOKEN_IARA;
+  confere('sem o número da Iara, a cobrança não sai', /não está ligado/.test(String(await ln.bloqueioDeLinha('5544900006161', 'cobranca'))));
+  process.env.WASPEED_TOKEN_IARA = 'TOKEN_IARA_TESTE';
+  confere('cobrança sai pelo número da Iara, inclusive para cliente', (await ln.bloqueioDeLinha('5544900006161', 'cobranca')) === null && ln.linhaDe('5544900006161') === 'iara');
+  const fc = await import('../src/financeiro/cobranca');
+  confere('sem CRM configurado, a cobrança fica desligada', (await fc.rodarCobrancas()).status !== 'enviado' && fc.instrucao('5544900006161') === null);
+
   console.log('Prospecção por lista');
   const pr = await import('../src/followup/prospeccao');
   confere('telefone: aceita formatos comuns e padroniza', pr.normalizarTelefone('(44) 99911-2233') === '554499112233' && pr.normalizarTelefone('11 98888-7777') === '5511988887777' && pr.normalizarTelefone('+55 44 9911-2233') === '554499112233');

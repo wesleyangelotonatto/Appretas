@@ -225,6 +225,8 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     // 2. Cancela follow-ups com condição 'reply' ao receber resposta do cliente
     cancelFollowUpsOnReply(phone);
 
+    // 2y. Financeiro: resposta a uma cobrança pausa a cobrança; acerto de valor vira proposta para o Dr. Wesley
+    import('../financeiro/cobranca').then(m => { m.aoReceber(phone, !!base64 && ['document', 'image'].includes(String(messageType))).catch(() => {}); if (body) m.detectarCombinado(phone, body, 'client').catch(() => {}); }).catch(() => {});
     // 2z. Pendência em aberto com este contato: pausa e marca para a Iara confirmar com ele
     import('../followup/pendencias').then(m => m.aoReceber(phone, !!base64 && ['document', 'image', 'video'].includes(String(messageType)))).catch(() => {});
     // 2a. Contato de lista de prospecção que respondeu: marca e põe no funil aguardando triagem
@@ -589,7 +591,8 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     const contact = sheetsContact || trelloContact;
 
     const instrPend = await import('../followup/pendencias').then(m => m.instrucao(phone)).catch(() => null);
-    const customInstruction = [getContactInstruction(phone), instrPend].filter(Boolean).join('\n\n') || getContactInstruction(phone);
+    const instrFin = await import('../financeiro/cobranca').then(m => m.instrucao(phone)).catch(() => null);
+    const customInstruction = [getContactInstruction(phone), instrPend, instrFin].filter(Boolean).join('\n\n') || getContactInstruction(phone);
 
     // 12. Detecta recusa à secretária / pedido para falar com advogado
     const recusaSecretaria = /(não\s+quero|recuso|não\s+aceito).*(secretár|robô|bot|ia\b|inteligência)/i.test(textBody);

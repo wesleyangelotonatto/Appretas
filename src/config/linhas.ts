@@ -65,6 +65,11 @@ export async function bloqueioDeLinha(phone: string, tipo: string, grupo?: strin
     }
     marcarLinha(phone, escolhida); return null;
   }
+  // Cobrança financeira: sempre pelo número da Iara (departamento financeiro), inclusive de cliente com processo
+  if (tipo === 'cobranca') {
+    if (!linhaIaraAtiva()) return 'a cobrança sai pelo número da Iara, que ainda não está ligado ao sistema';
+    marcarLinha(phone, 'iara'); return null;
+  }
   if (tipo === 'prospeccao') {
     if (!linhaProspeccaoAtiva()) return 'o número de prospecção ainda não está ligado ao sistema';
     marcarLinha(phone, 'prospeccao'); return null;
