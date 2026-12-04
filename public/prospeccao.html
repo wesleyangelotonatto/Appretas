@@ -85,7 +85,7 @@ async function salvarLim(){await api("/command/prospeccao/limite",{limite:+docum
 /* ===== Planilha ===== */
 async function lerArquivo(inp){var f=inp.files[0],msg=document.getElementById("arqMsg"),pv=document.getElementById("previa");pv.innerHTML="";LINHAS=null;if(!f)return;
   if(typeof XLSX==="undefined"){msg.textContent="Não consegui carregar o leitor de planilhas. Verifique a internet e recarregue a página.";return;}
-  try{var wb=XLSX.read(await f.arrayBuffer(),{type:"array"}),ws=wb.Sheets[wb.SheetNames[0]];LINHAS=XLSX.utils.sheet_to_json(ws,{defval:"",raw:false});}catch(e){msg.textContent="Não consegui ler esse arquivo: "+e.message;return;}
+  try{var wb=/\.csv$/i.test(f.name)?XLSX.read(await f.text(),{type:"string"}):XLSX.read(await f.arrayBuffer(),{type:"array"}),ws=wb.Sheets[wb.SheetNames[0]];LINHAS=XLSX.utils.sheet_to_json(ws,{defval:"",raw:false});}catch(e){msg.textContent="Não consegui ler esse arquivo: "+e.message;return;}
   if(!LINHAS.length){msg.textContent="A planilha está vazia.";return;}msg.textContent=LINHAS.length+" linha(s) lidas. Conferindo…";
   var a=await api("/command/prospeccao/analisar",{linhas:LINHAS});msg.textContent="";
   if(a.erro){pv.innerHTML='<div class="aviso" style="margin-top:10px">'+esc(a.erro)+(a.colunas?" Colunas encontradas: "+esc(a.colunas.join(", ")):"")+'</div>';return;}
