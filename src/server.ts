@@ -280,11 +280,14 @@ setInterval(() => {
 
 // A cada 10 min: vigia (Waspeed, recebimento de mensagens, CRM)
 // Follow-up automático de leads (5.1): só age com o botão "Follow-up automático" ligado
+// Follow-up unificado (6/12): um só motor para leads, documentos, relacionamento e pós-fechamento.
+// Substitui a cadência e o relacionamento antigos; só age com o "Follow-up geral" ligado.
+let fuRodando = false;
 cron.schedule('*/5 8-20 * * *', () => {
-  import('./vendas/relacionamento').then(({ rodarRelacionamento }) => rodarRelacionamento()).catch(err => console.error('[relacionamento] erro:', err));
-  import('./vendas/cadencia').then(({ rodarCadencias }) => rodarCadencias())
-    .then(r => { if (r.enviados) console.log(`[cadencia] ${r.enviados} toque(s) enviado(s) de ${r.analisados} leads`); })
-    .catch(err => console.error('[cadencia] erro:', err));
+  if (fuRodando) return; fuRodando = true;
+  import('./followup/motor').then(({ rodarFollowups }) => rodarFollowups())
+    .then(r => { if (!['desligado', 'nada', 'fora_da_janela'].includes(r.status)) console.log(`[followup] ${r.status}${r.tipo ? ' — ' + r.tipo + ' para ' + r.phone : ''}`); })
+    .catch(err => console.error('[followup] erro:', err)).finally(() => { fuRodando = false; });
 }, { timezone: 'America/Sao_Paulo' });
 
 cron.schedule('*/10 * * * *', () => {

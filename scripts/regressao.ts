@@ -62,6 +62,30 @@ async function main() {
   confere('regras desligadas: tudo volta a sair pela principal', (await ln.bloqueioDeLinha('5544900001111', 'followup')) === null);
   db.setSetting('regras_linha', '1');
 
+  console.log('Follow-up unificado');
+  const fu = await import('../src/followup/motor');
+  const ts = fu.tipos();
+  confere('tipos iniciais criados a partir das telas antigas', ts.length >= 10 && ts.every(t => t.mensagens.length > 0 && t.mensagens.every(m => fu.PERIODOS.some(p => p[0] === m.apos))), ts.length);
+  confere('nasce desligado', !fu.geralLigado() && (await fu.rodarFollowups()).status === 'desligado');
+  const ct = (o: any) => ({ tel: '5544900001111', nome: 'Teste', etapa: null, etapaDesde: null, criadoEm: null, etiquetas: [], clienteAtivo: false, triagemPendente: false, descadastro: false, produto: null, proximoPrazo: null, fechouRecente: false, naoIncomodar: false, ...o });
+  const t01 = ts.find(t => t.id === 'lead01')!, tCli = ts.find(t => t.id === 'cliente_ativo')!, tPos = ts.find(t => t.id === 'posfechamento')!;
+  confere('lead verificado em 01 entra no follow-up de novo lead', fu.doPublico(t01, ct({ etapa: '01' })));
+  confere('lead aguardando triagem não entra', !fu.doPublico(t01, ct({ etapa: '01', triagemPendente: true })));
+  confere('cliente com processo não recebe sequência de lead', !fu.doPublico(t01, ct({ etapa: '01', clienteAtivo: true })));
+  confere('cliente marcado entra no follow-up de clientes', fu.doPublico(tCli, ct({ clienteAtivo: true })));
+  confere('quem pediu para não receber fica de fora', !fu.doPublico(tCli, ct({ clienteAtivo: true, descadastro: true })));
+  confere('pós-fechamento só para quem fechou há pouco', fu.doPublico(tPos, ct({ etapa: '11', fechouRecente: true })) && !fu.doPublico(tPos, ct({ etapa: '11' })));
+  const salvos = fu.salvarTipos([{ id: 'x1', nome: 'Meu', ativo: true, etiqueta: 'Tráfego', etiquetasExtras: ['et:05'], grupo: 'todos', mensagens: [{ apos: 10, orientacao: 'b' }, { apos: 2, orientacao: 'a' }, { apos: 7, orientacao: '' }], repetir: true, aoFim: 'et:13', aprovar: false }]);
+  confere('salvar ajusta a periodicidade à lista e ordena', salvos[0].mensagens.length === 2 && salvos[0].mensagens[0].apos === 2 && salvos[0].mensagens[1].apos === 7, salvos[0].mensagens);
+  confere('etiqueta extra é exigida', fu.doPublico(salvos[0], ct({ etiquetas: ['Tráfego'], etapa: '05' })) && !fu.doPublico(salvos[0], ct({ etiquetas: ['Tráfego'], etapa: '04' })));
+  confere('inclusão manual exige tipo existente', !!(fu.incluirManual('5544900001111', 'naoexiste', 't') as any).erro && !!(fu.incluirManual('5544900001111', 'x1', 't') as any).ok && fu.manualDe('5544900001111').manual?.tipo === 'x1');
+  fu.retirarManual('5544900001111');
+  confere('retirar a inclusão manual', fu.manualDe('5544900001111').manual === null);
+  fu.ligarGeral(true);
+  const rr = await fu.rodarFollowups();
+  confere('ligado e sem público: roda sem erro e não envia', ['nada', 'fora_da_janela', 'teto_diario'].includes(rr.status), rr);
+  fu.ligarGeral(false);
+
   console.log('Proteção contra banimento (5.4)');
   const agora = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo' }));
   const naJanela = agora.getHours() >= 8 && agora.getHours() < 21;

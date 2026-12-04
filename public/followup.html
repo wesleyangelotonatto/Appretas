@@ -1,75 +1,131 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Follow-up automático</title>
+<title>Follow-up</title>
 <style>
-:root{--bg:#0f1419;--card:#1a2129;--borda:#2d3748;--txt:#e6e6e6;--mut:#a0aec0;--az:#63b3ed;--vd:#68d391;--vm:#fc8181}
+:root{--bg:#0f1419;--card:#1a2129;--card2:#141a21;--borda:#2d3748;--txt:#e6e6e6;--mut:#a0aec0;--az:#63b3ed;--vd:#48bb78;--vm:#fc8181;--lj:#f6ad55}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,sans-serif;font-size:14px}
 header{display:flex;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--borda);flex-wrap:wrap}header h1{font-size:18px;margin:0}
-a{color:var(--az);text-decoration:none}.mut{color:var(--mut);font-size:12px}main{max-width:900px;margin:0 auto;padding:16px}
-.bloco{background:var(--card);border:1px solid var(--borda);border-radius:10px;padding:14px;margin-bottom:12px}
-textarea,input{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--borda);border-radius:6px;padding:7px;font:inherit}
-textarea{min-height:60px}button{background:#3182ce;color:#fff;border:0;border-radius:6px;padding:9px 14px;cursor:pointer;font:inherit;margin:6px 6px 0 0}
-button.sec{background:#4a5568}.liga{font-size:16px;padding:12px 18px}.on{background:#276749}.off{background:#9b2c2c}
-.toque{display:grid;grid-template-columns:70px 1fr;gap:8px;margin:6px 0}label.chk{display:inline-flex;gap:6px;align-items:center;margin:4px 14px 4px 0}
-details summary{cursor:pointer;font-weight:600;padding:6px 0}
+a{color:var(--az);text-decoration:none}.mut{color:var(--mut);font-size:12.5px;line-height:1.45}
+main{max-width:900px;margin:0 auto;padding:14px 16px 60px}
+.item{background:var(--card);border:1px solid var(--borda);border-radius:10px;margin-bottom:10px}
+.cab{display:flex;gap:12px;align-items:center;padding:12px 14px;cursor:pointer}.cab h3{margin:0;font-size:15px;flex:1;min-width:0}
+.cab .seta{color:var(--mut);width:14px;flex:none}.cab .res{color:var(--mut);font-size:12.5px;text-align:right}
+.corpo{display:none;padding:2px 14px 14px;border-top:1px solid var(--borda)}.item.aberto .corpo{display:block}.item.aberto .seta{transform:rotate(90deg)}
+.sec{font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);margin:16px 0 6px}
+.grade{display:grid;grid-template-columns:170px 1fr;gap:8px 12px;align-items:center}
+.sw{position:relative;flex:none;width:46px;height:26px;display:inline-block}.sw input{opacity:0;width:0;height:0}
+.sw span{position:absolute;inset:0;background:#4a5568;border-radius:26px;cursor:pointer;transition:.15s}
+.sw span:before{content:"";position:absolute;width:20px;height:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.15s}
+.sw input:checked+span{background:var(--vd)}.sw input:checked+span:before{transform:translateX(20px)}.sw input:focus-visible+span{outline:2px solid var(--az);outline-offset:2px}
+input[type=text],input[type=number],select,textarea{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--borda);border-radius:6px;padding:8px;font:inherit}
+textarea{min-height:66px;resize:vertical}select{cursor:pointer}
+button{font:inherit;cursor:pointer;border-radius:6px;border:0;padding:8px 12px}
+.pri{background:#3182ce;color:#fff}.neu{background:#4a5568;color:#fff}.per{background:none;border:1px solid var(--vm);color:var(--vm)}.lig{background:none;border:1px solid var(--borda);color:var(--az);padding:5px 9px;font-size:12.5px}
+.msg{background:var(--card2);border:1px solid var(--borda);border-radius:8px;padding:10px;margin-bottom:8px}
+.msg .topo{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px}.msg .topo b{flex:none}.msg .topo select{width:auto}
+.chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--borda);border-radius:12px;padding:2px 9px;margin:0 6px 4px 0;font-size:12.5px}
+.chip a{color:var(--vm)}
+.aviso{background:#33260f;border:1px solid var(--lj);border-radius:10px;padding:10px 14px;margin-bottom:10px;font-size:13px}
+.geral{display:flex;gap:14px;align-items:center;padding:14px;flex-wrap:wrap}
+.botoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.teste{background:#15301f;border:1px solid var(--vd);border-radius:8px;padding:10px;margin-top:10px;white-space:pre-wrap}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:5px 6px;border-bottom:1px solid var(--borda)}
+#ok{position:fixed;right:16px;bottom:16px;background:#276749;color:#fff;padding:9px 14px;border-radius:8px;display:none;z-index:5}
+@media(max-width:620px){.grade{grid-template-columns:1fr}.cab .res{display:none}}
 </style></head><body>
-<header><a href="/">← Painel da Iara</a><h1>Follow-up automático de leads</h1><span style="flex:1"></span><a href="/manual.html#followup">Como funciona</a></header>
+<header><a href="/">← Conversas</a><h1>Follow-up</h1><span class="mut">quem recebe, o que a Iara diz e de quanto em quanto tempo</span><span style="flex:1"></span><button class="pri" onclick="novo()">+ Novo follow-up</button></header>
 <main>
-<div class="bloco"><div id="estado">Carregando…</div>
-<button id="btnLiga" class="liga" onclick="ligar()">…</button>
-<p class="mut">Quando ligado, a Iara manda sozinha as mensagens abaixo para leads que <b>pararam de responder</b>, só das 8h às 21h, no máximo 20 por hora e com pelo menos 20 horas entre uma mensagem e outra para o mesmo lead. Se o lead responder, a sequência recomeça do zero. A pausa geral da Iara também segura o follow-up.</p></div>
-<div class="bloco"><h3 style="margin-top:0">Para quais etapas</h3><div id="etapas"></div>
-<label class="mut" style="display:block;margin-top:8px">Começar sequência só para leads que conversaram nos últimos <input id="dias" type="number" min="1" max="180" style="width:80px;display:inline-block"> dias</label>
-<p class="mut">Esse limite vale só para começar. Quem já está recebendo a sequência vai até o fim, e o "12 Retornar em" sempre recebe na data combinada, mesmo que seja daqui a meses.</p>
-<label class="chk" style="margin-top:8px"><input type="checkbox" id="cobDocs"> Cobrar documentos de 2 em 2 dias na etapa "05 Aguard. Docs" (até 4 vezes; respeita a data que o cliente prometeu e não cobra se já chegou tudo)</label>
-<button onclick="salvar()">Salvar etapas</button></div>
-<div class="bloco"><h3 style="margin-top:0">Textos (frases prontas)</h3>
-<p class="mut">Lacunas entre chaves são completadas pela Iara com o que está na conversa: {nome}, {produto}, {documento}, {ponto}, {data}. Se ela não tiver a informação, a mensagem vai para a sua aprovação em vez de sair.</p>
-<div id="textos"></div><button onclick="salvar(true)">Salvar textos</button><button class="sec" onclick="restaurar()">Voltar aos textos do plano</button> <span id="msg" class="mut"></span></div>
-<div class="bloco"><h3 style="margin-top:0">O que sai por cada número</h3>
-<label class="chk"><input type="checkbox" id="regLinha" onchange="salvarRegLinha(this.checked)"> Separar as funções por número (recomendado)</label>
-<p class="mut" style="margin-top:6px"><b>Número do Dr. Wesley:</b> a Iara só responde quem escreveu, manda avisos de prazo e audiência, as mensagens que o senhor agendar e o relacionamento dos clientes com processo ativo. Follow-up de lead não sai por ele.<br>
-<b>Número da Iara:</b> atendimento e follow-up de leads. Cliente com processo ativo nunca recebe mensagem de iniciativa por ele; se escrever lá, a resposta fica para a sua aprovação.</p>
-<div id="regLinhaSit" class="mut"></div></div>
-<div class="bloco"><h3 style="margin-top:0">Proteção contra banimento (hoje)</h3><div id="disp" class="mut"></div></div>
-<div class="bloco"><h3 style="margin-top:0">Limites dos envios automáticos</h3><p class="mut">Valem para follow-up, cobrança de documentos, relacionamento e lembretes. Respostas a quem escreveu não contam.</p>
-<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px">
-<label class="mut">Máximo por dia<input id="dLim" type="number"></label><label class="mut">Máximo por dia com leads ativos<input id="dLimL" type="number"></label>
-<label class="mut">Intervalo mínimo entre envios (min)<input id="dIMin" type="number"></label><label class="mut">Intervalo máximo (min)<input id="dIMax" type="number"></label>
+<div id="alerta"></div>
+<div class="item"><div class="geral"><label class="sw"><input type="checkbox" id="geral" onchange="ligarGeral(this)"><span></span></label>
+  <div style="flex:1;min-width:220px"><b id="geralTxt"></b><div class="mut">O interruptor geral desliga todos de uma vez. Cada follow-up abaixo tem o seu.</div></div><div class="mut" id="hoje" style="text-align:right"></div></div></div>
+<div id="tipos"></div>
+
+<div class="sec" style="margin-top:26px">Links usados nas mensagens</div>
+<div class="item"><div style="padding:14px"><div class="grade">
+  <label class="mut">Grupo de clientes no WhatsApp</label><input type="text" id="lGrupo" placeholder="https://chat.whatsapp.com/...">
+  <label class="mut">Avaliação no Google</label><input type="text" id="lAval" placeholder="https://g.page/r/...">
+</div><div class="botoes"><button class="pri" onclick="salvarLinks()">Salvar links</button><span class="mut" id="lMsg" style="align-self:center"></span></div>
+<div class="mut" style="margin-top:6px">A Iara nunca escreve link no texto. Na mensagem em que o senhor escolher "colar o link", ele vai numa linha depois do texto.</div></div></div>
+
+<div class="sec">Proteção do número</div>
+<div class="item"><div style="padding:14px"><div class="mut" id="prot"></div>
+<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:10px">
+<label class="mut">Máximo de envios por dia<input id="dLim" type="number"></label><label class="mut">Máximo por dia com leads<input id="dLimL" type="number"></label>
+<label class="mut">Intervalo mínimo (min)<input id="dIMin" type="number"></label><label class="mut">Intervalo máximo (min)<input id="dIMax" type="number"></label>
 <label class="mut">Começa às (hora)<input id="dIni" type="number"></label><label class="mut">Para às (hora)<input id="dFim" type="number"></label>
 <label class="mut">Parar tudo após falhas seguidas<input id="dFr" type="number"></label></div>
-<button onclick="salvarDisp()">Salvar limites</button> <span id="dMsg" class="mut"></span></div>
-<div class="bloco"><h3 style="margin-top:0">Pediram para parar (descadastro)</h3><div id="desc" class="mut"></div></div>
-<div class="bloco"><h3 style="margin-top:0">Últimas mensagens de follow-up</h3><div id="ult" class="mut"></div></div>
+<div class="botoes"><button class="pri" onclick="salvarProt()">Salvar limites</button></div>
+<label style="display:flex;gap:10px;align-items:center;margin-top:14px"><span class="sw"><input type="checkbox" id="regLinha" onchange="salvarRegLinha(this)"><span></span></span> <span>Separar as funções por número <span class="mut" id="regSit"></span></span></label>
+<div id="descad" class="mut" style="margin-top:10px"></div></div></div>
 </main>
+<div id="ok">Salvo</div>
 <script>
-var D=null;
+var D=null,ABERTO=null;
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
-async function api(u,b){var r=await fetch(u,b?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}:{});if(r.status===401){location.href="/login";throw 0;}return r.json();}
-async function carregar(){D=await api("/command/followup-auto");var c=D.config;
-  document.getElementById("estado").innerHTML='Situação: <b style="color:'+(c.ativo?'var(--vd)':'var(--vm)')+'">'+(c.ativo?'LIGADO':'DESLIGADO')+'</b>'+(D.alterado?' <span class="mut">· alterado em '+new Date(D.alterado.em).toLocaleString("pt-BR")+' por '+esc(D.alterado.quem)+'</span>':'');
-  var b=document.getElementById("btnLiga");b.textContent=c.ativo?"Desligar follow-up automático":"Ligar follow-up automático";b.className="liga "+(c.ativo?"off":"on");
-  document.getElementById("etapas").innerHTML=Object.keys(D.rotulos).sort().map(function(e){return '<label class="chk"><input type="checkbox" data-e="'+e+'"'+(c.etapas[e]?" checked":"")+'> '+esc(D.rotulos[e])+'</label>';}).join("");
-  document.getElementById("dias").value=c.diasConversa;document.getElementById("cobDocs").checked=!!c.cobrancaDocs;
-  document.getElementById("textos").innerHTML=Object.keys(D.rotulos).sort().map(function(e){return '<details'+(c.etapas[e]?" open":"")+'><summary>'+esc(D.rotulos[e])+' ('+(c.textos[e]||[]).length+' mensagens)</summary>'+
-    (c.textos[e]||[]).map(function(t,i){return '<div class="toque"><div><span class="mut">Dia</span><input type="number" min="0" data-e="'+e+'" data-i="'+i+'" data-c="dia" value="'+t.dia+'"></div><div><textarea data-e="'+e+'" data-i="'+i+'" data-c="texto">'+esc(t.texto)+'</textarea>'+(t.depois?'<div class="mut">Depois desta mensagem, sem resposta: sugere a etapa '+esc(t.depois)+'</div>':'')+'</div></div>';}).join("")+'</details>';}).join("");
-  document.getElementById("ult").innerHTML=D.ultimos.length?D.ultimos.map(function(u){return esc(new Date(u.enviado_em*1000).toLocaleString("pt-BR"))+' · '+esc(u.phone)+' · '+esc(u.cadencia==="docs"?"Cobrança de documentos":(D.rotulos[u.cadencia]||u.cadencia))+' nº '+(u.indice+1)+' · '+esc(u.status);}).join("<br>"):"Nenhuma ainda.";}
-function lerTextos(){var t={};document.querySelectorAll("#textos [data-e]").forEach(function(el){var e=el.dataset.e,i=+el.dataset.i;t[e]=t[e]||[];t[e][i]=t[e][i]||{};t[e][i][el.dataset.c]=el.dataset.c==="dia"?+el.value:el.value;});return t;}
-async function salvar(comTextos){var et={};document.querySelectorAll("#etapas input").forEach(function(c){et[c.dataset.e]=c.checked;});
-  var b={etapas:et,diasConversa:+document.getElementById("dias").value,cobrancaDocs:document.getElementById("cobDocs").checked};if(comTextos)b.textos=lerTextos();
-  await api("/command/followup-auto",b);document.getElementById("msg").textContent="Salvo.";carregar();}
-async function carregarDisp(){var d=await api("/command/disparos");document.getElementById("regLinha").checked=d.regrasLinha!==false;document.getElementById("regLinhaSit").innerHTML=d.linhaIaraAtiva?"O número da Iara está ligado ao sistema.":"<b>O número da Iara ainda não está ligado.</b> Enquanto isso, com esta opção marcada, nenhum follow-up de lead é enviado: todos os contatos estão no número do Dr. Wesley.";var cf=d.config||{};[["dLim","limite"],["dLimL","limiteLeads"],["dIMin","intervaloMin"],["dIMax","intervaloMax"],["dIni","inicio"],["dFim","fim"],["dFr","falhasFreio"]].forEach(function(x){var el=document.getElementById(x[0]);if(el&&document.activeElement!==el)el.value=cf[x[1]];});
-  document.getElementById("disp").innerHTML='Mensagens de iniciativa do escritório hoje: <b>'+d.enviados+'</b> de '+d.limite+' (até '+d.limiteLeads+' só para leads ativos) · mensagens recebidas hoje: '+d.recebidas+
-   '<br>Intervalo de 3 a 10 min entre envios; nada repetido para dois contatos no mesmo dia; sem link na 1ª retomada; não-leads só em dias úteis, 08h–21h.'+
-   (d.freio?'<br><b style="color:var(--vm)">FREIO ACIONADO: '+esc(d.freio.motivo)+'</b> <button onclick="soltar()">Retomar envios automáticos</button>':'');
-  var ks=Object.keys(d.descadastrados);document.getElementById("desc").innerHTML=ks.length?ks.map(function(t){var x=d.descadastrados[t];return esc(t)+' · '+(x.motivo==="exclusao"?"pediu exclusão dos dados":"pediu para parar")+' em '+new Date(x.em).toLocaleDateString("pt-BR")+' <button class="sec" onclick="recad(\''+t+'\')">Voltar a enviar para este número</button>';}).join("<br>"):"Ninguém.";}
-async function salvarDisp(){var r=await api("/command/disparos/config",{limite:document.getElementById("dLim").value,limiteLeads:document.getElementById("dLimL").value,intervaloMin:document.getElementById("dIMin").value,intervaloMax:document.getElementById("dIMax").value,inicio:document.getElementById("dIni").value,fim:document.getElementById("dFim").value,falhasFreio:document.getElementById("dFr").value});document.getElementById("dMsg").textContent="Salvo.";carregarDisp();}
-async function salvarRegLinha(v){if(!v&&!confirm("Desmarcar faz o follow-up de leads voltar a sair também pelo número do Dr. Wesley. Confirmar?")){carregarDisp();return;}await api("/command/disparos/regras-linha",{ligadas:v});carregarDisp();}
-async function soltar(){await api("/command/disparos/soltar-freio",{});carregarDisp();}
-async function recad(t){if(!confirm("Voltar a incluir "+t+" nas mensagens automáticas? Só faça isso se o próprio contato pediu."))return;await api("/command/disparos/recadastrar",{phone:t});carregarDisp();}
-carregarDisp();
-async function ligar(){var on=!D.config.ativo;
-  if(on&&!confirm("Ligar o follow-up automático? A Iara vai mandar as mensagens sozinha para os leads das etapas marcadas que pararam de responder."))return;
-  await api("/command/followup-auto",{ativo:on});carregar();}
-async function restaurar(){if(!confirm("Voltar todos os textos aos do plano?"))return;await api("/command/followup-auto",{restaurarTextos:true});carregar();}
+async function api(u,b){var r=await fetch(u,b?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}:{});if(r.status===401){location.href="/login";throw 0;}var j={};try{j=await r.json();}catch(e){}if(!r.ok&&!j.erro)j.erro="Erro "+r.status;return j;}
+function salvo(t){var e=document.getElementById("ok");e.textContent=t||"Salvo";e.style.display="block";clearTimeout(salvo.t);salvo.t=setTimeout(function(){e.style.display="none";},1800);}
+function nomeEtq(v){return v&&v.indexOf("et:")===0?(D.etapas[v.slice(3)]||v):v;}
+function opsEtq(sel,vazio){var h=vazio?'<option value="">'+vazio+'</option>':"";h+='<optgroup label="Etapas do funil">'+Object.keys(D.etapas).sort().map(function(k){return '<option value="et:'+k+'"'+(sel==="et:"+k?" selected":"")+'>'+esc(D.etapas[k])+'</option>';}).join("")+'</optgroup><optgroup label="Outras etiquetas">'+D.etiquetas.map(function(n){return '<option value="'+esc(n)+'"'+(sel===n?" selected":"")+'>'+esc(n)+'</option>';}).join("")+'</optgroup>';
+  if(sel&&sel.indexOf("et:")!==0&&D.etiquetas.indexOf(sel)<0)h+='<option value="'+esc(sel)+'" selected>'+esc(sel)+'</option>';return h;}
+function opsPer(sel){return D.periodos.map(function(p){return '<option value="'+p[0]+'"'+(+sel===p[0]?" selected":"")+'>'+p[1]+' sem resposta</option>';}).join("");}
+
+async function carregar(){D=await api("/command/fu");if(D.erro){document.getElementById("tipos").innerHTML='<div class="aviso">'+esc(D.erro)+'</div>';return;}
+  document.getElementById("geral").checked=D.geral;document.getElementById("geralTxt").textContent="Follow-up geral: "+(D.geral?"LIGADO":"DESLIGADO");
+  var p=D.protecao;document.getElementById("hoje").innerHTML="Hoje: <b>"+p.enviados+"</b> envios de "+p.limite;
+  var al=[];if(D.pausado)al.push("O Atendimento está <b>Pausado</b>: nenhum follow-up é redigido nem enviado.");else if(D.treino)al.push("O Atendimento está em <b>Só treino</b>: os follow-ups são redigidos e vão para a fila de aprovação, nada sai sozinho.");
+  if(p.regrasLinha!==false&&!p.linhaIaraAtiva)al.push("O número da Iara ainda não está ligado. Com as funções separadas por número, <b>follow-up de lead não sai</b>; só os de cliente com processo ativo saem, pelo seu número.");
+  if(p.freio)al.push("<b>Freio de proteção acionado:</b> "+esc(p.freio.motivo)+' <button class="neu" onclick="soltar()">Retomar envios</button>');
+  document.getElementById("alerta").innerHTML=al.map(function(a){return '<div class="aviso">'+a+'</div>';}).join("");
+  document.getElementById("tipos").innerHTML=D.tipos.map(cartao).join("")||'<div class="item"><div style="padding:14px" class="mut">Nenhum follow-up criado.</div></div>';
+  document.getElementById("lGrupo").value=D.links.grupo||"";document.getElementById("lAval").value=D.links.avaliacao||"";
+  var cf=p.config||{};[["dLim","limite"],["dLimL","limiteLeads"],["dIMin","intervaloMin"],["dIMax","intervaloMax"],["dIni","inicio"],["dFim","fim"],["dFr","falhasFreio"]].forEach(function(x){document.getElementById(x[0]).value=cf[x[1]];});
+  document.getElementById("prot").innerHTML="Valem para todos os follow-ups. Entre um envio e outro há um intervalo sorteado; o mesmo contato não recebe dois follow-ups em menos de 2 dias; depois de falhas seguidas tudo para sozinho. Respostas a quem escreveu não contam.";
+  document.getElementById("regLinha").checked=p.regrasLinha!==false;document.getElementById("regSit").textContent=p.linhaIaraAtiva?"(número da Iara ligado)":"(número da Iara ainda não ligado)";
+  var ds=Object.keys(p.descadastrados||{});document.getElementById("descad").innerHTML=ds.length?"Pediram para não receber mensagens ("+ds.length+"): "+ds.map(function(t){return esc(t)+' <a href="#" onclick="recad(\''+esc(t)+'\');return false">voltar a incluir</a>';}).join(" · "):"Ninguém pediu para deixar de receber mensagens.";
+}
+function cartao(t){var per=t.mensagens.map(function(m){var p=D.periodos.filter(function(x){return x[0]===m.apos;})[0];return p?p[1]:m.apos+" dias";}).join(", ");
+  return '<div class="item'+(ABERTO===t.id?" aberto":"")+'" id="c-'+esc(t.id)+'"><div class="cab" onclick="abrir(\''+esc(t.id)+'\',event)"><span class="seta">▶</span><h3>'+esc(t.nome)+'</h3>'+
+    '<span class="res">'+esc(nomeEtq(t.etiqueta)||"sem etiqueta")+' · <b style="color:var(--txt)">'+t.contatos+'</b> contato(s)<br>'+t.mensagens.length+' mensagem(ns): '+esc(per)+(t.repetir?", repete":"")+'</span>'+
+    '<label class="sw" onclick="event.stopPropagation()"><input type="checkbox" '+(t.ativo?"checked":"")+' onchange="ligar(\''+esc(t.id)+'\',this)"><span></span></label></div><div class="corpo">'+(ABERTO===t.id?corpo(t):"")+'</div></div>';}
+function corpo(t){return '<div class="sec">Nome</div><input type="text" class="fNome" maxlength="60" value="'+esc(t.nome)+'">'+
+  '<div class="sec">Quem recebe</div><div class="grade">'+
+    '<label class="mut">Etiqueta</label><select class="fEtq" onchange="contar(this)">'+opsEtq(t.etiqueta,"escolha…")+'</select>'+
+    '<label class="mut">Também precisa ter (opcional)</label><div><span class="fExtras">'+t.etiquetasExtras.map(chip).join("")+'</span><select style="width:auto" onchange="maisExtra(this)"><option value="">+ etiqueta…</option>'+opsEtq("")+'</select></div>'+
+    '<label class="mut">Grupo de contatos</label><select class="fGrupo" onchange="contar(this)">'+Object.keys(D.grupos).map(function(g){return '<option value="'+g+'"'+(t.grupo===g?" selected":"")+'>'+esc(D.grupos[g])+'</option>';}).join("")+'</select>'+
+  '</div><div class="mut" style="margin-top:8px">→ <b style="color:var(--txt)" class="fConta">'+t.contatos+'</b> contato(s) se encaixam hoje (ao salvar o número é recalculado) <button class="lig" onclick="verLista(\''+esc(t.id)+'\',this)">ver a lista</button></div><div class="fLista"></div>'+
+  '<div class="sec">Mensagens <span style="text-transform:none;letter-spacing:0">— o senhor escreve a orientação; a Iara redige um texto próprio para cada pessoa</span></div><div class="fMsgs">'+t.mensagens.map(linhaMsg).join("")+'</div><button class="neu" onclick="maisMsg(this)">+ mensagem</button>'+
+  '<div class="sec">Depois da última mensagem</div><div class="grade">'+
+    '<label class="mut">Quando termina a sequência</label><select class="fRep"><option value="0"'+(t.repetir?"":" selected")+'>Para: o contato não recebe mais este follow-up</option><option value="1"'+(t.repetir?" selected":"")+'>Repete: recomeça a contar a partir do último envio</option></select>'+
+    '<label class="mut">Se não respondeu</label><select class="fFim"><option value="">Não muda a etiqueta</option>'+Object.keys(D.etapas).sort().filter(function(k){return ["02","07","11"].indexOf(k)<0;}).map(function(k){return '<option value="et:'+k+'"'+(t.aoFim==="et:"+k?" selected":"")+'>Mover para "'+esc(D.etapas[k])+'"</option>';}).join("")+'</select>'+
+    '<label class="mut">Aprovação</label><select class="fApr"><option value="1"'+(t.aprovar?" selected":"")+'>Cada mensagem passa pela minha aprovação</option><option value="0"'+(t.aprovar?"":" selected")+'>Sai sozinha (com o Atendimento em Normal)</option></select>'+
+  '</div><div class="botoes"><button class="pri" onclick="salvarTipo(\''+esc(t.id)+'\')">Salvar</button><button class="neu" onclick="testar(\''+esc(t.id)+'\',this)">Testar com um contato</button><button class="per" onclick="remover(\''+esc(t.id)+'\')">Excluir este follow-up</button></div><div class="fTeste"></div>';}
+function chip(n){return '<span class="chip" data-v="'+esc(n)+'">'+esc(nomeEtq(n))+' <a href="#" onclick="this.parentNode.remove();return false">×</a></span>';}
+function linhaMsg(m,i){return '<div class="msg"><div class="topo"><b>'+(i+1)+'ª</b> Enviar após <select class="mApos">'+opsPer(m.apos)+'</select><select class="mLink" title="Link colado depois do texto"><option value="">sem link</option><option value="grupo"'+(m.link==="grupo"?" selected":"")+'>colar o link do grupo de clientes</option><option value="avaliacao"'+(m.link==="avaliacao"?" selected":"")+'>colar o link da avaliação no Google</option></select><span style="flex:1"></span><button class="lig" style="color:var(--vm)" title="Remover" onclick="this.closest(\'.msg\').remove()">×</button></div>'+
+  '<textarea class="mTxt" maxlength="1000" placeholder="Ex.: Retomar com leveza o ponto em que a conversa parou e perguntar se ficou alguma dúvida.">'+esc(m.orientacao)+'</textarea></div>';}
+function maisMsg(b){var d=b.parentNode.querySelector(".fMsgs"),n=d.querySelectorAll(".msg").length,ult=n?+d.querySelectorAll(".mApos")[n-1].value:0,prox=D.periodos.filter(function(p){return p[0]>ult;})[0]||D.periodos[D.periodos.length-1];d.insertAdjacentHTML("beforeend",linhaMsg({apos:prox[0],orientacao:"",link:""},n));}
+function maisExtra(s){if(!s.value)return;var c=s.parentNode.querySelector(".fExtras");if(![].some.call(c.querySelectorAll(".chip"),function(x){return x.dataset.v===s.value;}))c.insertAdjacentHTML("beforeend",chip(s.value));s.value="";}
+function abrir(id,ev){if(ev&&ev.target.closest(".sw"))return;ABERTO=ABERTO===id?null:id;document.getElementById("tipos").innerHTML=D.tipos.map(cartao).join("");if(ABERTO){var e=document.getElementById("c-"+id);if(e)e.scrollIntoView({block:"nearest"});}}
+function ler(id){var c=document.getElementById("c-"+id),o=D.tipos.filter(function(x){return x.id===id;})[0]||{};
+  return{id:id,ativo:!!o.ativo,nome:c.querySelector(".fNome").value,etiqueta:c.querySelector(".fEtq").value,etiquetasExtras:[].map.call(c.querySelectorAll(".fExtras .chip"),function(x){return x.dataset.v;}),grupo:c.querySelector(".fGrupo").value,
+    mensagens:[].map.call(c.querySelectorAll(".msg"),function(m){return{apos:+m.querySelector(".mApos").value,orientacao:m.querySelector(".mTxt").value,link:m.querySelector(".mLink").value};}),repetir:c.querySelector(".fRep").value==="1",aoFim:c.querySelector(".fFim").value,aprovar:c.querySelector(".fApr").value==="1"};}
+function contar(s){s.closest(".corpo").querySelector(".fConta").textContent="…";}
+async function salvarTipo(id){var t=ler(id);if(!t.etiqueta){alert("Escolha a etiqueta de quem recebe.");return;}if(!t.mensagens.some(function(m){return m.orientacao.trim();})){alert("Escreva a orientação de pelo menos uma mensagem.");return;}
+  if(!t.aprovar&&!confirm("Sem aprovação, as mensagens deste follow-up saem sozinhas quando o Atendimento estiver em Normal. Confirmar?"))return;
+  var r=await api("/command/fu/tipo",{tipo:t});if(r.erro){alert(r.erro);return;}salvo();ABERTO=r.tipo.id;await carregar();}
+async function ligar(id,c){var o=D.tipos.filter(function(x){return x.id===id;})[0];if(c.checked&&!confirm('Ligar "'+o.nome+'"? '+o.contatos+' contato(s) se encaixam hoje.'+(o.aprovar?" Cada mensagem passa pela sua aprovação.":" As mensagens saem SOZINHAS.")+(D.geral?"":" O follow-up geral está desligado: nada sai até ligar o geral."))){c.checked=false;return;}
+  var r=await api("/command/fu/tipo",{tipo:{id:id,ativo:c.checked}});if(r.erro){alert(r.erro);c.checked=!c.checked;return;}o.ativo=c.checked;salvo(c.checked?"Ligado":"Desligado");}
+async function ligarGeral(c){if(c.checked&&!confirm("Ligar o follow-up geral? Passam a valer os follow-ups que estiverem ligados abaixo.")){c.checked=false;return;}await api("/command/fu/geral",{ligado:c.checked});salvo();carregar();}
+async function remover(id){var o=D.tipos.filter(function(x){return x.id===id;})[0];if(!confirm('Excluir o follow-up "'+o.nome+'"? Isso não tem volta.'))return;await api("/command/fu/tipo/remover",{id:id});ABERTO=null;salvo("Excluído");carregar();}
+async function novo(){var r=await api("/command/fu/tipo",{tipo:{id:"fu"+Date.now(),nome:"Novo follow-up",ativo:false,etiqueta:"",etiquetasExtras:[],grupo:"verificados",mensagens:[{apos:2,orientacao:"Retomar com leveza o ponto em que a conversa parou e perguntar se ficou alguma dúvida.",link:""}],repetir:false,aoFim:"",aprovar:true}});if(r.erro){alert(r.erro);return;}ABERTO=r.tipo.id;await carregar();var e=document.getElementById("c-"+ABERTO);if(e)e.scrollIntoView({block:"center"});}
+async function verLista(id,b){var d=b.closest(".corpo").querySelector(".fLista");if(d.innerHTML){d.innerHTML="";return;}d.innerHTML='<div class="mut">Carregando…</div>';var l=await api("/command/fu/publico/"+encodeURIComponent(id));
+  if(!Array.isArray(l)||!l.length){d.innerHTML='<div class="mut">Ninguém se encaixa agora (com a etiqueta e o grupo salvos).</div>';return;}
+  d.innerHTML='<div style="max-height:260px;overflow:auto;margin-top:8px"><table><tr><th>Contato</th><th>Próxima mensagem</th><th>Situação</th></tr>'+l.map(function(x){return '<tr><td><a href="/#'+esc(x.tel)+'">'+esc(x.nome||x.tel)+'</a></td><td>'+(x.proxima?x.proxima+"ª"+(x.quando?" · "+new Date(x.quando).toLocaleDateString("pt-BR"):""):"—")+'</td><td class="mut">'+esc(x.situacao)+'</td></tr>';}).join("")+'</table></div>';}
+async function testar(id,b){var d=b.closest(".corpo").querySelector(".fTeste"),t=ler(id);d.innerHTML='<div class="mut" style="margin-top:10px">A Iara está escrevendo para um contato real deste público. Nada é enviado.</div>';b.disabled=true;
+  var out="";for(var i=0;i<Math.min(t.mensagens.length,3);i++){if(!t.mensagens[i].orientacao.trim())continue;var r=await api("/command/fu/testar",{tipo:t,indice:i});if(r.erro){out+='<div class="aviso" style="margin-top:10px">'+esc(r.erro)+'</div>';break;}out+='<div class="teste"><span class="mut">'+(i+1)+'ª mensagem, para '+esc(r.nome||r.tel)+':</span>\n'+esc(r.texto)+'</div>';}
+  b.disabled=false;d.innerHTML=out||'<div class="mut">Sem mensagens para testar.</div>';}
+async function salvarLinks(){var r=await api("/command/fu/links",{grupo:document.getElementById("lGrupo").value,avaliacao:document.getElementById("lAval").value});document.getElementById("lMsg").textContent=r.erro||"";if(!r.erro)salvo();}
+async function salvarProt(){var b={};[["dLim","limite"],["dLimL","limiteLeads"],["dIMin","intervaloMin"],["dIMax","intervaloMax"],["dIni","inicio"],["dFim","fim"],["dFr","falhasFreio"]].forEach(function(x){b[x[1]]=document.getElementById(x[0]).value;});var r=await api("/command/disparos/config",b);if(r.erro)alert(r.erro);else{salvo();carregar();}}
+async function salvarRegLinha(c){if(!c.checked&&!confirm("Desmarcar faz o follow-up de leads voltar a sair também pelo número do Dr. Wesley. Confirmar?")){c.checked=true;return;}await api("/command/disparos/regras-linha",{ligadas:c.checked});salvo();carregar();}
+async function soltar(){await api("/command/disparos/soltar-freio",{});carregar();}
+async function recad(t){if(!confirm("Voltar a incluir "+t+" nas mensagens automáticas? Só faça isso se o próprio contato pediu."))return;await api("/command/disparos/recadastrar",{phone:t});carregar();}
 carregar();
 </script></body></html>

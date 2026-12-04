@@ -752,6 +752,36 @@ commandRouter.post('/manutencao/:acao', async (req, res) => {
     res.status(400).json({ erro: 'ação desconhecida' });
   } catch (e) { res.status(500).json({ erro: (e as Error).message }); }
 });
+// ===== Follow-up unificado (6/12): uma tela só para todos os follow-ups =====
+commandRouter.get('/fu', async (_req, res) => {
+  const fu = await import('../followup/motor'); const { consumoHoje } = await import('../vendas/disparo'); const { regrasDeLinhaLigadas, linhaIaraAtiva } = await import('../config/linhas');
+  const pub = await fu.publico(true);
+  res.json({ geral: fu.geralLigado(), tipos: await fu.resumo(), etapas: pub.etapas, etiquetas: pub.etiquetas, periodos: fu.PERIODOS, grupos: fu.GRUPOS_PUBLICO, links: fu.links(),
+    protecao: { ...consumoHoje(), regrasLinha: regrasDeLinhaLigadas(), linhaIaraAtiva: linhaIaraAtiva() }, treino: (await import('../responder/send')).modoCalibragem(), pausado: (await import('../responder/send')).sistemaPausado() });
+});
+commandRouter.post('/fu/geral', async (req, res) => { (await import('../followup/motor')).ligarGeral(req.body?.ligado === true); res.json({ ok: true }); });
+commandRouter.post('/fu/tipo', async (req, res) => {
+  const fu = await import('../followup/motor'); const t = req.body?.tipo; if (!t || typeof t !== 'object') return res.status(400).json({ erro: 'tipo' });
+  const lista = fu.tipos(); const i = lista.findIndex(x => x.id === t.id);
+  if (i >= 0) lista[i] = { ...lista[i], ...t }; else lista.push(t);
+  const salvos = fu.salvarTipos(lista); res.json({ ok: true, tipo: salvos[i >= 0 ? i : salvos.length - 1] });
+});
+commandRouter.post('/fu/tipo/remover', async (req, res) => { const fu = await import('../followup/motor'); fu.salvarTipos(fu.tipos().filter(x => x.id !== String(req.body?.id || ''))); res.json({ ok: true }); });
+commandRouter.get('/fu/publico/:id', async (req, res) => res.json(await (await import('../followup/motor')).listaDoTipo(String(req.params.id))));
+commandRouter.post('/fu/testar', async (req, res) => {
+  try { res.json(await (await import('../followup/motor')).testar(req.body?.tipo || {}, Number(req.body?.indice) || 0, req.body?.phone ? String(req.body.phone) : undefined)); }
+  catch (e) { res.status(502).json({ erro: 'A Iara não conseguiu escrever agora: ' + (e as Error).message }); }
+});
+commandRouter.post('/fu/links', async (req, res) => {
+  const { salvarConfigRelac } = await import('../vendas/relacionamento'); const b = req.body || {}, c: any = {};
+  for (const [k, d] of [['grupo', 'linkGrupo'], ['avaliacao', 'linkAvaliacao']]) if (typeof b[k] === 'string') { const v = b[k].trim(); if (v && !/^https:\/\//.test(v)) return res.status(400).json({ erro: 'O link deve começar com https://' }); c[d] = v; }
+  salvarConfigRelac(c); res.json({ ok: true });
+});
+// Incluir um contato à mão num follow-up (botão no cartão do contato)
+commandRouter.get('/fu/manual/:phone', async (req, res) => { const fu = await import('../followup/motor'); res.json({ ...fu.manualDe(String(req.params.phone)), tipos: fu.tipos().map(t => ({ id: t.id, nome: t.nome, mensagens: t.mensagens.length, ativo: t.ativo })) }); });
+commandRouter.post('/fu/manual', async (req, res) => { const r = (await import('../followup/motor')).incluirManual(String(req.body?.phone || ''), String(req.body?.tipo || ''), (req as any).usuario?.login || 'painel'); res.status((r as any).erro ? 400 : 200).json(r); });
+commandRouter.post('/fu/manual/retirar', async (req, res) => res.json((await import('../followup/motor')).retirarManual(String(req.body?.phone || ''))));
+
 // Nome da atendente (como ela se apresenta ao cliente)
 commandRouter.get('/atendente', async (_req, res) => { const { nomeAtendente } = await import('../responder/send'); res.json({ nome: nomeAtendente() }); });
 commandRouter.post('/atendente', async (req, res) => {
