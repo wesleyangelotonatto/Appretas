@@ -323,8 +323,24 @@
 <div class="modal-overlay" id="modal-followup">
   <div class="modal">
     <h3>Follow-up deste contato</h3>
+    <div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:12px">
+      <label style="margin-top:0">O que estou esperando dele?</label>
+      <div id="pd-tipos" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px"></div>
+      <textarea id="pd-assunto" maxlength="300" style="min-height:54px" placeholder="Ex.: Mandar a matrícula atualizada do imóvel"></textarea>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+        <div><label style="margin-top:0">Lembrar a cada</label><select id="pd-cada"><option value="2">2 dias</option><option value="7">7 dias</option><option value="15">15 dias</option><option value="30">1 mês</option></select></div>
+        <div><label style="margin-top:0">No máximo</label><select id="pd-max"><option value="1">1 vez</option><option value="2">2 vezes</option><option value="3" selected>3 vezes</option><option value="5">5 vezes</option><option value="10">10 vezes</option></select></div>
+        <div><label style="margin-top:0">Começar</label><select id="pd-ini"><option value="0">agora</option><option value="1" selected>amanhã</option><option value="2">em 2 dias</option><option value="7">em 7 dias</option></select></div>
+        <div><label style="margin-top:0">Sai pelo</label><select id="pd-linha"><option value="principal">meu número</option><option value="iara">número da Iara</option></select></div>
+      </div>
+      <label style="display:flex;gap:6px;align-items:center;margin-top:8px;font-size:12px"><input type="checkbox" id="pd-apr" style="width:auto"> Cada lembrete passa pela minha aprovação</label>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn btn-followup" onclick="criarPendencia()">Criar pendência</button><button class="btn btn-pause" onclick="previaPendencia(this)">Ver como a Iara escreveria</button></div>
+      <div id="pd-previa" style="font-size:12px;white-space:pre-wrap;margin-top:8px"></div>
+      <div id="pd-lista" style="font-size:12px;color:var(--text-muted);margin-top:8px"></div>
+      <div style="font-size:11px;color:var(--text-muted);margin-top:6px">A Iara escreve cada lembrete com palavras diferentes. Se ele responder ou mandar arquivo, ela pausa, confirma com ele se era isso e avisa o senhor.</div>
+    </div>
     <div style="background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:10px;margin-bottom:14px">
-      <label style="margin-top:0">Incluir num follow-up (a Iara escreve as mensagens)</label>
+      <label style="margin-top:0">Ou incluir numa sequência pronta</label>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select id="fum-tipo" style="flex:1;min-width:200px"></select><button class="btn btn-followup" onclick="incluirFuManual()">Incluir</button></div>
       <div id="fum-sit" style="font-size:12px;color:var(--text-muted);margin-top:8px"></div>
     </div>
@@ -808,9 +824,30 @@
     document.getElementById('fu-recurrence').value = '0';
     document.getElementById('fu-stop-condition').value = 'manual';
     document.getElementById('stop-date-row').style.display = 'none';
-    await loadFollowUps(); carregarFuManual();
+    await loadFollowUps(); carregarFuManual(); carregarPendencias();
     document.getElementById('modal-followup').classList.add('open');
   }
+  let pdTipo = 'documento';
+  async function carregarPendencias() {
+    document.getElementById('pd-previa').textContent = ''; document.getElementById('pd-assunto').value = '';
+    try { const r = await (await fetch('/command/pendencias?phone=' + encodeURIComponent(activePhone))).json();
+      document.getElementById('pd-tipos').innerHTML = Object.keys(r.tipos || {}).map(k => `<button type="button" class="btn" data-t="${k}" onclick="pdTipo='${k}';marcarPdTipo()" style="padding:4px 10px;font-size:12px;border:1px solid var(--border);background:var(--surface)">${escHtml(r.tipos[k])}</button>`).join('');
+      marcarPdTipo();
+      const opI = document.querySelector('#pd-linha option[value=iara]'); if (opI) opI.textContent = 'número da Iara' + (r.linhaIaraAtiva ? '' : ' (ainda não ligado)');
+      const rot = { sugerida: 'sugestão da Iara', pausada: 'aguardando a sua decisão', ativa: 'lembrando' };
+      document.getElementById('pd-lista').innerHTML = (r.lista || []).map(p => `<div style="border-top:1px solid var(--border);padding-top:6px;margin-top:6px"><b style="color:var(--text)">${escHtml(p.assunto)}</b> · ${rot[p.status] || p.status} · ${p.enviados} de ${p.maximo}${p.motivo ? '<br>' + escHtml(p.motivo) : ''}<br>`
+        + (p.status === 'sugerida' ? `<a href="#" onclick="pdAcao(${p.id},'aceitar');return false">criar</a> · <a href="#" style="color:var(--red)" onclick="pdAcao(${p.id},'cancelar');return false">descartar</a>`
+          : p.status === 'pausada' ? `<a href="#" onclick="pdAcao(${p.id},'resolver');return false">resolvida</a> · <a href="#" onclick="pdAcao(${p.id},'continuar');return false">continuar lembrando</a>`
+          : `<a href="#" onclick="pdAcao(${p.id},'resolver');return false">resolvida</a> · <a href="#" style="color:var(--red)" onclick="pdAcao(${p.id},'cancelar');return false">cancelar</a>`) + '</div>').join('');
+    } catch (e) { document.getElementById('pd-lista').textContent = 'Não consegui carregar as pendências.'; } }
+  function marcarPdTipo() { document.querySelectorAll('#pd-tipos button').forEach(b => { const on = b.dataset.t === pdTipo; b.style.borderColor = on ? 'var(--teal)' : 'var(--border)'; b.style.color = on ? 'var(--teal)' : 'var(--text)'; }); }
+  const lerPendencia = () => ({ phone: activePhone, tipo: pdTipo, assunto: document.getElementById('pd-assunto').value, cada: +document.getElementById('pd-cada').value, maximo: +document.getElementById('pd-max').value, comecarEmDias: +document.getElementById('pd-ini').value, linha: document.getElementById('pd-linha').value, aprovar: document.getElementById('pd-apr').checked });
+  async function criarPendencia() { const r = await (await fetch('/command/pendencias', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(lerPendencia()) })).json();
+    if (r.erro) return alert(r.erro); addLog('Pendência criada: a Iara vai lembrar o contato até resolver.'); carregarPendencias(); }
+  async function previaPendencia(b) { const d = document.getElementById('pd-previa'); d.style.color = 'var(--text-muted)'; d.textContent = 'A Iara está escrevendo. Nada é enviado.'; b.disabled = true;
+    const r = await (await fetch('/command/pendencias/previa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(lerPendencia()) })).json(); b.disabled = false;
+    d.style.color = r.erro ? 'var(--red)' : 'var(--text)'; d.textContent = r.erro || ('Exemplo do 1º lembrete:\n' + r.texto); }
+  async function pdAcao(id, a) { await fetch('/command/pendencias/' + id + '/' + a, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); carregarPendencias(); }
   async function carregarFuManual() {
     const sel = document.getElementById('fum-tipo'), sit = document.getElementById('fum-sit'); sit.textContent = '';
     try { const r = await (await fetch('/command/fu/manual/' + encodeURIComponent(activePhone))).json();

@@ -782,6 +782,13 @@ commandRouter.get('/fu/manual/:phone', async (req, res) => { const fu = await im
 commandRouter.post('/fu/manual', async (req, res) => { const r = (await import('../followup/motor')).incluirManual(String(req.body?.phone || ''), String(req.body?.tipo || ''), (req as any).usuario?.login || 'painel'); res.status((r as any).erro ? 400 : 200).json(r); });
 commandRouter.post('/fu/manual/retirar', async (req, res) => res.json((await import('../followup/motor')).retirarManual(String(req.body?.phone || ''))));
 
+// ===== Pendências com um contato (8/12) =====
+commandRouter.get('/pendencias', async (req, res) => { const p = await import('../followup/pendencias'); res.json({ lista: p.listar(req.query.phone ? { phone: String(req.query.phone) } : undefined), tipos: p.TIPOS_PENDENCIA, cada: p.CADA, linhaIaraAtiva: (await import('../config/linhas')).linhaIaraAtiva() }); });
+commandRouter.post('/pendencias', async (req, res) => { const r: any = (await import('../followup/pendencias')).criar(req.body || {}, (req as any).usuario?.login || 'painel'); res.status(r.erro ? 400 : 200).json(r); });
+commandRouter.post('/pendencias/previa', async (req, res) => { try { res.json(await (await import('../followup/pendencias')).previa(req.body || {})); } catch (e) { res.status(502).json({ erro: 'A Iara não conseguiu escrever agora: ' + (e as Error).message }); } });
+commandRouter.post('/pendencias/:id', async (req, res) => { const r: any = (await import('../followup/pendencias')).editar(Number(req.params.id), req.body || {}); res.status(r.erro ? 400 : 200).json(r); });
+commandRouter.post('/pendencias/:id/:acao', async (req, res) => { const r: any = (await import('../followup/pendencias')).acao(Number(req.params.id), String(req.params.acao)); res.status(r.erro ? 400 : 200).json(r); });
+
 // ===== Prospecção ativa por lista (7/12) =====
 commandRouter.get('/prospeccao', async (_req, res) => { const p = await import('../followup/prospeccao'); const { linhaProspeccaoAtiva } = await import('../config/linhas'); const { modoCalibragem, sistemaPausado } = await import('../responder/send');
   res.json({ listas: p.listas(), limite: p.limiteDiario(), numeroLigado: linhaProspeccaoAtiva(), treino: modoCalibragem(), pausado: sistemaPausado() }); });

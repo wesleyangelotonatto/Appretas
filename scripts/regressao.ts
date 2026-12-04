@@ -90,6 +90,26 @@ async function main() {
   confere('ligado e sem público: roda sem erro e não envia', ['nada', 'fora_da_janela', 'teto_diario'].includes(rr.status), rr);
   fu.ligarGeral(false);
 
+  console.log('Pendências com um contato');
+  const pe = await import('../src/followup/pendencias');
+  confere('pendência exige assunto', !!(pe.criar({ phone: '5544900004444', assunto: 'x' }, 't') as any).erro);
+  const p1: any = pe.criar({ phone: '5544900004444', tipo: 'documento', assunto: 'Mandar a matrícula atualizada', comecarEmDias: 0 }, 't');
+  confere('cria com o padrão: a cada 2 dias, até 3 vezes, pelo número do Dr. Wesley', p1.ok && pe.listar({ phone: '5544900004444' })[0].cada === 2 && pe.listar({ phone: '5544900004444' })[0].maximo === 3 && pe.listar({ phone: '5544900004444' })[0].linha === 'principal');
+  confere('sem resposta ainda: nenhuma instrução extra para a Iara', pe.instrucao('5544900004444') === null);
+  const ins = pe.aoReceber('5544900004444', true);
+  confere('contato mandou arquivo: pendência pausa e a Iara confirma com ele', pe.listar({ phone: '5544900004444' })[0].status === 'pausada' && /matrícula/.test(String(ins)) && /PERGUNTE/.test(String(ins)));
+  pe.acao(p1.id, 'continuar');
+  confere('"continuar" volta a lembrar depois do intervalo', pe.listar({ phone: '5544900004444' })[0].status === 'ativa' && pe.listar({ phone: '5544900004444' })[0].proximo > Date.now() + 86400000);
+  pe.acao(p1.id, 'resolver');
+  confere('"resolvida" encerra', pe.listar({ phone: '5544900004444' }).length === 0);
+  const p2: any = pe.criar({ phone: '5544900004444', assunto: 'Confirmar a data da colheita', linha: 'iara', cada: 7, maximo: 20 }, 'Iara', 'sugerida');
+  confere('sugestão não lembra ninguém até ser aceita', pe.listar({ phone: '5544900004444' })[0].status === 'sugerida' && pe.listar({ phone: '5544900004444' })[0].maximo === 10 && pe.listar({ phone: '5544900004444' })[0].proximo === null);
+  pe.acao(p2.id, 'aceitar');
+  confere('aceitar a sugestão ativa a pendência', pe.listar({ phone: '5544900004444' })[0].status === 'ativa');
+  pe.acao(p2.id, 'cancelar');
+  confere('número escolhido no cartão vale: meu número libera, Iara exige o número dela', (await ln.bloqueioDeLinha('5544900005555', 'followup', null, 'principal')) === null && ln.linhaDe('5544900005555') === 'principal' && (await ln.bloqueioDeLinha('5544900005555', 'followup', null, 'iara')) === null && ln.linhaDe('5544900005555') === 'iara');
+  confere('cliente com processo nunca sai pelo número da Iara, mesmo se escolhido', !!(await ln.bloqueioDeLinha('5544900005555', 'relacionamento', 'cliente_ativo', 'iara')));
+
   console.log('Prospecção por lista');
   const pr = await import('../src/followup/prospeccao');
   confere('telefone: aceita formatos comuns e padroniza', pr.normalizarTelefone('(44) 99911-2233') === '554499112233' && pr.normalizarTelefone('11 98888-7777') === '5511988887777' && pr.normalizarTelefone('+55 44 9911-2233') === '554499112233');

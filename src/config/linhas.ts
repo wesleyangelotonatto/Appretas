@@ -53,8 +53,18 @@ const SEMPRE_PELA_PRINCIPAL = ['retorno_agendado', 'crm', 'lembrete_agenda']; //
  *  - prospeccao: só listas de prospecção.
  * Quando o envio é liberado por outra linha, o contato é movido para ela antes de enviar.
  */
-export async function bloqueioDeLinha(phone: string, tipo: string, grupo?: string | null): Promise<string | null> {
+export async function bloqueioDeLinha(phone: string, tipo: string, grupo?: string | null, escolhida?: string | null): Promise<string | null> {
   if (!regrasDeLinhaLigadas()) return null;
+  // O Dr. Wesley escolheu o número de saída (cartão de follow-up ou pendência): vale a escolha dele.
+  // Única trava: cliente com processo ativo nunca recebe pelo número da Iara.
+  if (escolhida === 'iara' || escolhida === 'principal') {
+    if (escolhida === 'iara') {
+      if (!linhaIaraAtiva()) return 'o número da Iara ainda não está ligado ao sistema';
+      const fc: any = await fichaDoCRM(phone).catch(() => null);
+      if (fc?.clienteAtivo || (grupo && GRUPOS_DE_CLIENTE.includes(grupo))) return 'cliente com processo ativo é atendido pelo número do Dr. Wesley';
+    }
+    marcarLinha(phone, escolhida); return null;
+  }
   if (tipo === 'prospeccao') {
     if (!linhaProspeccaoAtiva()) return 'o número de prospecção ainda não está ligado ao sistema';
     marcarLinha(phone, 'prospeccao'); return null;

@@ -199,6 +199,7 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
       if (!isEcoDeEnvioProprio(phone, registro)) {
         saveMessage(phone, 'wesley', registro);
         req.app.locals.io?.emit('message', { phone, role: 'wesley', body: registro, timestamp: Date.now() });
+        if (body?.trim()) import('../followup/pendencias').then(m => m.sugerirDe(phone, body)).catch(() => {});
         // Garante que a sessão existe para clientes que Wesley atende manualmente.
         // Sem isso, quando a Iara eventualmente age nessa conversa, session = null
         // e ela envia a saudação inaugural como se fosse um contato novo.

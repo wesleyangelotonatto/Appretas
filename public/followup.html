@@ -37,6 +37,9 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <div id="alerta"></div>
 <div class="item"><div class="geral"><label class="sw"><input type="checkbox" id="geral" onchange="ligarGeral(this)"><span></span></label>
   <div style="flex:1;min-width:220px"><b id="geralTxt"></b><div class="mut">O interruptor geral desliga todos de uma vez. Cada follow-up abaixo tem o seu.</div></div><div class="mut" id="hoje" style="text-align:right"></div></div></div>
+<div class="sec">Pendências com contatos <span style="text-transform:none;letter-spacing:0">— um assunto, uma pessoa, lembrando até resolver. Crie pelo botão "+ Follow-up" na conversa.</span></div>
+<div id="pend"></div>
+<div class="sec">Sequências por etiqueta</div>
 <div id="tipos"></div>
 
 <div class="sec" style="margin-top:26px">Links usados nas mensagens</div>
@@ -84,14 +87,15 @@ async function carregar(){D=await api("/command/fu");if(D.erro){document.getElem
 }
 function cartao(t){var per=t.mensagens.map(function(m){var p=D.periodos.filter(function(x){return x[0]===m.apos;})[0];return p?p[1]:m.apos+" dias";}).join(", ");
   return '<div class="item'+(ABERTO===t.id?" aberto":"")+'" id="c-'+esc(t.id)+'"><div class="cab" onclick="abrir(\''+esc(t.id)+'\',event)"><span class="seta">▶</span><h3>'+esc(t.nome)+'</h3>'+
-    '<span class="res">'+esc(nomeEtq(t.etiqueta)||"sem etiqueta")+' · <b style="color:var(--txt)">'+t.contatos+'</b> contato(s)<br>'+t.mensagens.length+' mensagem(ns): '+esc(per)+(t.repetir?", repete":"")+'</span>'+
+    '<span class="res">'+esc(nomeEtq(t.etiqueta)||"sem etiqueta")+' · '+(t.linha==="iara"?"nº da Iara":"meu nº")+' · <b style="color:var(--txt)">'+t.contatos+'</b> contato(s)<br>'+t.mensagens.length+' mensagem(ns): '+esc(per)+(t.repetir?", repete":"")+'</span>'+
     '<label class="sw" onclick="event.stopPropagation()"><input type="checkbox" '+(t.ativo?"checked":"")+' onchange="ligar(\''+esc(t.id)+'\',this)"><span></span></label></div><div class="corpo">'+(ABERTO===t.id?corpo(t):"")+'</div></div>';}
 function corpo(t){return '<div class="sec">Nome</div><input type="text" class="fNome" maxlength="60" value="'+esc(t.nome)+'">'+
   '<div class="sec">Quem recebe</div><div class="grade">'+
     '<label class="mut">Etiqueta</label><select class="fEtq" onchange="contar(this)">'+opsEtq(t.etiqueta,"escolha…")+'</select>'+
     '<label class="mut">Também precisa ter (opcional)</label><div><span class="fExtras">'+t.etiquetasExtras.map(chip).join("")+'</span><select style="width:auto" onchange="maisExtra(this)"><option value="">+ etiqueta…</option>'+opsEtq("")+'</select></div>'+
     '<label class="mut">Grupo de contatos</label><select class="fGrupo" onchange="contar(this)">'+Object.keys(D.grupos).map(function(g){return '<option value="'+g+'"'+(t.grupo===g?" selected":"")+'>'+esc(D.grupos[g])+'</option>';}).join("")+'</select>'+
-  '</div><div class="mut" style="margin-top:8px">→ <b style="color:var(--txt)" class="fConta">'+t.contatos+'</b> contato(s) se encaixam hoje (ao salvar o número é recalculado) <button class="lig" onclick="verLista(\''+esc(t.id)+'\',this)">ver a lista</button></div><div class="fLista"></div>'+
+      '<label class="mut">Sai pelo número</label><select class="fLinha"><option value="principal"'+(t.linha==="principal"?" selected":"")+'>Meu número</option><option value="iara"'+(t.linha==="iara"?" selected":"")+'>Número da Iara'+(D.protecao.linhaIaraAtiva?"":" (ainda não ligado: não envia)")+'</option></select>'+
+'</div><div class="mut" style="margin-top:8px">→ <b style="color:var(--txt)" class="fConta">'+t.contatos+'</b> contato(s) se encaixam hoje (ao salvar o número é recalculado) <button class="lig" onclick="verLista(\''+esc(t.id)+'\',this)">ver a lista</button></div><div class="fLista"></div>'+
   '<div class="sec">Mensagens <span style="text-transform:none;letter-spacing:0">— o senhor escreve a orientação; a Iara redige um texto próprio para cada pessoa</span></div><div class="fMsgs">'+t.mensagens.map(linhaMsg).join("")+'</div><button class="neu" onclick="maisMsg(this)">+ mensagem</button>'+
   '<div class="sec">Depois da última mensagem</div><div class="grade">'+
     '<label class="mut">Quando termina a sequência</label><select class="fRep"><option value="0"'+(t.repetir?"":" selected")+'>Para: o contato não recebe mais este follow-up</option><option value="1"'+(t.repetir?" selected":"")+'>Repete: recomeça a contar a partir do último envio</option></select>'+
@@ -106,7 +110,7 @@ function maisExtra(s){if(!s.value)return;var c=s.parentNode.querySelector(".fExt
 function abrir(id,ev){if(ev&&ev.target.closest(".sw"))return;ABERTO=ABERTO===id?null:id;document.getElementById("tipos").innerHTML=D.tipos.map(cartao).join("");if(ABERTO){var e=document.getElementById("c-"+id);if(e)e.scrollIntoView({block:"nearest"});}}
 function ler(id){var c=document.getElementById("c-"+id),o=D.tipos.filter(function(x){return x.id===id;})[0]||{};
   return{id:id,ativo:!!o.ativo,nome:c.querySelector(".fNome").value,etiqueta:c.querySelector(".fEtq").value,etiquetasExtras:[].map.call(c.querySelectorAll(".fExtras .chip"),function(x){return x.dataset.v;}),grupo:c.querySelector(".fGrupo").value,
-    mensagens:[].map.call(c.querySelectorAll(".msg"),function(m){return{apos:+m.querySelector(".mApos").value,orientacao:m.querySelector(".mTxt").value,link:m.querySelector(".mLink").value};}),repetir:c.querySelector(".fRep").value==="1",aoFim:c.querySelector(".fFim").value,aprovar:c.querySelector(".fApr").value==="1"};}
+    mensagens:[].map.call(c.querySelectorAll(".msg"),function(m){return{apos:+m.querySelector(".mApos").value,orientacao:m.querySelector(".mTxt").value,link:m.querySelector(".mLink").value};}),linha:c.querySelector(".fLinha").value,repetir:c.querySelector(".fRep").value==="1",aoFim:c.querySelector(".fFim").value,aprovar:c.querySelector(".fApr").value==="1"};}
 function contar(s){s.closest(".corpo").querySelector(".fConta").textContent="…";}
 async function salvarTipo(id){var t=ler(id);if(!t.etiqueta){alert("Escolha a etiqueta de quem recebe.");return;}if(!t.mensagens.some(function(m){return m.orientacao.trim();})){alert("Escreva a orientação de pelo menos uma mensagem.");return;}
   if(!t.aprovar&&!confirm("Sem aprovação, as mensagens deste follow-up saem sozinhas quando o Atendimento estiver em Normal. Confirmar?"))return;
@@ -115,7 +119,7 @@ async function ligar(id,c){var o=D.tipos.filter(function(x){return x.id===id;})[
   var r=await api("/command/fu/tipo",{tipo:{id:id,ativo:c.checked}});if(r.erro){alert(r.erro);c.checked=!c.checked;return;}o.ativo=c.checked;salvo(c.checked?"Ligado":"Desligado");}
 async function ligarGeral(c){if(c.checked&&!confirm("Ligar o follow-up geral? Passam a valer os follow-ups que estiverem ligados abaixo.")){c.checked=false;return;}await api("/command/fu/geral",{ligado:c.checked});salvo();carregar();}
 async function remover(id){var o=D.tipos.filter(function(x){return x.id===id;})[0];if(!confirm('Excluir o follow-up "'+o.nome+'"? Isso não tem volta.'))return;await api("/command/fu/tipo/remover",{id:id});ABERTO=null;salvo("Excluído");carregar();}
-async function novo(){var r=await api("/command/fu/tipo",{tipo:{id:"fu"+Date.now(),nome:"Novo follow-up",ativo:false,etiqueta:"",etiquetasExtras:[],grupo:"verificados",mensagens:[{apos:2,orientacao:"Retomar com leveza o ponto em que a conversa parou e perguntar se ficou alguma dúvida.",link:""}],repetir:false,aoFim:"",aprovar:true}});if(r.erro){alert(r.erro);return;}ABERTO=r.tipo.id;await carregar();var e=document.getElementById("c-"+ABERTO);if(e)e.scrollIntoView({block:"center"});}
+async function novo(){var r=await api("/command/fu/tipo",{tipo:{id:"fu"+Date.now(),nome:"Novo follow-up",ativo:false,etiqueta:"",etiquetasExtras:[],grupo:"verificados",mensagens:[{apos:2,orientacao:"Retomar com leveza o ponto em que a conversa parou e perguntar se ficou alguma dúvida.",link:""}],repetir:false,aoFim:"",aprovar:true,linha:"iara"}});if(r.erro){alert(r.erro);return;}ABERTO=r.tipo.id;await carregar();var e=document.getElementById("c-"+ABERTO);if(e)e.scrollIntoView({block:"center"});}
 async function verLista(id,b){var d=b.closest(".corpo").querySelector(".fLista");if(d.innerHTML){d.innerHTML="";return;}d.innerHTML='<div class="mut">Carregando…</div>';var l=await api("/command/fu/publico/"+encodeURIComponent(id));
   if(!Array.isArray(l)||!l.length){d.innerHTML='<div class="mut">Ninguém se encaixa agora (com a etiqueta e o grupo salvos).</div>';return;}
   d.innerHTML='<div style="max-height:260px;overflow:auto;margin-top:8px"><table><tr><th>Contato</th><th>Próxima mensagem</th><th>Situação</th></tr>'+l.map(function(x){return '<tr><td><a href="/#'+esc(x.tel)+'">'+esc(x.nome||x.tel)+'</a></td><td>'+(x.proxima?x.proxima+"ª"+(x.quando?" · "+new Date(x.quando).toLocaleDateString("pt-BR"):""):"—")+'</td><td class="mut">'+esc(x.situacao)+'</td></tr>';}).join("")+'</table></div>';}
@@ -127,5 +131,14 @@ async function salvarProt(){var b={};[["dLim","limite"],["dLimL","limiteLeads"],
 async function salvarRegLinha(c){if(!c.checked&&!confirm("Desmarcar faz o follow-up de leads voltar a sair também pelo número do Dr. Wesley. Confirmar?")){c.checked=true;return;}await api("/command/disparos/regras-linha",{ligadas:c.checked});salvo();carregar();}
 async function soltar(){await api("/command/disparos/soltar-freio",{});carregar();}
 async function recad(t){if(!confirm("Voltar a incluir "+t+" nas mensagens automáticas? Só faça isso se o próprio contato pediu."))return;await api("/command/disparos/recadastrar",{phone:t});carregar();}
-carregar();
+var ST={sugerida:["Sugestão da Iara","var(--az)"],pausada:["Aguardando a sua decisão","var(--lj)"],ativa:["Lembrando","var(--vd)"],resolvida:["Resolvida","var(--mut)"],esgotada:["Sem resposta (virou tarefa)","var(--vm)"]};
+async function carregarPend(){var r=await api("/command/pendencias"),l=r.lista||[],d=document.getElementById("pend");
+  if(!l.length){d.innerHTML='<div class="item"><div style="padding:14px" class="mut">Nenhuma pendência em aberto.</div></div>';return;}
+  d.innerHTML='<div class="item"><div style="padding:6px 14px 10px;overflow:auto"><table><tr><th>Contato</th><th>Esperando</th><th>Situação</th><th>Lembretes</th><th></th></tr>'+l.map(function(p){var st=ST[p.status]||[p.status,"var(--mut)"];
+    var bt=p.status==="sugerida"?'<button class="lig" onclick="pAcao('+p.id+',\'aceitar\')">criar</button> <button class="lig" style="color:var(--vm)" onclick="pAcao('+p.id+',\'cancelar\')">descartar</button>':
+      p.status==="pausada"?'<button class="lig" onclick="pAcao('+p.id+',\'resolver\')">resolvida</button> <button class="lig" onclick="pAcao('+p.id+',\'continuar\')">continuar lembrando</button>':
+      p.status==="ativa"?'<button class="lig" onclick="pAcao('+p.id+',\'resolver\')">resolvida</button> <button class="lig" onclick="pAcao('+p.id+',\'pausar\')">pausar</button> <button class="lig" style="color:var(--vm)" onclick="pAcao('+p.id+',\'cancelar\')">cancelar</button>':"";
+    return '<tr><td><a href="/#'+esc(p.phone)+'">'+esc(p.nome||p.phone)+'</a></td><td>'+esc(p.assunto)+'<div class="mut">'+esc(p.tipoNome)+' · a cada '+p.cada+' dias · '+(p.linha==="iara"?"nº da Iara":"meu nº")+(p.aprovar?" · com aprovação":"")+'</div></td><td style="color:'+st[1]+'">'+st[0]+(p.motivo?'<div class="mut">'+esc(p.motivo)+'</div>':"")+(p.proximo?'<div class="mut">próximo: '+new Date(p.proximo).toLocaleDateString("pt-BR")+'</div>':"")+'</td><td>'+p.enviados+' de '+p.maximo+'</td><td style="white-space:nowrap">'+bt+'</td></tr>';}).join("")+'</table></div></div>';}
+async function pAcao(id,a){if(a==="cancelar"&&!confirm("Cancelar esta pendência?"))return;var r=await api("/command/pendencias/"+id+"/"+a,{});if(r.erro){alert(r.erro);return;}salvo();carregarPend();}
+carregar();carregarPend();
 </script></body></html>

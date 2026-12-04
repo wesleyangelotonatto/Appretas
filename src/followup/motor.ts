@@ -27,6 +27,7 @@ export interface TipoFu {
   repetir: boolean;            // terminou a sequência → recomeça a contar a partir do último envio
   aoFim: string;               // "" (nada) ou "et:13" (mover para a etapa)
   aprovar: boolean;            // cada mensagem vai para a fila de aprovação antes de sair
+  linha?: 'principal' | 'iara'; // por qual número sai (escolha do Dr. Wesley em cada cartão)
 }
 interface Contato { tel: string; nome: string | null; etapa: string | null; etapaDesde: number | null; criadoEm: number | null; etiquetas: string[]; clienteAtivo: boolean; triagemPendente: boolean; descadastro: boolean; produto: string | null; proximoPrazo: string | null; fechouRecente: boolean; naoIncomodar: boolean }
 
@@ -90,8 +91,10 @@ function limpar(t: any, i: number): TipoFu {
     .filter((m: MensagemFu) => m.orientacao).sort((a: MensagemFu, b: MensagemFu) => a.apos - b.apos).slice(0, 8);
   return { id: String(t.id || '').replace(/[^a-z0-9_]/gi, '').slice(0, 40) || ('fu' + Date.now() + i), nome: String(t.nome || 'Follow-up').trim().slice(0, 60), ativo: t.ativo === true,
     etiqueta: String(t.etiqueta || '').slice(0, 80), etiquetasExtras: (Array.isArray(t.etiquetasExtras) ? t.etiquetasExtras : []).map(String).filter(Boolean).slice(0, 5),
-    grupo: GRUPOS_PUBLICO[t.grupo] ? t.grupo : 'todos', mensagens: msgs, repetir: t.repetir === true, aoFim: /^et:\d{2}$/.test(String(t.aoFim)) ? t.aoFim : '', aprovar: t.aprovar !== false };
+    grupo: GRUPOS_PUBLICO[t.grupo] ? t.grupo : 'todos', mensagens: msgs, repetir: t.repetir === true, aoFim: /^et:\d{2}$/.test(String(t.aoFim)) ? t.aoFim : '', aprovar: t.aprovar !== false, linha: t.linha === 'iara' || t.linha === 'principal' ? t.linha : undefined };
 }
+// Sem escolha gravada: cliente pelo número do Dr. Wesley, lead pelo número da Iara
+export const linhaDoTipo = (t: TipoFu): 'principal' | 'iara' => t.linha || (ehTipoDeCliente(t) ? 'principal' : 'iara');
 export function salvarTipos(lista: any[]): TipoFu[] { const t = (Array.isArray(lista) ? lista : []).slice(0, 40).map(limpar); setSetting('fu_tipos', JSON.stringify(t)); return t; }
 export function geralLigado(): boolean { return getSetting('fu_geral') === '1'; }
 export function ligarGeral(v: boolean) { setSetting('fu_geral', v ? '1' : '0'); }
@@ -240,7 +243,8 @@ export async function rodarFollowups(): Promise<{ status: string; tipo?: string;
       const cliente = ehTipoDeCliente(f.t);
       const tipoEnvio = f.manual ? 'retorno_agendado' : cliente ? 'relacionamento' : 'followup';
       const grupo = cliente ? (f.t.grupo === 'fechou30' ? 'posfechamento' : 'cliente_ativo') : null;
-      if (await bloqueioDeLinha(s.phone, tipoEnvio, grupo)) continue; // regra por número: não gasta IA com quem não pode receber
+      const linha = linhaDoTipo(f.t);
+      if (await bloqueioDeLinha(s.phone, tipoEnvio, grupo, linha)) continue; // regra por número: não gasta IA com quem não pode receber
       const m = f.t.mensagens[s.indice];
       if ((m.link === 'grupo' && !links().grupo) || (m.link === 'avaliacao' && !links().avaliacao)) continue; // link não cadastrado
       const texto = await escrever(f.t, m, s.phone, f.c?.nome || null, s.msgs).catch(() => null);
@@ -259,7 +263,7 @@ export async function rodarFollowups(): Promise<{ status: string; tipo?: string;
         registrar('aprovacao'); extras();
         return { status: 'rascunho', tipo: f.t.id, phone: s.phone };
       }
-      const r = await enviarProativo(s.phone, texto, { prioridade: cliente ? 'posvenda' : 'lead_ativo', tipo: tipoEnvio, retomada: s.indice === 0 && !m.link, grupo });
+      const r = await enviarProativo(s.phone, texto, { prioridade: cliente ? 'posvenda' : 'lead_ativo', tipo: tipoEnvio, retomada: s.indice === 0 && !m.link, grupo, linha });
       if (r.status === 'enviado' || r.status === 'na_fila') {
         saveMessage(s.phone, 'iara', texto); registrar(r.status); extras();
         if (aoFim) await sugerirEtapa(s.phone, aoFim, { observacao: 'Follow-up "' + f.t.nome + '": sem resposta' });
@@ -276,7 +280,7 @@ export async function resumo() {
   const pub = await publico(), ts = tipos();
   return ts.map(t => {
     const lista = pub.contatos.filter(c => doPublico(t, c));
-    return { ...t, contatos: lista.length };
+    return { ...t, linha: linhaDoTipo(t), contatos: lista.length };
   });
 }
 export async function listaDoTipo(id: string) {
