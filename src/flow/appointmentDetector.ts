@@ -28,6 +28,10 @@ export async function detectAppointment(
   io: any
 ): Promise<void> {
   if (!body || body.length < 8) return;
+  // Conversa com o robô agendador, com o número do escritório que marca compromissos ou com o próprio
+  // Dr. Wesley não é atendimento de cliente: o que se escreve ali não vira compromisso.
+  const chave = (n: string) => { const d = String(n || '').replace(/\D/g, ''); return d.slice(2, 4) + d.slice(-8); };
+  if (['agenda', 'agendador', 'wesley'].some((k) => chave(numeroAjuste(k as any)) === chave(phone))) return;
   if (isDuplicate(phone, body)) return;
 
   const today = new Date().toLocaleDateString('pt-BR', {
@@ -91,8 +95,9 @@ Responda APENAS com JSON válido:
     minute: '2-digit',
   });
 
-  // 1. Salva no Google Calendar
-  try {
+  // 1. Google Calendar: DESLIGADO por padrão desde 04/12 (decisão do Dr. Wesley): o compromisso detectado
+  // fica só na agenda interna; ele decide, pelo botão da Agenda, o que vai para o agendador.
+  if ((await import('../memory/db')).getSetting('agenda_google') === '1') try {
     await createCalendarEvent({
       title: `Atendimento — ${name}`,
       startIso: info.dateIso,

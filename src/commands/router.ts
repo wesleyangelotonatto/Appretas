@@ -730,6 +730,18 @@ commandRouter.post('/vendas', async (req, res) => {
 });
 // Envio de iniciativa do escritório vindo do CRM (lembrete da agenda etc.): passa pela pausa,
 // descadastro, limites, intervalo e janela (5.4)
+// Botão "Enviar ao agendador" da Agenda: manda ao robô agendador o pedido de um compromisso escolhido
+commandRouter.post('/agendador/enviar', async (req, res) => {
+  const { nome, tel, inicio } = req.body || {};
+  const t = Date.parse(String(inicio || ''));
+  if (isNaN(t)) return res.status(400).json({ erro: 'Data inválida.' });
+  const { numero: numeroAjuste } = await import('../config/ajustes');
+  const { sendMessage } = await import('../responder/send');
+  const quando = new Date(t).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const quem = [String(nome || '').trim(), String(tel || '').replace(/\D/g, '')].filter(Boolean).join(' — ') || 'contato';
+  try { await sendMessage(numeroAjuste('agenda'), `Agendar compromisso com ${quem} em ${quando}`, { assinar: false, interno: true } as any); res.json({ ok: true }); }
+  catch (e: any) { console.error('[agenda] envio ao agendador:', e?.message); res.status(502).json({ erro: 'Não consegui enviar ao agendador. Tente de novo.' }); }
+});
 commandRouter.post('/enviar-proativo', async (req, res) => {
   const { enviarProativo } = await import('../vendas/disparo');
   const { phone, message, prioridade, tipo } = req.body || {};
