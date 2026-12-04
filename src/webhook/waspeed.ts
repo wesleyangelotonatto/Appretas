@@ -81,9 +81,13 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
     // filtro o blob era gravado no histórico como se fosse o texto da mensagem: inchava
     // o banco, aparecia no painel e estourava o limite de tokens das chamadas de IA
     // ("prompt is too long: 258530 tokens"), derrubando resumos e verificações.
-    const body: string = descartarConteudoBinario(last.text || det.body || '');
-    const mediaUrl: string | undefined = det.mediaUrl || det.url || undefined;
     const messageType: string = det.type || last.type || 'chat';
+    // Em áudio, foto, vídeo e documento o texto só pode vir do PRÓPRIO evento (legenda). O campo
+    // lastMessage.text, nesses casos, ainda traz o texto da mensagem ANTERIOR da conversa: o áudio do
+    // Dr. Wesley era gravado com a última frase do cliente no lugar (caso de 04/12).
+    const ehTexto = messageType === 'chat' || messageType === 'text';
+    const body: string = descartarConteudoBinario(ehTexto ? (det.body || last.text || '') : (det.caption || (typeof det.body === 'string' && det.body.length < 2000 ? det.body : '') || ''));
+    const mediaUrl: string | undefined = det.mediaUrl || det.url || undefined;
     const fromMe: boolean = !!(det.id?.fromMe || det.fromMe);
     const isGroup: boolean = from.includes('@g.us') || String(from).includes('-');
     const waName: string = String(payload.name || det.notifyName || '').trim();
@@ -195,7 +199,27 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
       // sistema acreditar que o cliente já foi atendido por uma pessoa.
       // Áudio, foto e documento do Wesley chegam sem texto, mas são resposta dele
       // do mesmo jeito: sem registro a Iara acha que o cliente ficou sem atendimento.
-      const registro = body?.trim() || `[${messageType === 'ptt' || messageType === 'audio' ? 'áudio' : messageType} enviado pelo Dr. Wesley]`;
+      // Áudio do Dr. Wesley: transcreve para a conversa ficar completa (e para a Iara saber o que foi dito)
+      const ehAudio = messageType === 'ptt' || messageType === 'audio';
+      if (ehAudio && (base64 || mediaUrl)) {
+        (async () => {
+          let texto = '';
+          try { texto = String(await (await import('../classifier/groq')).transcribeAudio(mediaUrl, base64) || '').trim(); } catch (err) { console.error('[webhook] transcrição do áudio do Dr. Wesley:', err); }
+          const falhou = !texto || /não foi possível transcrever/i.test(texto);
+          const registroAudio = falhou ? '[áudio enviado pelo Dr. Wesley — não foi possível transcrever]' : `[Áudio do Dr. Wesley] ${texto}`;
+          saveMessage(phone, 'wesley', registroAudio);
+          req.app.locals.io?.emit('message', { phone, role: 'wesley', body: registroAudio, timestamp: Date.now() });
+          if (!session) upsertSession(phone, { name: waName || phone, status: 'ativo' });
+          console.log('[webhook] áudio do Dr. Wesley', falhou ? 'sem transcrição' : 'transcrito', '|', phone);
+          if (!falhou) {
+            import('../followup/pendencias').then(m => m.sugerirDe(phone, texto)).catch(() => {});
+            import('../financeiro/cobranca').then(m => m.detectarCombinado(phone, texto, 'wesley')).catch(() => {});
+            detectAppointment(phone, texto, session?.name, req.app.locals.io).catch(() => {});
+          }
+        })().catch(err => console.error('[webhook] áudio do Dr. Wesley:', err));
+        return;
+      }
+      const registro = body?.trim() || `[${ehAudio ? 'áudio' : messageType} enviado pelo Dr. Wesley]`;
       if (!isEcoDeEnvioProprio(phone, registro)) {
         saveMessage(phone, 'wesley', registro);
         req.app.locals.io?.emit('message', { phone, role: 'wesley', body: registro, timestamp: Date.now() });
