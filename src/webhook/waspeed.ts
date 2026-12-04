@@ -104,6 +104,10 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
     // "79281371742286@lid"), o que os fazia passar pela checagem de conteúdo e
     // serem tratados como se o cliente tivesse escrito algo. Lista branca é o
     // caminho seguro: tipo desconhecido não vira conversa.
+    // Mensagem que o WhatsApp Web não conseguiu abrir: não é ignorada em silêncio (ver mensagemIlegivel)
+    if (messageType === 'ciphertext' && !fromMe && !isGroup && from !== 'status' && !from.startsWith('status@')) {
+      import('../flow/orchestrator').then(m => m.mensagemIlegivel(normalizePhone(from), waName, req.app.locals.io)).catch(() => {});
+    }
     if (!TIPOS_DE_MENSAGEM_REAL.has(messageType)) {
       console.log('[webhook] ignorado — evento de sistema, não é mensagem:', messageType, '|', from);
       return;

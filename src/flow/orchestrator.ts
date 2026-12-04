@@ -400,6 +400,41 @@ let _processandoJanelas = false;
 // mesmo dentro de um único ciclo (ex: duas janelas do mesmo phone por bug).
 const _processandoPhones = new Set<string>();
 
+// Mensagem que chegou mas o WhatsApp Web não conseguiu abrir (tipo "ciphertext"; no aparelho aparece normal).
+// É comum na PRIMEIRA mensagem de quem clica num anúncio: sem tratamento, o lead ficava sem resposta nenhuma
+// (caso de 04/12, 19h49). Espera 2 minutos pela mensagem legível; se ela não vier:
+// - contato novo: a Iara faz a recepção e pergunta o assunto (a resposta dele segue o fluxo normal, inclusive Vendas);
+// - contato conhecido: não envia nada às cegas; registra na conversa e avisa o painel.
+const _ilegiveis = new Map<string, NodeJS.Timeout>();
+export function mensagemIlegivel(phone: string, waName: string | undefined, io: any) {
+  if (_ilegiveis.has(phone) || String(phone).includes('@')) return;
+  const desde = Math.floor(Date.now() / 1000) - 5;
+  console.log(`[orchestrator] mensagem ilegível (ciphertext) de ${phone}: aguardando 2 min pela versão legível`);
+  const t = setTimeout(async () => {
+    _ilegiveis.delete(phone);
+    try {
+      const { getDb } = await import('../memory/db');
+      const chegou = getDb().prepare("SELECT 1 FROM messages WHERE phone = ? AND role IN ('client','wesley') AND created_at >= ? LIMIT 1").get(phone, desde)
+        || getDb().prepare('SELECT 1 FROM janelas_resposta WHERE phone = ? LIMIT 1').get(phone);
+      if (chegou) return; // a mensagem legível chegou, ou o Dr. Wesley já respondeu
+      if (isBlacklisted(phone)) return;
+      const marca = '[Mensagem recebida que o WhatsApp Web não conseguiu abrir. Veja no celular.]';
+      const session = getSession(phone);
+      saveMessage(phone, 'client', marca);
+      io?.emit('message', { phone, role: 'client', body: marca, timestamp: Date.now() });
+      io?.emit('alert', { phone, type: 'ilegivel', message: `Mensagem de ${waName || phone} chegou, mas o WhatsApp Web não conseguiu abrir`, priority: 'high' });
+      if (session) { console.log(`[orchestrator] mensagem ilegível de contato conhecido (${phone}): registrada e avisada, sem resposta automática`); return; }
+      upsertSession(phone, { name: waName || phone, status: 'ativo' });
+      if (sistemaPausado() && !modoCalibragem()) return;
+      const rec = await import('../recepcao');
+      await deliverOrQueue(phone, rec.recepcaoGeral('N', false, waName), 'recepção (mensagem inicial ilegível)', io, waName);
+      registrarTipoEnviado(phone, 'saudacao');
+      console.log(`[orchestrator] mensagem ilegível de contato novo (${phone}): recepção enviada perguntando o assunto`);
+    } catch (err) { console.error('[orchestrator] mensagem ilegível:', (err as Error).message); }
+  }, 2 * 60 * 1000);
+  _ilegiveis.set(phone, t);
+}
+
 // Ao subir: leads de Vendas que estão esperando numa janela longa (30/60 min) passam para a janela curta
 export async function encurtarJanelasDeLeads(): Promise<number> {
   if (posicaoVendas() === 'desligada') return 0;
