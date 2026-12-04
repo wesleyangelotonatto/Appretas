@@ -738,8 +738,13 @@ commandRouter.get('/auditoria', async (req, res) => {
 });
 // Audiências do Trello num dia (para a lista noturna da agenda, montada pelo CRM)
 commandRouter.get('/audiencias', async (req, res) => {
+  const ok = (x: any) => /^\d{4}-\d{2}-\d{2}$/.test(String(x || ''));
+  if (ok(req.query.de) && ok(req.query.ate)) {
+    try { return res.json({ ok: true, de: req.query.de, ate: req.query.ate, audiencias: await (await import('../cron/audiencias')).audienciasEntre(String(req.query.de), String(req.query.ate)) }); }
+    catch (e: any) { return res.status(502).json({ erro: e?.message || 'Trello não respondeu' }); }
+  }
   const dia = String(req.query.dia || '');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return res.status(400).json({ erro: 'Informe dia=AAAA-MM-DD' });
+  if (!ok(dia)) return res.status(400).json({ erro: 'Informe dia=AAAA-MM-DD ou de= e ate=' });
   try { res.json({ ok: true, dia, audiencias: await (await import('../cron/audiencias')).audienciasDoDia(dia) }); }
   catch (e: any) { res.status(502).json({ erro: e?.message || 'Trello não respondeu' }); }
 });
