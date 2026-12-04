@@ -65,7 +65,18 @@ export async function tetoEstourado(): Promise<boolean> {
   return tetoCache.estourado;
 }
 
+// Texto cortado no meio de um emoji deixa meio caractere solto, e a API recusa o pedido inteiro
+// ("not valid JSON: unexpected end of hex escape"). Remove esses pedaços soltos de todo texto enviado.
+const MEIO_CARACTERE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+function sanear<T>(x: T): T {
+  if (typeof x === 'string') return x.replace(MEIO_CARACTERE, '') as unknown as T;
+  if (Array.isArray(x)) return x.map(sanear) as unknown as T;
+  if (x && typeof x === 'object') { const o: any = {}; for (const k of Object.keys(x as any)) o[k] = sanear((x as any)[k]); return o; }
+  return x;
+}
+
 export async function criarMensagem(funcao: FuncaoIA, pedido: Pedido): Promise<Anthropic.Message> {
+  pedido = { ...pedido, system: sanear(pedido.system), messages: sanear(pedido.messages) };
   if (pedido.essencial === false && await tetoEstourado()) {
     throw new Error('Teto diário de IA atingido: função não essencial desligada até amanhã');
   }
