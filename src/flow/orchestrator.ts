@@ -308,7 +308,12 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
       fetch(process.env.CRM_URL.replace(/\/$/, '') + '/api/anuncio/registrar', { method: 'POST', headers: { 'x-api-key': process.env.CRM_API_KEY, 'Content-Type': 'application/json' },
         body: JSON.stringify({ telefone: phone.replace(/\D/g, ''), texto: String(textBody).slice(0, 300) }), signal: AbortSignal.timeout(15000) }).catch(err => console.error('[anuncio] aviso ao CRM falhou:', (err as Error).message));
     }
-    const minutosEsperaJanela = fraseDeAnuncio ? JANELA_MIN_ANUNCIO : session ? JANELA_MIN_EM_ANDAMENTO : JANELA_MIN_PRIMEIRO_HOJE;
+    // Lead em atendimento de Vendas não espera 30 ou 60 minutos como um cliente comum: a Iara responde poucos
+    // minutos depois de ele parar de escrever (tempo só para juntar mensagens seguidas). Caso de 04/12: lead
+    // mandou áudio e ficou quase uma hora sem resposta.
+    let ehLeadEmVendas = false;
+    try { ehLeadEmVendas = !fraseDeAnuncio && posicaoVendas() !== 'desligada' && ehDaFuncaoVendas(await fichaDoCRM(phone).catch(() => null)); } catch { /* segue como cliente comum */ }
+    const minutosEsperaJanela = fraseDeAnuncio ? JANELA_MIN_ANUNCIO : ehLeadEmVendas ? JANELA_MIN_LEAD : session ? JANELA_MIN_EM_ANDAMENTO : JANELA_MIN_PRIMEIRO_HOJE;
 
     // 5. SEMPRE salva a mensagem do cliente e emite para o painel
     saveMessage(phone, 'client', textBody, mediaUrl);
@@ -372,6 +377,7 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
 // - Conversa em andamento hoje: 60 min — Wesley pode já ter respondido, Iara espera mais antes de intervir
 const JANELA_MIN_PRIMEIRO_HOJE = parseInt(process.env.MINUTOS_AGRUPAMENTO_NOVO || '') || 30;
 const JANELA_MIN_ANUNCIO = parseInt(process.env.MINUTOS_AGRUPAMENTO_ANUNCIO || '') || 2;
+const JANELA_MIN_LEAD = parseInt(process.env.MINUTOS_AGRUPAMENTO_LEAD || '') || 3;
 const JANELA_MIN_EM_ANDAMENTO  = parseInt(process.env.MINUTOS_AGRUPAMENTO_ATIVO || '') || 60;
 
 function agendarResposta(phone: string, texto: string, _io: any, waName?: string, minutosEspera?: number) {
@@ -393,6 +399,22 @@ let _processandoJanelas = false;
 // Controla telefones em processamento ativo para evitar duplicação
 // mesmo dentro de um único ciclo (ex: duas janelas do mesmo phone por bug).
 const _processandoPhones = new Set<string>();
+
+// Ao subir: leads de Vendas que estão esperando numa janela longa (30/60 min) passam para a janela curta
+export async function encurtarJanelasDeLeads(): Promise<number> {
+  if (posicaoVendas() === 'desligada') return 0;
+  let n = 0;
+  try {
+    const { getDb } = await import('../memory/db');
+    const abertas = getDb().prepare('SELECT phone FROM janelas_resposta WHERE minutos_espera > ?').all(JANELA_MIN_LEAD + 2) as any[];
+    for (const j of abertas) {
+      if (String(j.phone).includes('@')) continue;
+      if (ehDaFuncaoVendas(await fichaDoCRM(j.phone).catch(() => null))) { getDb().prepare('UPDATE janelas_resposta SET minutos_espera = ? WHERE phone = ?').run(JANELA_MIN_LEAD, j.phone); n++; }
+    }
+    if (n) console.log(`[orchestrator] ${n} lead(s) que esperavam em janela longa passam a ser respondidos em ${JANELA_MIN_LEAD} min`);
+  } catch (err) { console.error('[orchestrator] encurtar janelas de leads:', (err as Error).message); }
+  return n;
+}
 
 export async function processarJanelasVencidas(): Promise<void> {
   if (_processandoJanelas) {
