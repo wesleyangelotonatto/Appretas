@@ -27,6 +27,24 @@ export async function draftResponse(
     ? historico.map(m => `${m.role === 'client' ? 'Cliente' : m.role === 'iara' ? 'Iara' : 'Dr. Wesley'}: ${m.body}`).join('\n')
     : '(nenhuma mensagem anterior nesta conversa)';
 
+  // O que a Iara JÁ disse nas últimas falas dela: não pode repetir, só fazer remissão ("como informei há pouco")
+  const falasIara = historico.filter(m => m.role === 'iara').slice(-4).map(m => String(m.body || ''));
+  const jaDisse: string[] = [];
+  if (falasIara.some(f => /dia\s+[úu]til/i.test(f))) jaDisse.push('o prazo de retorno de até 1 dia útil');
+  if (falasIara.some(f => /paci[êe]ncia|compreens[ãa]o/i.test(f))) jaDisse.push('o pedido de paciência e compreensão pelo volume de mensagens');
+  if (falasIara.some(f => /repass|encaminh|levar ao dr|passar (tudo )?ao dr/i.test(f))) jaDisse.push('que vai repassar o assunto ao Dr. Wesley');
+  if (falasIara.some(f => /acompanhar internamente|prioridade|agilidade/i.test(f))) jaDisse.push('que vai acompanhar internamente e pedir prioridade');
+  if (falasIara.some(f => /algo mais que (eu )?precis/i.test(f))) jaDisse.push('a pergunta "algo mais que eu precise passar a ele?"');
+  const blocoJaDisse = jaDisse.length ? `
+ATENÇÃO — VOCÊ JÁ DISSE NESTA CONVERSA: ${jaDisse.join('; ')}.
+NÃO repita nada disso com as mesmas palavras nem com frases parecidas: repetir faz a pessoa perceber um atendimento automático.
+- Responda só ao que há de NOVO na última mensagem dela.
+- Se precisar retomar algo que já disse, faça uma remissão curta e natural, variando a forma: "como comentei há pouco", "conforme informei antes", "como já havia adiantado", "seguindo o que combinamos acima".
+- NÃO escreva de novo o prazo de 1 dia útil nem o pedido de paciência; no máximo uma remissão ("sigo acompanhando, como informei").
+- Use estrutura e começo de frase DIFERENTES das suas falas anteriores (veja-as no histórico): se a anterior começou com "Recebi", "Anotei" ou "Entendo", comece de outro jeito.
+- Se a mensagem dela for só um agradecimento ou um "ok", responda em uma frase curta, sem repetir nada.
+` : '';
+
   const userPrompt = `TIPO DE ATENDIMENTO: ${type}
 INSTRUÇÃO: ${typeInstruction}
 
@@ -40,7 +58,7 @@ ${context}
 "${clientMessage}"
 
 Redija a resposta da Iara considerando tudo que já foi dito na conversa.
-
+${blocoJaDisse}
 FORMATO OBRIGATÓRIO: UM parágrafo curto, no máximo 4 frases. Receptivo e acolhedor, com seriedade; chame pelo primeiro nome quando souber.
 - Acolher é mostrar que recebeu e entendeu, pedir paciência e compreensão quando houver espera e dizer que o caso terá prioridade. Sem exagero sentimental
 - Sem encerramento de cortesia que não acrescenta ("fico à disposição", "qualquer dúvida estou aqui", "espero ter ajudado")
@@ -66,7 +84,16 @@ FORMATO OBRIGATÓRIO: UM parágrafo curto, no máximo 4 frases. Receptivo e acol
   });
 
   const block = response.content[0];
-  const draft = block && block.type === 'text' ? block.text : '';
+  let draft = block && block.type === 'text' ? block.text : '';
+  // Rede de segurança: o prazo de 1 dia útil já foi dito há pouco e a IA repetiu mesmo assim → sai a frase repetida
+  if (draft && falasIara.slice(-2).some(f => /dia\s+[úu]til/i.test(f)) && /dia\s+[úu]til/i.test(draft)) {
+    const frases = draft.split(/(?<=[.!?])\s+/);
+    const sem = frases.filter(f => !/dia\s+[úu]til/i.test(f));
+    if (sem.length && sem.join(' ').trim().length >= 40) {
+      const remissao = ['Sigo acompanhando o retorno, como informei há pouco.', 'Como comentei antes, continuo acompanhando para que a resposta venha logo.', 'Conforme já adiantei, estou acompanhando isso de perto.'][Math.floor(Math.random() * 3)];
+      draft = sem.join(' ').trim() + (/(acompanh|como (informei|comentei|adiantei))/i.test(sem.join(' ')) ? '' : ' ' + remissao);
+    }
+  }
   // Resposta cortada pelo limite de tamanho ou recusada pelo modelo não pode ir
   // direto ao cliente: marca para o orquestrador mandar para aprovação
   if (draft && response.stop_reason !== 'end_turn' && response.stop_reason !== 'stop_sequence') {
