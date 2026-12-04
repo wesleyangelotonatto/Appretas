@@ -86,7 +86,11 @@ process.on('unhandledRejection', (e: any) => contar('erro', ['[processo] promess
 // ---- Observa as rotinas agendadas ----
 function nomeDaRotina(fn: Function, expr: string): string {
   const src = String(fn);
-  const m = src.match(/\b(cron[A-Z]\w+|rodar[A-Z]\w+|enviar[A-Z]\w+|verificar[A-Z]\w+|processar[A-Z]\w+|limpar[A-Z]\w+|backup\w*|relatorio\w*)\s*\(/) || src.match(/\.\s*(\w{5,})\s*\(/);
+  // Primeiro nome de função "de verdade" chamado dentro da rotina (o código compilado embrulha as chamadas)
+  const comuns = /^(require|import|Promise|resolve|reject|console|catch|then|finally|error|log|warn|includes|function|return|await|async|setTimeout|toString|String|Number|Date|getSetting|default|__importStar|__awaiter|__generator)$/;
+  const achados = Array.from(src.matchAll(/\b([A-Za-z_]\w{4,})\b\)?\s*\(/g)).map((x) => x[1]).filter((x) => !comuns.test(x));
+  const arquivo = src.match(/require\(['"]\.\/([\w/]+)['"]\)/) || src.match(/import\(['"]\.\/([\w/]+)['"]\)/);
+  const m = achados.length ? [null, achados[0]] : arquivo ? [null, arquivo[1]] : null;
   let nome = (m ? m[1] : 'rotina') + ' (' + expr + ')';
   while (agendadas.some((a) => a.nome === nome)) nome += ' #2';
   return nome;
