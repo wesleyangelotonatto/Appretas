@@ -730,6 +730,13 @@ commandRouter.post('/vendas', async (req, res) => {
 });
 // Envio de iniciativa do escritório vindo do CRM (lembrete da agenda etc.): passa pela pausa,
 // descadastro, limites, intervalo e janela (5.4)
+// Audiências do Trello num dia (para a lista noturna da agenda, montada pelo CRM)
+commandRouter.get('/audiencias', async (req, res) => {
+  const dia = String(req.query.dia || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) return res.status(400).json({ erro: 'Informe dia=AAAA-MM-DD' });
+  try { res.json({ ok: true, dia, audiencias: await (await import('../cron/audiencias')).audienciasDoDia(dia) }); }
+  catch (e: any) { res.status(502).json({ erro: e?.message || 'Trello não respondeu' }); }
+});
 // Botão "Enviar ao agendador" da Agenda: manda ao robô agendador o pedido de um compromisso escolhido
 commandRouter.post('/agendador/enviar', async (req, res) => {
   const { nome, tel, inicio } = req.body || {};

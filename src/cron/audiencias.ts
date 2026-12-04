@@ -98,6 +98,24 @@ function formatAudienciaAlert(card: any, date: Date, clientName: string, alertNu
   return `Olá, tudo bem? Aqui é a Iara Secretária do Dr. Wesley. Passando para lembrar que ${naSegunda ? 'NA SEGUNDA-FEIRA' : 'AMANHÃ'} tem audiência no fórum relacionada ao processo ${label}. Data: ${dateStr}. Vou verificar com o Doutor se é obrigatória sua participação. Qualquer dúvida, estou à disposição!`;
 }
 
+// Audiências do Trello marcadas para um dia (AAAA-MM-DD, horário de São Paulo): usadas na lista
+// noturna da agenda que o CRM manda ao Dr. Wesley. Só consulta; não envia nada a ninguém.
+export async function audienciasDoDia(dia: string): Promise<{ titulo: string; hora: string | null; processo: string | null; url: string | null }[]> {
+  const tz = process.env.TZ_APP || 'America/Sao_Paulo';
+  const cards = await getCardsAudiencias();
+  const saida: { titulo: string; hora: string | null; processo: string | null; url: string | null; t: number }[] = [];
+  for (const card of cards) {
+    if (card.closed) continue;
+    const d = extractDateFromCard(card);
+    if (!d || isNaN(d.getTime()) || d.toLocaleDateString('en-CA', { timeZone: tz }) !== dia) continue;
+    // Hora: só a do prazo do card (quando a data veio do texto, não há hora confiável)
+    let hora: string | null = card.due ? d.toLocaleTimeString('pt-BR', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) : null;
+    if (!hora) { const m = String(`${card.name} ${card.desc || ''}`).match(/\b([01]?\d|2[0-3])(?:h([0-5]\d)?|:([0-5]\d))\b/i); if (m) hora = `${m[1].padStart(2, '0')}:${m[2] || m[3] || '00'}`; }
+    saida.push({ titulo: processLabel(card), hora, processo: extractProcessFromCard(card), url: card.shortUrl || card.url || null, t: card.due ? d.getTime() : Number.MAX_SAFE_INTEGER });
+  }
+  return saida.sort((a, b) => a.t - b.t).map(({ t, ...r }) => r);
+}
+
 function extractDateFromCard(card: any): Date | null {
   // Tenta extrair do due date do card
   if (card.due) {
