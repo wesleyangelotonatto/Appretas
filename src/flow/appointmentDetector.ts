@@ -41,7 +41,7 @@ export async function detectAppointment(
   const prompt = `Você analisa mensagens de um advogado (Wesley) para detectar agendamentos confirmados.
 
 Hoje é: ${today}
-Contato da conversa: ${contactName || phone}
+Contato da conversa: ${contactName || phone} (o nome do contato NUNCA é Wesley; "Wesley Veiga:" no início da mensagem é só quem escreveu)
 Mensagem: "${body}"
 
 Detecte se a mensagem CONFIRMA ou MARCA um atendimento, reunião, consulta ou encontro com data E hora definidas.
@@ -77,7 +77,10 @@ Responda APENAS com JSON válido:
     return;
   }
 
-  const name = info.contactName || contactName || phone;
+  // O nome é o do CONTATO. Na mensagem enviada pelo escritório o texto vem com "Wesley Veiga: …" na frente,
+  // e a IA às vezes devolvia o próprio Dr. Wesley como se fosse o contato.
+  const doEscritorio = (n: any) => !n || /wesley|veiga|iara|escrit[oó]rio|^null$/i.test(String(n));
+  const name = [contactName, info.contactName].find((n) => !doEscritorio(n)) || phone;
 
   const dateLabel = new Date(info.dateIso).toLocaleString('pt-BR', {
     timeZone: 'America/Sao_Paulo',
