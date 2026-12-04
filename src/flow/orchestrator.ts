@@ -490,6 +490,13 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     // a saudação não seja enviada de novo.
     if (!session && temHistoricoAnterior(phone)) {
       upsertSession(phone, { name: waName || phone, status: 'ativo' });
+    } else if (!session && posicaoVendas() !== 'desligada' && (
+      ehDaFuncaoVendas(await fichaDoCRM(phone).catch(() => null)) ||
+      /\bvi (o|seu|um|esse|este|a) (anuncio|propaganda|publicacao|video)\b|\bpelo anuncio\b|\bno anuncio\b/.test(String(textBody || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()))) {
+      // Lead de anúncio em primeiro contato: NÃO recebe a saudação de secretária ("vou repassar ao Dr. Wesley").
+      // Segue direto para a função Vendas, que faz a abordagem de lead pelo roteiro do produto (caso de 04/12).
+      upsertSession(phone, { name: waName || phone, status: 'ativo' });
+      console.log(`[orchestrator] lead de anúncio em primeiro contato (${phone}): sem saudação de secretária, segue para Vendas`);
     } else if (!session) {
       upsertSession(phone, { name: waName || phone, status: 'ativo' });
       // Tenta detectar o assunto: primeiro por regex (rápido), depois por IA se ambíguo.
@@ -502,7 +509,8 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     }
 
     // Leads (função Vendas ligada ou em treino) são atendidos 24 h: sem aviso de ausência (4.5)
-    const ehLeadVendas = posicaoVendas() !== 'desligada' && ehDaFuncaoVendas(await fichaDoCRM(phone).catch(() => null));
+    const ehLeadVendas = posicaoVendas() !== 'desligada' && (ehDaFuncaoVendas(await fichaDoCRM(phone).catch(() => null)) ||
+      /\bvi (o|seu|um|esse|este|a) (anuncio|propaganda|publicacao|video)\b|\bpelo anuncio\b|\bno anuncio\b/.test(String(textBody || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()));
     // Secretária desligada (4.4): o que não é de Vendas fica só registrado
     if (!ehLeadVendas && !secretariaLigada()) {
       console.log(`[orchestrator] Secretária desligada — ${phone} só registrado`);
@@ -682,7 +690,8 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     let posVendas = posicaoVendas();
     if (posVendas !== 'desligada') {
       const ficha = await fichaDoCRM(phone);
-      if (ehDaFuncaoVendas(ficha, classification.type)) {
+      const peloAnuncio = /\bvi (o|seu|um|esse|este|a) (anuncio|propaganda|publicacao|video)\b|\bpelo anuncio\b|\bno anuncio\b/.test(String(textBody || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()) && ficha?.etapa?.codigo !== '11';
+      if (ehDaFuncaoVendas(ficha, classification.type) || peloAnuncio) {
         const rv0 = await redigirVendas(phone, textBody, historicoConversa, generoFinal);
         const rv = rv0 ? await revisar(rv0, historicoConversa.concat([{ role: 'client', body: textBody }]), ficha?.etapa?.codigo || null) : null;
         if (rv) {
