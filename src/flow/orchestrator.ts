@@ -167,6 +167,16 @@ const RECLAMACAO_KEYWORDS = [
   'vou processar', 'vou reclamar', 'oab', 'denúncia',
 ];
 
+// Nome do arquivo guardado no Drive: sempre com extensão; legenda de foto não vira nome de arquivo
+function nomeDeAnexo(tipo: unknown, filename?: string, mimetype?: string): string {
+  const ext = (String(mimetype || '').split('/')[1] || '').split(';')[0].replace('jpeg', 'jpg').replace(/[^a-z0-9]/gi, '').slice(0, 5);
+  const quando = new Date().toLocaleString('sv-SE', { timeZone: 'America/Sao_Paulo' }).replace(' ', '_').replace(/:/g, 'h').slice(0, 16);
+  const temExt = !!filename && /\.[a-z0-9]{2,5}$/i.test(filename.trim());
+  if (filename && temExt) return filename.trim();
+  const base = tipo === 'image' ? 'imagem' : tipo === 'video' ? 'video' : (filename ? filename.trim().slice(0, 60) : 'documento');
+  return `${base}_${quando}${ext ? '.' + ext : tipo === 'image' ? '.jpg' : ''}`;
+}
+
 export async function handleIncomingMessage(msg: IncomingMessage): Promise<void> {
   const { phone, io, waName, base64, filename, mimetype } = msg;
   let { body, mediaUrl, messageType } = msg;
@@ -181,9 +191,17 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     // 3. Sessão existente
     const session = getSession(phone);
 
+    // Mesmo com o Dr. Wesley atendendo ou a Iara pausada no contato, o arquivo vai para a pasta dele
+    if ((session?.status === 'takeover' || session?.status === 'pausado') && base64 && ['document', 'image', 'video'].includes(String(messageType))) {
+      const nomeArq = nomeDeAnexo(messageType, filename, mimetype);
+      const link = await saveDocument(phone, session?.name || waName || phone, nomeArq, Buffer.from(base64, 'base64'), mimetype || 'application/octet-stream').catch(() => '');
+      if (link) { mediaUrl = link; console.log(`[orchestrator] documento salvo no Drive para ${phone}: ${nomeArq} -> ${link}`); }
+      else console.warn(`[orchestrator] documento NÃO subiu ao Drive para ${phone}: ${nomeArq} — guardado para reenvio`);
+      if (!body) body = `[Documento recebido: ${nomeArq}]`;
+    }
     if (session?.status === 'takeover') {
-      saveMessage(phone, 'client', body);
-      io?.emit('message', { phone, role: 'client', body, timestamp: Date.now(), takeover: true });
+      saveMessage(phone, 'client', body, mediaUrl);
+      io?.emit('message', { phone, role: 'client', body, mediaUrl, timestamp: Date.now(), takeover: true });
       return;
     }
 
@@ -209,8 +227,8 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
 
     // 4b. Documento/imagem: o Waspeed envia o arquivo em base64 (não como URL).
     // Salva no Drive na pasta do cliente e usa o link do Drive como mídia exibida no painel.
-    if (messageType === 'document' || messageType === 'image') {
-      const nomeArquivo = filename || `${messageType === 'image' ? 'imagem' : 'documento'}_${Date.now()}`;
+    if (messageType === 'document' || messageType === 'image' || messageType === 'video') {
+      const nomeArquivo = nomeDeAnexo(messageType, filename, mimetype);
       if (base64) {
         try {
           const buffer = Buffer.from(base64, 'base64');

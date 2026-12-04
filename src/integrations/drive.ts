@@ -166,10 +166,26 @@ export async function saveConversationSummary(phone: string, name: string, summa
   }
 }
 
+// A pasta do contato é uma só, por NÚMERO, e quem decide é o CRM (o nome do contato muda e
+// antes cada mudança criava outra pasta). Se o CRM não responder, cai no modo antigo.
+const pastasPeloCRM = new Map<string, string>();
+async function pastaDoContatoPeloCRM(phone: string, name: string): Promise<string | null> {
+  const p = String(phone).replace(/\D/g, '');
+  if (pastasPeloCRM.has(p)) return pastasPeloCRM.get(p)!;
+  const url = process.env.CRM_URL, chave = process.env.CRM_API_KEY;
+  if (!url || !chave) return null;
+  try {
+    const r = await fetch(url.replace(/\/$/, '') + '/api/integracao/pasta/' + p + '?nome=' + encodeURIComponent(name || ''), { headers: { 'x-api-key': chave }, signal: AbortSignal.timeout(20000) });
+    const j: any = await r.json();
+    if (r.ok && j?.id) { pastasPeloCRM.set(p, j.id); return j.id; }
+  } catch (err) { console.error('[drive] CRM não informou a pasta:', (err as Error).message); }
+  return null;
+}
+
 export async function saveDocument(phone: string, name: string, fileName: string, content: Buffer, mimeType: string): Promise<string> {
   try {
     const drive = getDrive();
-    const contactFolder = await findOrCreateFolder(nomePastaCliente(name, phone), pastaDocumentos(phone));
+    const contactFolder = (await pastaDoContatoPeloCRM(phone, name)) || await findOrCreateFolder(nomePastaCliente(name, phone), pastaDocumentos(phone));
 
     const stream = new Readable();
     stream.push(content);
