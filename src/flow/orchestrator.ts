@@ -167,6 +167,15 @@ const RECLAMACAO_KEYWORDS = [
   'vou processar', 'vou reclamar', 'oab', 'denúncia',
 ];
 
+// Foto e vídeo só vão para o Drive quando o contato é lead já verificado ou cliente (4/12):
+// curioso, promoção e spam não precisam de cópia. Documento (PDF etc.) é guardado sempre.
+async function guardaNoDrive(phone: string, tipo: unknown): Promise<boolean> {
+  if (tipo !== 'image' && tipo !== 'video') return true;
+  const f: any = await fichaDoCRM(phone).catch(() => null);
+  if (!f) return true; // CRM não respondeu: na dúvida, guarda
+  return !!f.clienteAtivo || (!!f.etapa && !f.triagemPendente);
+}
+
 // Nome do arquivo guardado no Drive: sempre com extensão; legenda de foto não vira nome de arquivo
 function nomeDeAnexo(tipo: unknown, filename?: string, mimetype?: string): string {
   const ext = (String(mimetype || '').split('/')[1] || '').split(';')[0].replace('jpeg', 'jpg').replace(/[^a-z0-9]/gi, '').slice(0, 5);
@@ -192,7 +201,7 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     const session = getSession(phone);
 
     // Mesmo com o Dr. Wesley atendendo ou a Iara pausada no contato, o arquivo vai para a pasta dele
-    if ((session?.status === 'takeover' || session?.status === 'pausado') && base64 && ['document', 'image', 'video'].includes(String(messageType))) {
+    if ((session?.status === 'takeover' || session?.status === 'pausado') && base64 && ['document', 'image', 'video'].includes(String(messageType)) && await guardaNoDrive(phone, messageType)) {
       const nomeArq = nomeDeAnexo(messageType, filename, mimetype);
       const link = await saveDocument(phone, session?.name || waName || phone, nomeArq, Buffer.from(base64, 'base64'), mimetype || 'application/octet-stream').catch(() => '');
       if (link) { mediaUrl = link; console.log(`[orchestrator] documento salvo no Drive para ${phone}: ${nomeArq} -> ${link}`); }
@@ -229,7 +238,9 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     // Salva no Drive na pasta do cliente e usa o link do Drive como mídia exibida no painel.
     if (messageType === 'document' || messageType === 'image' || messageType === 'video') {
       const nomeArquivo = nomeDeAnexo(messageType, filename, mimetype);
-      if (base64) {
+      if (base64 && !(await guardaNoDrive(phone, messageType))) {
+        textBody = body || `[${messageType === 'video' ? 'Vídeo' : 'Imagem'} recebida — não guardada no Drive: contato fora do funil]`;
+      } else if (base64) {
         try {
           const buffer = Buffer.from(base64, 'base64');
           const nomeCliente = getSession(phone)?.name || waName || phone;
