@@ -1,3 +1,4 @@
+import { iniciarAuditoria } from './auditoria/coleta'; // primeiro de todos: passa a observar o log e as rotinas agendadas
 import crypto from 'crypto';
 import express from 'express';
 import { exigirLogin, registrarRotasLogin, usuarioDoCookie, chaveApiValida } from './auth/painel';
@@ -305,6 +306,7 @@ cron.schedule('30 3 * * *', async () => {                                    // 
 
 async function main() {
   await initDb();
+  iniciarAuditoria();
   initDjenCache();
   server.listen(PORT, () => {
     console.log(`[iara] servidor rodando em http://localhost:${PORT}`);

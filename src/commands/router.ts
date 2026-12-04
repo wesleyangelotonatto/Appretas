@@ -730,6 +730,12 @@ commandRouter.post('/vendas', async (req, res) => {
 });
 // Envio de iniciativa do escritório vindo do CRM (lembrete da agenda etc.): passa pela pausa,
 // descadastro, limites, intervalo e janela (5.4)
+// Auditoria: o que a Iara registrou num dia (log por assunto, erros, rotinas, números). Lido pelo CRM.
+commandRouter.get('/auditoria', async (req, res) => {
+  const { relatorioDoDia, diaSP } = await import('../auditoria/coleta');
+  const dia = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.dia || '')) ? String(req.query.dia) : diaSP();
+  res.json(relatorioDoDia(dia));
+});
 // Audiências do Trello num dia (para a lista noturna da agenda, montada pelo CRM)
 commandRouter.get('/audiencias', async (req, res) => {
   const dia = String(req.query.dia || '');
