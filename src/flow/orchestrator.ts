@@ -197,6 +197,29 @@ async function marcarClientePelaPergunta(phone: string, texto: string): Promise<
   registrarTipoEnviado(phone, 'etiqueta_cliente_ativo');
   await registrarNaFicha(phone, { tipo: 'etiqueta', nome: 'Clientes Processos ativos', motivo: 'Perguntou do andamento do processo: "' + String(texto).slice(0, 120) + '"' });
   console.log(`[cliente-ativo] ${phone} marcado como cliente com processo ativo (perguntou do andamento)`);
+  convidarParaGrupoAntiGolpe(phone).catch(err => console.error('[grupo-anti-golpe]', (err as Error).message));
+}
+
+// Cliente recém-identificado: convite para o grupo de avisos contra o golpe do falso advogado (regra de 05/12).
+// Uma única vez por contato. Sai cerca de 1h15 depois (para vir DEPOIS da resposta à pergunta dele), pelo
+// número do escritório, em horário comercial e com as proteções de envio. O link é o cadastrado em Follow-up.
+async function convidarParaGrupoAntiGolpe(phone: string): Promise<void> {
+  const DEZ_ANOS = 24 * 365 * 10;
+  if (jaEnviouTipo(phone, 'convite_grupo_golpe', DEZ_ANOS)) return;
+  const link = (await import('../followup/motor')).links().grupo;
+  if (!link) { console.log(`[grupo-anti-golpe] sem link do grupo cadastrado (Follow-up → links): convite a ${phone} não agendado`); return; }
+  const { getDb, scheduleFollowUp } = await import('../memory/db');
+  // Já foi convidado antes (pelo follow-up de relacionamento ou por mensagem com o link)?
+  const jaTem = getDb().prepare("SELECT 1 FROM messages WHERE phone = ? AND body LIKE ? LIMIT 1").get(phone, '%' + link.replace(/^https:\/\//, '') + '%');
+  registrarTipoEnviado(phone, 'convite_grupo_golpe');
+  if (jaTem) { console.log(`[grupo-anti-golpe] ${phone} já recebeu o link do grupo antes: não repete`); return; }
+  const textos = [
+    `Aproveitando o contato, um aviso importante: estamos vendo muitos casos do golpe do falso advogado, em que alguém se passa pelo escritório para pedir dinheiro ou dados. Por isso criamos um grupo no WhatsApp só para avisar os clientes quando se tratar de golpe. Seria importante entrar:\n\n${link}`,
+    `Mais uma coisa, por segurança: tem havido muito golpe do falso advogado, com pessoas usando o nome do escritório para pedir pagamentos. Mantemos um grupo no WhatsApp onde avisamos os clientes sempre que aparece um golpe desses. Peço que entre por este link:\n\n${link}`,
+    `Um cuidado que estamos pedindo a todos os clientes: por causa do golpe do falso advogado, que anda muito frequente, temos um grupo no WhatsApp em que o escritório avisa quando uma mensagem é golpe. É importante participar. O link é este:\n\n${link}`,
+  ];
+  scheduleFollowUp(phone, textos[Math.floor(Math.random() * textos.length)], new Date(Date.now() + 75 * 60 * 1000));
+  console.log(`[grupo-anti-golpe] convite agendado para ${phone}`);
 }
 
 async function marcarClientePelaPlanilha(phone: string): Promise<void> {
