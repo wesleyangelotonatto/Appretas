@@ -167,6 +167,38 @@ const RECLAMACAO_KEYWORDS = [
   'vou processar', 'vou reclamar', 'oab', 'denúncia',
 ];
 
+// Pergunta típica de quem JÁ É CLIENTE com processo ("como está o processo?", "teve algum andamento?",
+// "tem novidade para me passar?"): etiqueta o contato como "Clientes Processos ativos" (regra de 05/12).
+// Cuidados: lead em negociação não é marcado (ele pergunta da análise, não de processo); advogado ou
+// escritório da parte contrária não é marcado; e a pergunta genérica ("alguma novidade?") só vale para
+// quem já foi atendido pelo escritório antes.
+const PERGUNTA_FORTE = /\b(meu|nosso|do meu|do nosso|da minha|o|no|do) (processo|acao|causa|caso)\b[^.?!]{0,60}\b(como (esta|ta|anda|ficou)|andamento|novidade|noticia|previsao|movimenta|sentenca|audiencia|recurso|saiu|andou)\b|\b(como (esta|ta|anda|ficou)|andamento|novidades?|noticias?|previsao|movimentac\w+|sentenca|resultado)\b[^.?!]{0,50}\b(d[oe]|n[oa]|sobre [oa]|para [oa])? ?(meu |nosso |minha |nossa )?(processo|acao|causa|audiencia|recurso)\b|\b(saiu|ja saiu|teve|tem|houve) (a |alguma |algum )?(sentenca|decisao|despacho|audiencia marcada)\b|\bo juiz (ja )?(decidiu|despachou|julgou|deu)\b|\bquando (sai|vai sair|sera|vai ser) (a |o )?(sentenca|audiencia|julgamento|pagamento do processo|alvara|precatorio|rpv)\b/;
+const PERGUNTA_GENERICA = /\b(teve|tem|houve|alguma?|algum|tivemos|temos) (alguma? |algum )?(novidade|andamento|noticia|atualizacao|posicao|retorno|movimentacao)\b|\bcomo (esta|ta|anda|ficou) (aquel[ea]|a nossa|o nosso|a minha|o meu|a|o) (situacao|caso|questao|assunto)\b|\balguma novidade\b|\bnovidades?\s*\?|\bnada ainda\b/;
+async function marcarClientePelaPergunta(phone: string, texto: string): Promise<void> {
+  const t = String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (!t || t.length > 600 || String(phone).includes('@') || /^\[mensagem encaminhada/.test(t)) return;
+  const forte = PERGUNTA_FORTE.test(t), generica = !forte && PERGUNTA_GENERICA.test(t);
+  if (!forte && !generica) return;
+  if (jaEnviouTipo(phone, 'etiqueta_cliente_ativo', 24 * 30)) return;
+  if ((await import('../recepcao')).ehColegaDaParteContraria(texto)) return;
+  const { getDb } = await import('../memory/db');
+  const jaAtendido = !!getDb().prepare("SELECT 1 FROM messages WHERE phone = ? AND role = 'wesley' LIMIT 1").get(phone);
+  if (generica && !jaAtendido) return;
+  // Lead no funil de vendas (etapas 01 a 10 ou origem de anúncio) pergunta da análise, não de processo judicial
+  const ficha = await fichaDoCRM(phone).catch(() => null);
+  const etapa = ficha?.etapa?.codigo || '';
+  if (etapa && etapa !== '11') { console.log(`[cliente-ativo] ${phone} perguntou de andamento, mas está no funil (etapa ${etapa}): não marcado`); return; }
+  if ((ficha as any)?.clienteAtivo) return;
+  // Confere quem é o contato: só não marca se a conversa mostrar parte contrária ou advogado de terceiro
+  const hist = getHistory(phone, 30).map((m: any) => ({ role: m.role, body: m.body })).concat([{ role: 'client', body: texto }]);
+  const p = await papelDoContato(phone, hist);
+  if (p.papel === 'parte_contraria' || p.papel === 'advogado_ou_escritorio') { console.log(`[cliente-ativo] ${phone} perguntou de andamento, mas parece ${p.papel}: não marcado (${p.motivo})`); return; }
+  if (generica && p.papel !== 'cliente') { console.log(`[cliente-ativo] ${phone}: pergunta genérica e papel incerto (${p.papel}): não marcado`); return; }
+  registrarTipoEnviado(phone, 'etiqueta_cliente_ativo');
+  await registrarNaFicha(phone, { tipo: 'etiqueta', nome: 'Clientes Processos ativos', motivo: 'Perguntou do andamento do processo: "' + String(texto).slice(0, 120) + '"' });
+  console.log(`[cliente-ativo] ${phone} marcado como cliente com processo ativo (perguntou do andamento)`);
+}
+
 async function marcarClientePelaPlanilha(phone: string): Promise<void> {
   if (jaEnviouTipo(phone, 'etiqueta_cliente_ativo', 24 * 30)) return;
   const c = await lookupSheets(phone);
@@ -301,6 +333,8 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     // consultaria a própria mensagem que acabou de chegar e sempre retornaria true.
     // Usa a sessão como proxy: sem sessão = primeiro contato absoluto (30 min);
     // com sessão = cliente conhecido, pode ter conversa ativa (60 min).
+    // Pergunta de quem já é cliente com processo → etiqueta "Clientes Processos ativos"
+    marcarClientePelaPergunta(phone, textBody).catch(err => console.error('[cliente-ativo] pela pergunta:', (err as Error).message));
     // Frase pronta de anúncio ("Vi o anúncio…"): lead novo não espera meia hora pela sugestão de resposta
     const fraseDeAnuncio = /\bvi (o|seu|um|esse|este|a) (anuncio|propaganda|publicacao|video)\b|\bpelo anuncio\b|\bno anuncio\b/.test(String(textBody || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
     // Rede de segurança: avisa o CRM do lead de anúncio (se o CRM já o reconheceu, não muda nada)
