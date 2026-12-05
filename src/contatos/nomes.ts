@@ -76,3 +76,34 @@ export async function preencherNomesQueFaltam(limite = 150): Promise<number> {
   finally { rodando = false; }
   return achados;
 }
+
+// Etiqueta "Clientes Processos ativos" para TODOS os clientes da planilha de processos (pedido de 05/12).
+// Pode rodar quantas vezes for preciso: quem já está etiquetado é pulado, quem o Dr. Wesley desmarcou à mão não
+// é remarcado, e o que falhou por o WhatsApp estar desconectado é refeito na próxima rodada.
+let marcando = false;
+export let ultimaMarcacao: any = null;
+export async function marcarClientesDaPlanilha(aplicar: boolean): Promise<any> {
+  if (marcando) return { erro: 'Já há uma marcação em andamento.', ultima: ultimaMarcacao };
+  const { listarClientesDaPlanilha } = await import('../lookup/sheets');
+  const clientes = await listarClientesDaPlanilha();
+  if (!aplicar) return { simulacao: true, clientesComTelefone: clientes.length, exemplos: clientes.slice(0, 8).map(c => `${c.name || '(sem nome)'} · ${c.phone} · ${c.processes.length} processo(s)`) };
+  marcando = true;
+  const r = { inicio: Date.now(), fim: 0, total: clientes.length, aplicadas: 0, jaTinham: 0, ignoradosDesmarcadosAMao: 0, semWhatsApp: 0, erros: 0 };
+  (async () => {
+    const { registrarNaFicha } = await import('../integrations/crm');
+    for (const c of clientes) {
+      try {
+        const x: any = await registrarNaFicha(c.phone, { tipo: 'etiqueta', nome: 'Clientes Processos ativos', motivo: 'Telefone na planilha de processos' + (c.name ? ' (' + c.name + ')' : '') + (c.processes.length ? ': ' + c.processes.slice(0, 2).join(', ') : '') });
+        if (!x) r.erros++;
+        else if (x.ignorado) r.ignoradosDesmarcadosAMao++;
+        else if (x.jaTinha) r.jaTinham++;
+        else if (x.ok) { r.aplicadas++; await new Promise(z => setTimeout(z, 2500)); } // etiqueta nova no WhatsApp: sem pressa
+        else { r.semWhatsApp++; await new Promise(z => setTimeout(z, 300)); }           // marcado no CRM; a etiqueta do WhatsApp fica para a próxima rodada
+        if (ehNome(c.name)) aprenderNome(c.phone, [c.name]);
+      } catch { r.erros++; }
+    }
+    r.fim = Date.now(); ultimaMarcacao = r; marcando = false;
+    console.log(`[cliente-ativo] planilha: ${r.total} cliente(s) | etiquetas novas ${r.aplicadas} | já tinham ${r.jaTinham} | sem WhatsApp agora ${r.semWhatsApp} | desmarcados à mão ${r.ignoradosDesmarcadosAMao} | erros ${r.erros}`);
+  })().catch(err => { marcando = false; console.error('[cliente-ativo] planilha:', (err as Error).message); });
+  return { ok: true, iniciado: true, total: clientes.length };
+}

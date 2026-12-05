@@ -146,3 +146,25 @@ export async function lookupSheets(phone: string): Promise<ContactInfo | null> {
   }
   return null;
 }
+
+// Todos os clientes da planilha de processos que têm telefone (um registro por telefone)
+export async function listarClientesDaPlanilha(): Promise<{ phone: string; name: string; processes: string[] }[]> {
+  const planilha = await carregarPlanilha(true);
+  if (!planilha || planilha.colTelefone === -1) return [];
+  const mapa = new Map<string, { phone: string; name: string; processes: string[] }>();
+  for (const row of planilha.rows.slice(planilha.linhaCabecalho + 1)) {
+    const nome = planilha.colNome >= 0 ? String(row[planilha.colNome] || '').trim() : '';
+    const procs = (planilha.colProcesso >= 0 ? String(row[planilha.colProcesso] || '') : '').split(/[,;\n]+/).map(p => p.trim()).filter(Boolean);
+    // A célula pode trazer mais de um telefone
+    for (const pedaco of String(row[planilha.colTelefone] || '').split(/[\/;,\n]| e /)) {
+      let d = soDigitos(pedaco).replace(/^0+/, '');
+      if (d.length === 10 || d.length === 11) d = '55' + d;
+      if (d.length < 12 || d.length > 13 || !d.startsWith('55')) continue;
+      const chave = d.slice(2, 4) + d.slice(-8); // DDD + 8 últimos dígitos: mesmo número com ou sem o nono dígito
+      const ja = mapa.get(chave);
+      if (ja) { procs.forEach(p => { if (!ja.processes.includes(p)) ja.processes.push(p); }); if (!ja.name && nome) ja.name = nome; }
+      else mapa.set(chave, { phone: d, name: nome, processes: procs.slice() });
+    }
+  }
+  return Array.from(mapa.values());
+}

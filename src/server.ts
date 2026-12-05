@@ -299,6 +299,8 @@ cron.schedule('*/10 * * * *', () => {
 }, { timezone: TZ });
 
 // Aprendizado contínuo (4.12): destilação noturna às 2h — só PROPÕE lições; o Wesley aprova
+// Todo dia às 10h10: clientes da planilha de processos ficam etiquetados como ativos (pega os novos e refaz o que falhou)
+cron.schedule('10 10 * * *', () => { import('./contatos/nomes').then(m => m.marcarClientesDaPlanilha(true)).catch(() => {}); }, { timezone: TZ });
 cron.schedule('30 3 * * *', async () => {                                    // todo dia às 03h30 — limpa IDs de eventos antigos
   const { limparEventosAntigos } = await import('./memory/db');
   limparEventosAntigos();

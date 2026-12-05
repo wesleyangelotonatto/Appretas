@@ -741,6 +741,9 @@ commandRouter.post('/contato/:phone/nome', async (req, res) => {
   const r = (await import('../contatos/nomes')).fixarNome(String(req.params.phone).replace(/\D/g, ''), String(req.body?.nome || ''));
   res.status(r.erro ? 400 : 200).json(r);
 });
+// Clientes da planilha de processos → etiqueta "Clientes Processos ativos". GET simula; POST aplica (em segundo plano).
+commandRouter.get('/clientes/planilha', async (_req, res) => { const m = await import('../contatos/nomes'); res.json(Object.assign(await m.marcarClientesDaPlanilha(false), { ultima: m.ultimaMarcacao })); });
+commandRouter.post('/clientes/planilha', async (_req, res) => res.json(await (await import('../contatos/nomes')).marcarClientesDaPlanilha(true)));
 commandRouter.post('/nomes/preencher', async (_req, res) => res.json({ ok: true, preenchidos: await (await import('../contatos/nomes')).preencherNomesQueFaltam(300) }));
 // Audiências do Trello num dia (para a lista noturna da agenda, montada pelo CRM)
 commandRouter.get('/audiencias', async (req, res) => {
