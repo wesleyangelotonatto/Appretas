@@ -736,6 +736,15 @@ commandRouter.get('/auditoria', async (req, res) => {
   const dia = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.dia || '')) ? String(req.query.dia) : diaSP();
   res.json(relatorioDoDia(dia));
 });
+// "Responder agora": faz a Iara responder à última mensagem do contato (para quem ficou sem resposta)
+commandRouter.post('/responder-agora/:phone', async (req, res) => {
+  const phone = String(req.params.phone).replace(/\D/g, '');
+  const { getDb, acumularNaJanela, getSession } = await import('../memory/db');
+  const ult = getDb().prepare("SELECT body FROM messages WHERE phone = ? AND role = 'client' ORDER BY created_at DESC, id DESC LIMIT 1").get(phone) as any;
+  if (!ult) return res.status(404).json({ erro: 'Este contato não tem mensagem recebida.' });
+  acumularNaJanela(phone, String(ult.body || ''), (getSession(phone) as any)?.name || undefined, 1);
+  res.json({ ok: true, mensagem: String(ult.body || '').slice(0, 120), respostaEm: 'cerca de 1 a 2 minutos' });
+});
 // Nome do contato escrito à mão (campo ao lado do número): fica fixo e vai para o CRM
 commandRouter.post('/contato/:phone/nome', async (req, res) => {
   const r = (await import('../contatos/nomes')).fixarNome(String(req.params.phone).replace(/\D/g, ''), String(req.body?.nome || ''));

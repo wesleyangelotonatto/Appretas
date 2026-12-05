@@ -368,9 +368,16 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     // Lead em atendimento de Vendas não espera 30 ou 60 minutos como um cliente comum: a Iara responde poucos
     // minutos depois de ele parar de escrever (tempo só para juntar mensagens seguidas). Caso de 04/12: lead
     // mandou áudio e ficou quase uma hora sem resposta.
+    // Contato novo que o WhatsApp avisou ter vindo de anúncio, com mensagem fora da frase padrão (um link, um "oi"):
+    // é lead do mesmo jeito. Entra no CRM como lead de anúncio e é respondido em 2 minutos.
+    const anuncioPeloAviso = !fraseDeAnuncio && !session && veioDeAnuncioHaPouco(phone) && posicaoVendas() !== 'desligada';
+    if (anuncioPeloAviso && process.env.CRM_URL && process.env.CRM_API_KEY) {
+      fetch(process.env.CRM_URL.replace(/\/$/, '') + '/api/anuncio/registrar', { method: 'POST', headers: { 'x-api-key': process.env.CRM_API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ telefone: phone.replace(/\D/g, ''), texto: 'Vi o anúncio. (Mensagem do contato: ' + String(textBody).slice(0, 200) + ')' }), signal: AbortSignal.timeout(15000) }).catch(err => console.error('[anuncio] aviso ao CRM falhou:', (err as Error).message));
+    }
     let ehLeadEmVendas = false;
     try { ehLeadEmVendas = !fraseDeAnuncio && posicaoVendas() !== 'desligada' && ehDaFuncaoVendas(await fichaDoCRM(phone).catch(() => null)); } catch { /* segue como cliente comum */ }
-    const minutosEsperaJanela = fraseDeAnuncio ? JANELA_MIN_ANUNCIO : ehLeadEmVendas ? JANELA_MIN_LEAD : session ? JANELA_MIN_EM_ANDAMENTO : JANELA_MIN_PRIMEIRO_HOJE;
+    const minutosEsperaJanela = (fraseDeAnuncio || anuncioPeloAviso) ? JANELA_MIN_ANUNCIO : ehLeadEmVendas ? JANELA_MIN_LEAD : session ? JANELA_MIN_EM_ANDAMENTO : JANELA_MIN_PRIMEIRO_HOJE;
 
     // 5. SEMPRE salva a mensagem do cliente e emite para o painel
     saveMessage(phone, 'client', textBody, mediaUrl);
@@ -463,12 +470,13 @@ const _processandoPhones = new Set<string>();
 // - contato novo: a Iara faz a recepção e pergunta o assunto (a resposta dele segue o fluxo normal, inclusive Vendas);
 // - contato conhecido: não envia nada às cegas; registra na conversa e avisa o painel.
 // Aviso do WhatsApp de que a conversa começou num anúncio da Meta (evento "notification_template")
-const _origemAnuncio = new Map<string, number>();
+// Fica guardado no banco (sobrevive a reinício do serviço).
 export function marcarOrigemAnuncio(phone: string) {
-  _origemAnuncio.set(phone, Date.now());
-  if (_origemAnuncio.size > 500) { const velho = Date.now() - 6 * 3600000; _origemAnuncio.forEach((t, k) => { if (t < velho) _origemAnuncio.delete(k); }); }
+  try { setSetting('origem_anuncio:' + String(phone).replace(/\D/g, ''), String(Date.now())); } catch { /* sem banco: segue */ }
 }
-export const veioDeAnuncioHaPouco = (phone: string) => Date.now() - (_origemAnuncio.get(phone) || 0) < 30 * 60 * 1000;
+export const veioDeAnuncioHaPouco = (phone: string) => {
+  try { return Date.now() - Number(getSetting('origem_anuncio:' + String(phone).replace(/\D/g, '')) || 0) < 60 * 60 * 1000; } catch { return false; }
+};
 const _ilegiveis = new Map<string, NodeJS.Timeout>();
 export function mensagemIlegivel(phone: string, waName: string | undefined, io: any) {
   if (_ilegiveis.has(phone) || String(phone).includes('@')) return;
@@ -602,7 +610,11 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     // Em calibragem o filtro é desativado: o objetivo é ver o rascunho de
     // TODAS as conversas — inclusive as que Wesley já respondeu — para poder
     // comparar, corrigir e treinar a IA sem que nada chegue ao cliente.
-    if (!calibrando && !(await precisaDeResposta(phone, textBody))) {
+    // Lead em atendimento de Vendas não fica no silêncio: "E aí", "?", "alô" são cobrança de resposta (caso de 04/12).
+    // Só não responde ao que é claramente um encerramento ("ok", "obrigado", "valeu").
+    const leadAguardando = posicaoVendas() !== 'desligada' && ehDaFuncaoVendas(await fichaDoCRM(phone).catch(() => null))
+      && !/^\s*(ok(ay)?|obrigad[oa]|muito obrigad[oa]|valeu|blz|beleza|certo|combinado|t[áa] bom|tchau|at[ée] mais|👍|🙏)[\s.!,]*$/i.test(String(textBody || ''));
+    if (!calibrando && !leadAguardando && !(await precisaDeResposta(phone, textBody))) {
       console.log(`[orchestrator] ${phone} não pede resposta — nenhuma mensagem gerada`);
       return;
     }
