@@ -90,6 +90,7 @@ export function recepcaoLeadDeAnuncio(nome?: string | null): string {
 
 // Advogado ou escritório da parte contrária (contato sobre processo, proposta de acordo)
 export function ehColegaDaParteContraria(texto: string): boolean {
+  if (/^\[Mensagem encaminhada/i.test(String(texto || '').trim())) return false; // texto de terceiros repassado pelo cliente
   const t = String(texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const eEscritorio = /\b(escritorio|advogad[oa]s?|advocacia|departamento juridico|juridico d[oae]|assessoria juridica|representacao juridica|patron[oa]|procurador(a)? d[oae])\b/.test(t);
   const daOutraParte = /\b(representa(cao|mos|ndo|nte)?|responsavel pel[ao]|em nome d[oae]|atu(o|amos|ando) (para|pel[oa])|patrocin)\b[^.]{0,80}\b(banco|bradesco|itau|santander|caixa|sicredi|sicoob|cresol|cooperativa|seguradora|seguros|financeira|credor[a]?|exequente|requerid[oa]|re[u]?\b|empresa)\b/.test(t)

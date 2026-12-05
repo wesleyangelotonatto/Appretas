@@ -87,7 +87,12 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
     // lastMessage.text, nesses casos, ainda traz o texto da mensagem ANTERIOR da conversa: o áudio do
     // Dr. Wesley era gravado com a última frase do cliente no lugar (caso de 04/12).
     const ehTexto = messageType === 'chat' || messageType === 'text';
-    const body: string = descartarConteudoBinario(ehTexto ? (det.body || last.text || '') : (det.caption || (typeof det.body === 'string' && det.body.length < 2000 ? det.body : '') || ''));
+    const fromMeCedo: boolean = !!(det.id?.fromMe || det.fromMe);
+    const corpoBruto: string = descartarConteudoBinario(ehTexto ? (det.body || last.text || '') : (det.caption || (typeof det.body === 'string' && det.body.length < 2000 ? det.body : '') || ''));
+    // Mensagem ENCAMINHADA pelo contato (texto de terceiros que ele repassou): marca no início, para a Iara
+    // não responder como se aquilo tivesse sido escrito para ela (caso de 04/12: cobrança de banco encaminhada).
+    const encaminhada = !fromMeCedo && !!(det.isForwarded || Number(det.forwardingScore || 0) > 0) && !!corpoBruto.trim();
+    const body: string = encaminhada ? `[Mensagem encaminhada pelo contato, escrita por outra pessoa] ${corpoBruto}` : corpoBruto;
     const mediaUrl: string | undefined = det.mediaUrl || det.url || undefined;
     const fromMe: boolean = !!(det.id?.fromMe || det.fromMe);
     const isGroup: boolean = from.includes('@g.us') || String(from).includes('-');
