@@ -103,7 +103,11 @@ export async function sendMessage(
   text: string,
   opts: { assinar?: boolean; rotulo?: string; interno?: boolean } = {}
 ): Promise<ResultadoEnvio> {
-  const corpo = opts.assinar === false ? text : comNomeDaAtendente(assinarComoIara(text));
+  // Lead em atendimento de Vendas: a mensagem sai SEM o cabeçalho "Iara - Secretária" (decisão de 05/12:
+  // ninguém assina cada mensagem no WhatsApp; para o lead isso denuncia sistema). Clientes continuam com ele.
+  let semCabecalho = false;
+  try { semCabecalho = opts.assinar !== false && require('../memory/db').getSetting('lead_sem_cabecalho:' + String(phone).replace(/\D/g, '')) === '1'; } catch { /* segue com cabeçalho */ }
+  const corpo = opts.assinar === false ? text : semCabecalho ? comNomeDaAtendente(text) : comNomeDaAtendente(assinarComoIara(text));
   // Avisos internos ao Wesley (relatório diário, alertas do sistema, agendamentos)
   // não são atendimento a cliente: a pausa e a calibragem não os bloqueiam
   const interno = opts.interno === true;

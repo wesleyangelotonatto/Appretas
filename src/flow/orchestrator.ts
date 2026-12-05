@@ -1,6 +1,6 @@
 import { criarMensagem } from '../ia';
 import { io as getIo } from '../server';
-import { acumularNaJanela, janelasVencidas, removerJanela, getSession, upsertSession, saveMessage, isBlacklisted, getContactInstruction, cancelFollowUpsOnReply, getSetting, getHistory, jaEnviouTipo, registrarTipoEnviado, getAusenciaNotice, marcarAusenciaPendente, reivindicarAusencia, liberarAusencia, houveRespostaDeWesley, wesleyFoiOUltimoAResponder, temHistoricoAnterior } from '../memory/db';
+import { acumularNaJanela, janelasVencidas, removerJanela, getSession, upsertSession, saveMessage, isBlacklisted, getContactInstruction, cancelFollowUpsOnReply, getSetting, setSetting, getHistory, jaEnviouTipo, registrarTipoEnviado, getAusenciaNotice, marcarAusenciaPendente, reivindicarAusencia, liberarAusencia, houveRespostaDeWesley, wesleyFoiOUltimoAResponder, temHistoricoAnterior } from '../memory/db';
 import { classifyContact, ClassificationType } from '../classifier/groq';
 import { lookupSheets } from '../lookup/sheets';
 import { lookupTrello } from '../lookup/trello';
@@ -498,6 +498,7 @@ export function mensagemIlegivel(phone: string, waName: string | undefined, io: 
           fetch(process.env.CRM_URL.replace(/\/$/, '') + '/api/anuncio/registrar', { method: 'POST', headers: { 'x-api-key': process.env.CRM_API_KEY, 'Content-Type': 'application/json' },
             body: JSON.stringify({ telefone: phone.replace(/\D/g, ''), texto: 'Vi o anúncio. [A mensagem inicial não pôde ser aberta pelo WhatsApp Web.]' }), signal: AbortSignal.timeout(15000) }).catch(err => console.error('[anuncio] aviso ao CRM falhou:', (err as Error).message));
         }
+        setSetting('lead_sem_cabecalho:' + phone.replace(/\D/g, ''), '1');
         await deliverOrQueue(phone, rec.recepcaoLeadDeAnuncio(waName), JSON.stringify({ funcao: 'vendas', regra: 'abordagem de lead (mensagem inicial ilegível)' }), io, waName);
         registrarTipoEnviado(phone, 'saudacao');
         console.log(`[orchestrator] mensagem ilegível de LEAD DE ANÚNCIO (${phone}): abordagem de lead enviada`);
@@ -846,12 +847,21 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           // Assunto sensível (4.9): vai para "Aguardando você" no CRM com a frase que gerou o alerta
           if (rv.revisao?.sensivel) registrarNaFicha(phone, { tipo: 'tarefa', tarefa: { tipo: 'assunto_sensivel', titulo: 'Assunto sensível na conversa', prazoDiasUteis: 1, detalhe: rv.revisao.sensivel } }).catch(() => {});
           const precisaOlhar = !!(rv.revisao && (!rv.revisao.ok || rv.revisao.reescrito || rv.revisao.sensivel));
-          if (posVendas === 'treino' || rv.incompleto || precisaOlhar) {
-            const id = savePendingApproval(phone, rv.mensagem, ctxVendas);
-            io?.emit('pending_approval', { id, phone, draft: rv.mensagem, context: ctxVendas, timestamp: Date.now(), nome: displayName, tipo_contato: 'LEAD (Vendas)' });
+          // Lead: sem cabeçalho "Iara - Secretária"; 1ª mensagem com a abertura curta de lead (assunto, meia linha de
+          // apresentação e uma pergunta); nas seguintes, só o cumprimento do dia antes do texto da Iara
+          setSetting('lead_sem_cabecalho:' + phone.replace(/\D/g, ''), '1');
+          const recLead = await import('../recepcao');
+          const primeiraAoLead = !recLead.iaraJaFalouAlgumaVez(phone);
+          const msgLead = primeiraAoLead
+            ? recLead.recepcaoLead(generoFinal, displayName, rv.produto || ficha?.origem || null)
+            : recLead.comAberturaDoDia(phone, rv.mensagem, displayName, { lead: true });
+          // A abertura de lead é texto fixo: não depende do revisor (só vai para aprovação em treino)
+          if (posVendas === 'treino' || (!primeiraAoLead && (rv.incompleto || precisaOlhar))) {
+            const id = savePendingApproval(phone, msgLead, ctxVendas);
+            io?.emit('pending_approval', { id, phone, draft: msgLead, context: ctxVendas, timestamp: Date.now(), nome: displayName, tipo_contato: 'LEAD (Vendas)' });
             console.log(`[vendas] rascunho de treino para ${phone} (${rv.produto || 'produto ?'} · ${rv.regra || '-'})`);
           } else {
-            await deliverOrQueue(phone, (await import('../recepcao')).comAberturaDoDia(phone, rv.mensagem, displayName), ctxVendas, io, displayName);
+            await deliverOrQueue(phone, msgLead, ctxVendas, io, displayName);
           }
           return;
         }

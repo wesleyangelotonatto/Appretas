@@ -72,21 +72,33 @@ export function recepcaoGeral(genero: Genero, comAssunto: boolean, nome?: string
   return guardar(`${apresentacao(nome)} ${meio} ${fim}`);
 }
 
-// Lead que chegou por anúncio, mas cuja primeira mensagem o WhatsApp Web não conseguiu abrir: abordagem de
-// lead (não a recepção de cliente). Como não dá para saber qual anúncio foi, pergunta o assunto junto.
-export function recepcaoLeadDeAnuncio(nome?: string | null): string {
-  const meio = sortear('lead_meio', [
-    'Recebi o seu contato pelo nosso anúncio e vou cuidar do seu atendimento.',
-    'Vi que o senhor nos chamou pelo anúncio do escritório, e sou eu quem inicia o atendimento.',
-    'Seu contato chegou pelo nosso anúncio, e já começo o atendimento por aqui.',
-  ]);
-  const fim = sortear('lead_fim', [
-    'Para eu entender o seu caso: o senhor é agricultor e continua em atividade na lavoura? E a situação é de Proagro, seguro da lavoura, dívida do financiamento ou leilão da terra?',
-    'Me conte, por favor: o senhor é produtor rural e segue plantando? E o problema é com Proagro, seguro agrícola, financiamento rural ou leilão da propriedade?',
-    'Para começar, duas perguntas rápidas: o senhor é agricultor e está em atividade na lavoura? E do que se trata: Proagro, seguro da lavoura, dívida do financiamento ou leilão da terra?',
-  ]);
-  return guardar(`${apresentacao(nome)} ${meio} ${fim}`);
+// ===== Leads (decisão de 05/12) =====
+// Primeira mensagem ao lead: curta, começa pelo assunto dele, apresentação em meia linha e UMA pergunta.
+// Ex.: "Boa tarde, Sergio! Vi que o senhor nos chamou por causa do Proagro. Sou a Iara, da equipe do
+// Dr. Wesley. Me conta: o senhor planta o quê?"
+function assuntoDoLead(produtoOuOrigem?: string | null): string {
+  const t = String(produtoOuOrigem || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (/proagro/.test(t)) return 'por causa do Proagro';
+  if (/maquina/.test(t)) return 'por causa do seguro da máquina';
+  if (/seguro/.test(t)) return 'por causa do seguro da lavoura';
+  if (/leilao/.test(t)) return 'por causa do leilão da propriedade';
+  if (/revis|cedula|financiamento|divida/.test(t)) return 'por causa do financiamento rural';
+  return 'pelo nosso anúncio';
 }
+export function recepcaoLead(genero: Genero, nome?: string | null, produtoOuOrigem?: string | null): string {
+  const s = saudacaoDoPeriodo(), n = primeiroNome(nome), trat = genero === 'F' ? 'a senhora' : genero === 'M' ? 'o senhor' : 'você';
+  const abre = `${s}${n ? ', ' + n : ''}!`;
+  const vi = sortear('lead_vi', [
+    `Vi que ${trat} nos chamou ${assuntoDoLead(produtoOuOrigem)}.`,
+    `Recebi o seu contato ${assuntoDoLead(produtoOuOrigem)}.`,
+    `Vi aqui que ${trat} nos procurou ${assuntoDoLead(produtoOuOrigem)}.`,
+  ]);
+  const sou = sortear('lead_sou', ['Sou a Iara, da equipe do Dr. Wesley.', 'Aqui é a Iara, da equipe do Dr. Wesley.', 'Eu sou a Iara, da equipe do Dr. Wesley.']);
+  const pergunta = sortear('lead_pergunta', [`Me conta: ${trat} planta o quê?`, `Me conta, ${trat} planta o quê?`, `Para começar: ${trat} planta o quê?`]);
+  return guardar(`${abre} ${vi} ${sou} ${pergunta}`);
+}
+// Mensagem inicial que o WhatsApp Web não conseguiu abrir: mesma abordagem, sem saber qual foi o anúncio
+export function recepcaoLeadDeAnuncio(nome?: string | null): string { return recepcaoLead('N', nome, null); }
 
 // Advogado ou escritório da parte contrária (contato sobre processo, proposta de acordo)
 export function ehColegaDaParteContraria(texto: string): boolean {
@@ -122,14 +134,21 @@ export function iaraJaFalouHoje(phone: string): boolean {
 }
 
 // Primeira resposta do dia a um contato: cumprimenta pelo período e se apresenta antes do recado.
-export function comAberturaDoDia(phone: string, texto: string, nome?: string | null): string {
+export function comAberturaDoDia(phone: string, texto: string, nome?: string | null, opcoes: { lead?: boolean } = {}): string {
   const t = String(texto || '').trim();
   if (!t || ehTextoDeRecepcao(t)) return t;
   if (/aqui (é|e) a \*?iara|quem fala (é|e) a \*?iara|sou a \*?iara/i.test(t.slice(0, 160))) return t; // já se apresenta
   if (iaraJaFalouHoje(phone)) return t;
   const semSaudacao = t.replace(/^(?:bom\s*dia|boa\s*tarde|boa\s*noite|ol[áa]|oi)\b[^.!?\n]{0,40}[.!?,]\s*/i, '');
   const corpo = semSaudacao.charAt(0).toUpperCase() + semSaudacao.slice(1);
+  // Lead: só o cumprimento com o nome (a apresentação foi feita na primeira mensagem), sem repetir "secretária do Dr."
+  if (opcoes.lead) { const n = primeiroNome(nome); return guardar(`${saudacaoDoPeriodo()}${n ? ', ' + n : ''}! ${corpo}`); }
   return guardar(`${apresentacao(nome)} ${corpo}`);
+}
+
+// A Iara já escreveu alguma vez para este contato?
+export function iaraJaFalouAlgumaVez(phone: string): boolean {
+  try { return !!getDb().prepare("SELECT 1 FROM messages WHERE phone = ? AND role = 'iara' LIMIT 1").get(phone); } catch { return true; }
 }
 
 // Formas de falar do prazo de retorno (substituem a frase única de antes)

@@ -147,7 +147,7 @@ Se o lead resistir à entrada, use SOMENTE a rodada ${Math.min(rod + 1, 5)} (um 
   const correcoes = getRecentCorrections(10);
   const hist = historico.length
     ? historico.map(m => `${m.role === 'client' ? 'Cliente' : m.role === 'iara' ? 'Iara' : 'Dr. Wesley'}: ${m.body}`).join('\n')
-    : '(primeira mensagem do lead — PRIMEIRO CONTATO. Não escreva saudação nem se apresente: o sistema já coloca "Boa tarde! Aqui é a Iara, secretária do Dr. Wesley Veiga." antes do seu texto. Acolha em uma frase o motivo que ele trouxe e faça UMA pergunta: se ele é agricultor e se continua em atividade na lavoura. Não diga que vai "repassar ao Dr. Wesley" nem que ele "dará um retorno": o atendimento do lead começa agora, com você.)';
+    : '(primeira mensagem do lead — PRIMEIRO CONTATO. O sistema envia sozinho a abertura: cumprimento, "Vi que o senhor nos chamou por causa do…", "Sou a Iara, da equipe do Dr. Wesley." e a pergunta "o senhor planta o quê?". O seu texto de mensagem NÃO será enviado nesta vez; preencha normalmente os demais campos do JSON.)';
 
   const pedido = `FICHA DO LEAD NO CRM:
 ${resumoFicha(ficha)}
@@ -166,10 +166,12 @@ Regras do follow-up: traga algo NOVO e útil (nunca "só passando para saber"), 
 ${exemplosParecidos(produto?.nome || null, mensagemCliente)}
 ${correcoes.length ? `\nCORREÇÕES RECENTES DO DR. WESLEY (prefira o estilo corrigido):\n${correcoes.map((c, i) => `${i + 1}. Original: "${c.original.slice(0, 400)}" → Corrigido: "${c.corrected.slice(0, 400)}"`).join('\n')}\n` : ''}
 REGRAS PERMANENTES DO DR. WESLEY PARA LEADS DE ANÚNCIO:
-- Antes de começar a entrevista do produto, é preciso saber se o lead É AGRICULTOR e se CONTINUA EM ATIVIDADE NA LAVOURA. Se isso ainda não estiver claro na conversa, esta é a sua pergunta agora (uma só, com naturalidade). Só depois siga o roteiro.
+- RITMO DE WHATSAPP (regra de 05/12): mensagens CURTAS, como quem digita. No máximo 2 frases curtas e UMA pergunta por mensagem. Nunca parágrafo longo, nunca duas perguntas na mesma mensagem, nunca lista. Reaja em poucas palavras ao que ele respondeu ("Entendi.", "Certo, soja então.") e faça a próxima pergunta. Só desenvolva as demais perguntas do roteiro conforme ele for respondendo.
+- Não escreva saudação nem se apresente de novo: a apresentação ("Sou a Iara, da equipe do Dr. Wesley") já foi feita na primeira mensagem. Não use a palavra "secretária" com leads.
+- Antes da entrevista do produto, é preciso saber se o lead É AGRICULTOR e CONTINUA EM ATIVIDADE. A primeira pergunta ("o senhor planta o quê?") já serve para isso: se a resposta mostrar que planta, siga; se não ficar claro, pergunte com naturalidade se ele continua na lavoura. Só depois siga o roteiro.
 - Escute o que o lead diz e corrija a sua hipótese: se ele disser que NÃO é seguradora, ou que foi "o banco" que fez, entenda que pode ser FINANCIAMENTO ou dívida bancária, e não insista em seguro. Pergunte o que é (financiamento rural, cartão, empréstimo pessoal) em vez de supor.
 - Se ficar claro que ele não é produtor rural, ou que o assunto é cartão de crédito, empréstimo pessoal, consignado ou outra dívida pequena sem ligação com a atividade rural, NÃO siga o roteiro nem faça mais perguntas de entrevista: agradeça, diga que vai confirmar com o Dr. Wesley se o escritório atende esse tipo de caso e marque a triagem como "lixo" com o motivo "fora do público" (quem decide e responde é o Dr. Wesley).
-- Se o lead mandar só um link, uma figurinha ou a frase automática do anúncio, não peça para ele "contar a situação" de forma genérica: acolha, e pergunte se é agricultor e se continua em atividade na lavoura.
+- Se o lead mandar só um link, uma figurinha ou a frase automática do anúncio, não peça para ele "contar a situação" de forma genérica: pergunte o que ele planta.
 - Tom receptivo e acolhedor, com seriedade. Chame pelo primeiro nome quando souber.
 
 Redija a PRÓXIMA mensagem da Iara para este lead, seguindo a função Vendas e o POP.
@@ -177,7 +179,7 @@ Se a última mensagem for um documento ou foto ("[Documento recebido: …]"), CO
 diga com clareza o que ainda falta (veja "Documentos" na ficha; se não houver lista, peça o próximo documento do POP)
 e pergunte até quando ele consegue mandar o restante.
 Responda SOMENTE com um JSON, sem markdown:
-{"mensagem": "texto para o WhatsApp, curto, uma ideia por vez",
+{"mensagem": "texto para o WhatsApp: no máximo 2 frases curtas e UMA pergunta",
  "etapa_sugerida": "código de 2 dígitos da etapa do funil que a conversa deve ter depois desta mensagem, ou null se continua",
  "proximo_passo": "o próximo passo combinado ou a combinar, em poucas palavras",
  "regra": "qual parte do roteiro você usou (ex.: 'POP Proagro negado, pergunta 3', 'objeção OB-A', 'pergunta de conexão')",
