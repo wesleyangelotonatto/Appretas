@@ -104,6 +104,10 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
     // "79281371742286@lid"), o que os fazia passar pela checagem de conteúdo e
     // serem tratados como se o cliente tivesse escrito algo. Lista branca é o
     // caminho seguro: tipo desconhecido não vira conversa.
+    // "Esta conversa foi iniciada em um anúncio": guarda o sinal, que identifica o contato como lead de anúncio
+    if (messageType === 'notification_template' && !fromMe && !isGroup) {
+      import('../flow/orchestrator').then(m => m.marcarOrigemAnuncio(normalizePhone(from))).catch(() => {});
+    }
     // Mensagem que o WhatsApp Web não conseguiu abrir: não é ignorada em silêncio (ver mensagemIlegivel)
     if (messageType === 'ciphertext' && !fromMe && !isGroup && from !== 'status' && !from.startsWith('status@')) {
       import('../flow/orchestrator').then(m => m.mensagemIlegivel(normalizePhone(from), waName, req.app.locals.io)).catch(() => {});

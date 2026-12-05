@@ -72,6 +72,22 @@ export function recepcaoGeral(genero: Genero, comAssunto: boolean, nome?: string
   return guardar(`${apresentacao(nome)} ${meio} ${fim}`);
 }
 
+// Lead que chegou por anúncio, mas cuja primeira mensagem o WhatsApp Web não conseguiu abrir: abordagem de
+// lead (não a recepção de cliente). Como não dá para saber qual anúncio foi, pergunta o assunto junto.
+export function recepcaoLeadDeAnuncio(nome?: string | null): string {
+  const meio = sortear('lead_meio', [
+    'Recebi o seu contato pelo nosso anúncio e vou cuidar do seu atendimento.',
+    'Vi que o senhor nos chamou pelo anúncio do escritório, e sou eu quem inicia o atendimento.',
+    'Seu contato chegou pelo nosso anúncio, e já começo o atendimento por aqui.',
+  ]);
+  const fim = sortear('lead_fim', [
+    'Para eu entender o seu caso: o senhor é agricultor e continua em atividade na lavoura? E a situação é de Proagro, seguro da lavoura, dívida do financiamento ou leilão da terra?',
+    'Me conte, por favor: o senhor é produtor rural e segue plantando? E o problema é com Proagro, seguro agrícola, financiamento rural ou leilão da propriedade?',
+    'Para começar, duas perguntas rápidas: o senhor é agricultor e está em atividade na lavoura? E do que se trata: Proagro, seguro da lavoura, dívida do financiamento ou leilão da terra?',
+  ]);
+  return guardar(`${apresentacao(nome)} ${meio} ${fim}`);
+}
+
 // Advogado ou escritório da parte contrária (contato sobre processo, proposta de acordo)
 export function ehColegaDaParteContraria(texto: string): boolean {
   const t = String(texto || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();

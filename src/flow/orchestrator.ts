@@ -405,6 +405,13 @@ const _processandoPhones = new Set<string>();
 // (caso de 04/12, 19h49). Espera 2 minutos pela mensagem legível; se ela não vier:
 // - contato novo: a Iara faz a recepção e pergunta o assunto (a resposta dele segue o fluxo normal, inclusive Vendas);
 // - contato conhecido: não envia nada às cegas; registra na conversa e avisa o painel.
+// Aviso do WhatsApp de que a conversa começou num anúncio da Meta (evento "notification_template")
+const _origemAnuncio = new Map<string, number>();
+export function marcarOrigemAnuncio(phone: string) {
+  _origemAnuncio.set(phone, Date.now());
+  if (_origemAnuncio.size > 500) { const velho = Date.now() - 6 * 3600000; _origemAnuncio.forEach((t, k) => { if (t < velho) _origemAnuncio.delete(k); }); }
+}
+export const veioDeAnuncioHaPouco = (phone: string) => Date.now() - (_origemAnuncio.get(phone) || 0) < 30 * 60 * 1000;
 const _ilegiveis = new Map<string, NodeJS.Timeout>();
 export function mensagemIlegivel(phone: string, waName: string | undefined, io: any) {
   if (_ilegiveis.has(phone) || String(phone).includes('@')) return;
@@ -427,6 +434,18 @@ export function mensagemIlegivel(phone: string, waName: string | undefined, io: 
       upsertSession(phone, { name: waName || phone, status: 'ativo' });
       if (sistemaPausado() && !modoCalibragem()) return;
       const rec = await import('../recepcao');
+      // Veio de anúncio (o WhatsApp avisou) e a função Vendas está ligada: é LEAD. Entra no CRM como lead de
+      // anúncio e recebe a abordagem de lead, não a recepção de cliente (caso de 04/12, 22h59).
+      if (veioDeAnuncioHaPouco(phone) && posicaoVendas() !== 'desligada') {
+        if (process.env.CRM_URL && process.env.CRM_API_KEY) {
+          fetch(process.env.CRM_URL.replace(/\/$/, '') + '/api/anuncio/registrar', { method: 'POST', headers: { 'x-api-key': process.env.CRM_API_KEY, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ telefone: phone.replace(/\D/g, ''), texto: 'Vi o anúncio. [A mensagem inicial não pôde ser aberta pelo WhatsApp Web.]' }), signal: AbortSignal.timeout(15000) }).catch(err => console.error('[anuncio] aviso ao CRM falhou:', (err as Error).message));
+        }
+        await deliverOrQueue(phone, rec.recepcaoLeadDeAnuncio(waName), JSON.stringify({ funcao: 'vendas', regra: 'abordagem de lead (mensagem inicial ilegível)' }), io, waName);
+        registrarTipoEnviado(phone, 'saudacao');
+        console.log(`[orchestrator] mensagem ilegível de LEAD DE ANÚNCIO (${phone}): abordagem de lead enviada`);
+        return;
+      }
       await deliverOrQueue(phone, rec.recepcaoGeral('N', false, waName), 'recepção (mensagem inicial ilegível)', io, waName);
       registrarTipoEnviado(phone, 'saudacao');
       console.log(`[orchestrator] mensagem ilegível de contato novo (${phone}): recepção enviada perguntando o assunto`);
@@ -548,6 +567,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     if (!session && temHistoricoAnterior(phone)) {
       upsertSession(phone, { name: waName || phone, status: 'ativo' });
     } else if (!session && posicaoVendas() !== 'desligada' && (
+      veioDeAnuncioHaPouco(phone) ||
       ehDaFuncaoVendas(await fichaDoCRM(phone).catch(() => null)) ||
       /\bvi (o|seu|um|esse|este|a) (anuncio|propaganda|publicacao|video)\b|\bpelo anuncio\b|\bno anuncio\b/.test(String(textBody || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()))) {
       // Lead de anúncio em primeiro contato: NÃO recebe a saudação de secretária ("vou repassar ao Dr. Wesley").
