@@ -268,7 +268,7 @@ setInterval(() => {
   import('./flow/orchestrator')
     .then(m => m.processarJanelasVencidas())
     .catch(err => console.error('[janelas] erro na verificação periódica:', err));
-}, 60 * 1000);
+}, 2 * 1000); // a cada 2 s: lead é respondido poucos segundos depois de parar de escrever
 
 // A cada minuto: reenvia o que ficou na fila por instabilidade do Waspeed
 setInterval(() => {

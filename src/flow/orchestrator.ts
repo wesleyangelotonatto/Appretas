@@ -440,14 +440,17 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
 // - Primeiro contato do dia (sem troca prévia hoje): 30 min — mais calmo, cliente pode ainda estar digitando
 // - Conversa em andamento hoje: 60 min — Wesley pode já ter respondido, Iara espera mais antes de intervir
 const JANELA_MIN_PRIMEIRO_HOJE = parseInt(process.env.MINUTOS_AGRUPAMENTO_NOVO || '') || 30;
-const JANELA_MIN_ANUNCIO = parseInt(process.env.MINUTOS_AGRUPAMENTO_ANUNCIO || '') || 2;
-const JANELA_MIN_LEAD = parseInt(process.env.MINUTOS_AGRUPAMENTO_LEAD || '') || 3;
+// Leads (decisão de 05/12): resposta quase imediata. A Iara espera só alguns SEGUNDOS de silêncio, para juntar
+// mensagens enviadas em sequência, e responde. A meta é no máximo ~30 s entre a mensagem do lead e a resposta.
+const SEGUNDOS_LEAD = parseInt(process.env.SEGUNDOS_AGRUPAMENTO_LEAD || '') || 6;
+const JANELA_MIN_ANUNCIO = SEGUNDOS_LEAD / 60;
+const JANELA_MIN_LEAD = SEGUNDOS_LEAD / 60;
 const JANELA_MIN_EM_ANDAMENTO  = parseInt(process.env.MINUTOS_AGRUPAMENTO_ATIVO || '') || 60;
 
 function agendarResposta(phone: string, texto: string, _io: any, waName?: string, minutosEspera?: number) {
   const mins = minutosEspera ?? JANELA_MIN_PRIMEIRO_HOJE;
   acumularNaJanela(phone, texto, waName, mins);
-  console.log(`[orchestrator] mensagem de ${phone} guardada; resposta apos ${mins} min de silencio`);
+  console.log(`[orchestrator] mensagem de ${phone} guardada; resposta apos ${mins < 1 ? Math.round(mins * 60) + ' s' : mins + ' min'} de silencio`);
 }
 
 // Verificacao periodica: responde as conversas em que o cliente ja parou de
@@ -481,7 +484,7 @@ const _ilegiveis = new Map<string, NodeJS.Timeout>();
 export function mensagemIlegivel(phone: string, waName: string | undefined, io: any) {
   if (_ilegiveis.has(phone) || String(phone).includes('@')) return;
   const desde = Math.floor(Date.now() / 1000) - 5;
-  console.log(`[orchestrator] mensagem ilegível (ciphertext) de ${phone}: aguardando 2 min pela versão legível`);
+  console.log(`[orchestrator] mensagem ilegível (ciphertext) de ${phone}: aguardando 20 s pela versão legível`);
   const t = setTimeout(async () => {
     _ilegiveis.delete(phone);
     try {
@@ -516,7 +519,7 @@ export function mensagemIlegivel(phone: string, waName: string | undefined, io: 
       registrarTipoEnviado(phone, 'saudacao');
       console.log(`[orchestrator] mensagem ilegível de contato novo (${phone}): recepção enviada perguntando o assunto`);
     } catch (err) { console.error('[orchestrator] mensagem ilegível:', (err as Error).message); }
-  }, 2 * 60 * 1000);
+  }, 20 * 1000);
   _ilegiveis.set(phone, t);
 }
 
@@ -526,44 +529,33 @@ export async function encurtarJanelasDeLeads(): Promise<number> {
   let n = 0;
   try {
     const { getDb } = await import('../memory/db');
-    const abertas = getDb().prepare('SELECT phone FROM janelas_resposta WHERE minutos_espera > ?').all(JANELA_MIN_LEAD + 2) as any[];
+    const abertas = getDb().prepare('SELECT phone FROM janelas_resposta WHERE minutos_espera > ?').all(1) as any[];
     for (const j of abertas) {
       if (String(j.phone).includes('@')) continue;
       if (ehDaFuncaoVendas(await fichaDoCRM(j.phone).catch(() => null))) { getDb().prepare('UPDATE janelas_resposta SET minutos_espera = ? WHERE phone = ?').run(JANELA_MIN_LEAD, j.phone); n++; }
     }
-    if (n) console.log(`[orchestrator] ${n} lead(s) que esperavam em janela longa passam a ser respondidos em ${JANELA_MIN_LEAD} min`);
+    if (n) console.log(`[orchestrator] ${n} lead(s) que esperavam em janela longa passam a ser respondidos em ${SEGUNDOS_LEAD} s`);
   } catch (err) { console.error('[orchestrator] encurtar janelas de leads:', (err as Error).message); }
   return n;
 }
 
 export async function processarJanelasVencidas(): Promise<void> {
-  if (_processandoJanelas) {
-    console.log('[orchestrator] ciclo anterior ainda em execução — pulando');
-    return;
-  }
+  // A leitura roda a cada 2 s. Cada conversa é respondida por conta própria (até 4 ao mesmo tempo), para um
+  // atendimento demorado não segurar a resposta de um lead que acabou de escrever.
+  if (_processandoJanelas) return;
   _processandoJanelas = true;
-
   try {
     let vencidas;
-    try {
-      vencidas = janelasVencidas();
-    } catch (err) {
-      console.error('[orchestrator] erro ao ler janelas vencidas:', err);
-      return;
-    }
-    if (!vencidas.length) return;
-
+    try { vencidas = janelasVencidas(); }
+    catch (err) { console.error('[orchestrator] erro ao ler janelas vencidas:', err); return; }
     for (const j of vencidas) {
-      if (_processandoPhones.has(j.phone)) {
-        console.log(`[orchestrator] ${j.phone} já em processamento — ignorando duplicata`);
-        continue;
-      }
+      if (_processandoPhones.has(j.phone)) continue;
+      if (_processandoPhones.size >= 4) break; // as demais ficam para a próxima passada (2 s)
       _processandoPhones.add(j.phone);
-      // Remove ANTES de responder: se a redacao falhar, a janela nao fica presa
-      // repetindo a cada minuto
+      // Remove ANTES de responder: se a redacao falhar, a janela nao fica presa repetindo
       removerJanela(j.phone);
       console.log(`[orchestrator] janela fechada para ${j.phone}`);
-      await responderConversa(j.phone, j.textos || '', getIo, j.wa_name || undefined)
+      responderConversa(j.phone, j.textos || '', getIo, j.wa_name || undefined)
         .catch(err => console.error('[orchestrator] erro ao responder conversa agrupada:', err))
         .finally(() => _processandoPhones.delete(j.phone));
     }
@@ -843,6 +835,15 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
       const ficha = await fichaDoCRM(phone);
       const peloAnuncio = /\bvi (o|seu|um|esse|este|a) (anuncio|propaganda|publicacao|video)\b|\bpelo anuncio\b|\bno anuncio\b/.test(String(textBody || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()) && ficha?.etapa?.codigo !== '11';
       if (ehDaFuncaoVendas(ficha, classification.type) || peloAnuncio) {
+        // Primeira mensagem ao lead: a abertura é texto fixo, então sai NA HORA, sem esperar a IA redigir.
+        // A IA roda em seguida só para registrar na ficha (produto, triagem), sem enviar outra mensagem.
+        let aberturaJaEnviada = false;
+        if (posicaoParaLead(phone, (ficha?.produto as any) || null) === 'ligada' && !(await import('../recepcao')).iaraJaFalouAlgumaVez(phone)) {
+          setSetting('lead_sem_cabecalho:' + phone.replace(/\D/g, ''), '1');
+          const abertura = (await import('../recepcao')).recepcaoLead(generoFinal, displayName, ficha?.produto || ficha?.origem || null);
+          await deliverOrQueue(phone, abertura, JSON.stringify({ funcao: 'vendas', modo: posVendas, regra: 'abertura de lead' }), io, displayName);
+          aberturaJaEnviada = true;
+        }
         const rv0 = await redigirVendas(phone, textBody, historicoConversa, generoFinal);
         const rv = rv0 ? await revisar(rv0, historicoConversa.concat([{ role: 'client', body: textBody }]), ficha?.etapa?.codigo || null) : null;
         if (rv) {
@@ -868,7 +869,9 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
             ? recLead.recepcaoLead(generoFinal, displayName, rv.produto || ficha?.origem || null)
             : recLead.comAberturaDoDia(phone, rv.mensagem, displayName, { lead: true });
           // A abertura de lead é texto fixo: não depende do revisor (só vai para aprovação em treino)
-          if (posVendas === 'treino' || (!primeiraAoLead && (rv.incompleto || precisaOlhar))) {
+          if (aberturaJaEnviada) {
+            console.log(`[vendas] abertura de lead já enviada a ${phone}; ficha atualizada`);
+          } else if (posVendas === 'treino' || (!primeiraAoLead && (rv.incompleto || precisaOlhar))) {
             const id = savePendingApproval(phone, msgLead, ctxVendas);
             io?.emit('pending_approval', { id, phone, draft: msgLead, context: ctxVendas, timestamp: Date.now(), nome: displayName, tipo_contato: 'LEAD (Vendas)' });
             console.log(`[vendas] rascunho de treino para ${phone} (${rv.produto || 'produto ?'} · ${rv.regra || '-'})`);

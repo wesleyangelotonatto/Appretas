@@ -127,7 +127,8 @@ export async function sendMessage(
   // Ritmo humano (4.9): resposta automática a cliente espera um tempo proporcional ao
   // tamanho do texto, como quem está digitando (1,5 s + ~25 ms por letra, até 8 s)
   if (!interno && opts.assinar !== false && process.env.RITMO_HUMANO !== 'false') {
-    await new Promise(r => setTimeout(r, Math.min(8000, 1500 + corpo.length * 25)));
+    // Lead: pausa curta (até 3 s), para a resposta chegar em poucos segundos
+    await new Promise(r => setTimeout(r, semCabecalho ? Math.min(3000, 800 + corpo.length * 12) : Math.min(8000, 1500 + corpo.length * 25)));
   }
   try {
     await postarTexto(phone, corpo);
