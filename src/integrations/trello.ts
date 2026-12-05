@@ -65,9 +65,15 @@ export async function buscarCardPorNomeFlexivel(nome: string): Promise<any | nul
     const partes = limpa(nome).split(/[^a-z]+/).filter(t => t.length >= 3 && !['dos', 'das', 'del'].includes(t));
     if (partes.length < 2) return null;
     const primeiro = partes[0], ultimo = partes[partes.length - 1];
-    const res = await axios.get(`${BASE}/boards/${BOARD_OP()}/cards`, { params: { ...auth(), fields: 'name,desc,dateLastActivity,idList,shortUrl', actions: 'commentCard', actions_limit: 5 } });
+    // Lista por lista (a consulta do quadro inteiro de uma vez era recusada pelo Trello com erro 403)
+    const listas = await axios.get(`${BASE}/boards/${BOARD_OP()}/lists`, { params: auth() });
+    const todos: any[] = [];
+    for (const l of listas.data || []) {
+      const r = await axios.get(`${BASE}/lists/${l.id}/cards`, { params: { ...auth(), fields: 'name,desc,dateLastActivity,idList,shortUrl' } });
+      (r.data || []).forEach((c: any) => todos.push(c));
+    }
     const re = (t: string) => new RegExp('\\b' + t + '\\b');
-    const achados = (res.data || []).filter((c: any) => { const n = limpa(c.name); return re(primeiro).test(n) && re(ultimo).test(n); });
+    const achados = todos.filter((c: any) => { const n = limpa(c.name); return re(primeiro).test(n) && re(ultimo).test(n); });
     if (!achados.length) return null;
     // Mais de um caso com o mesmo nome: fica com o de movimentação mais recente
     achados.sort((a: any, b: any) => String(b.dateLastActivity || '').localeCompare(String(a.dateLastActivity || '')));
