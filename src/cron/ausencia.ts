@@ -28,6 +28,16 @@ export async function cronAusenciaPendentes(): Promise<void> {
         marcarAusenciaEnviada(phone, hojeStr); // limpa a pendência para não sair fora de contexto amanhã
         continue;
       }
+      // O aviso represado só faz sentido se a pessoa AINDA está sem resposta e escreveu nas últimas 12 horas.
+      // Antes saía mesmo com a conversa já respondida ou encerrada dias antes (caso de 05/12).
+      const { getDb } = await import('../memory/db');
+      const ult = getDb().prepare('SELECT role, created_at FROM messages WHERE phone = ? ORDER BY created_at DESC, id DESC LIMIT 1').get(phone) as any;
+      const agoraS = Math.floor(Date.now() / 1000);
+      if (!ult || ult.role !== 'client' || agoraS - Number(ult.created_at) > 12 * 3600) {
+        console.log(`[cron-ausencia] suprimido — ${phone} já foi respondido ou a mensagem é antiga`);
+        marcarAusenciaEnviada(phone, hojeStr);
+        continue;
+      }
       const r = await sendMessage(phone, texto('ausencia.fora_horario', MSG_FORA_HORARIO));
       if (r.status !== 'enviado' && r.status !== 'na_fila') {
         console.log(`[cron-ausencia] não saiu (${r.status}) — ${phone} continua pendente`);

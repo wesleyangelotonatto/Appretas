@@ -185,6 +185,12 @@ export async function processarFilaEnvios(): Promise<void> {
     limparEnviosAntigos();
     const lote = enviosParaTentar(20);
     for (const envio of lote) {
+      // Aviso de "fora do horário" que ficou preso na fila por mais de 1 hora perdeu o sentido: não é reenviado
+      if (/fora do hor[áa]rio de atendimento/i.test(String(envio.corpo || '')) && Math.floor(Date.now() / 1000) - Number(envio.inicio_tentativas || 0) > 3600) {
+        atualizarEnvioFila(envio.id, { status: 'enviado', erro: 'descartado: aviso de ausência vencido' });
+        console.log(`[fila] #${envio.id} descartado: aviso de fora do horário vencido para ${envio.phone}`);
+        continue;
+      }
       try {
         // Registra antes de postar: o eco do WhatsApp pode chegar antes da resposta
         // HTTP e, sem o registro, seria gravado como fala do Wesley
