@@ -276,10 +276,11 @@ export async function createNote(phone: string, note: string): Promise<void> {
     return;
   }
   try {
+    // A API do Waspeed espera "userID" e "text" (com "phone"/"note" a nota era recusada: nenhuma era gravada)
     await axios.post(`${API_URL()}/api/criar-nota/${tokenWaspeed(phone)}`, {
-      phone,
-      note,
-    });
+      userID: String(phone).includes('@g.us') ? String(phone).trim() : String(phone).replace(/\D/g, ''),
+      text: String(note || ''),
+    }, { timeout: 20000 });
   } catch (err: any) {
     console.error('[send] erro ao criar nota:', err?.response?.data || err.message);
   }
