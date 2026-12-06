@@ -85,17 +85,14 @@ function assuntoDoLead(produtoOuOrigem?: string | null): string {
   if (/revis|cedula|financiamento|divida/.test(t)) return 'por causa do financiamento rural';
   return 'pelo nosso anúncio';
 }
-export function recepcaoLead(genero: Genero, nome?: string | null, produtoOuOrigem?: string | null): string {
-  const s = saudacaoDoPeriodo(), n = primeiroNome(nome), trat = genero === 'F' ? 'a senhora' : genero === 'M' ? 'o senhor' : 'você';
-  const abre = `${s}${n ? ', ' + n : ''}!`;
-  const vi = sortear('lead_vi', [
-    `Vi que ${trat} nos chamou ${assuntoDoLead(produtoOuOrigem)}.`,
-    `Recebi o seu contato ${assuntoDoLead(produtoOuOrigem)}.`,
-    `Vi aqui que ${trat} nos procurou ${assuntoDoLead(produtoOuOrigem)}.`,
-  ]);
-  const sou = sortear('lead_sou', ['Sou a Iara, da equipe do Dr. Wesley.', 'Aqui é a Iara, da equipe do Dr. Wesley.', 'Eu sou a Iara, da equipe do Dr. Wesley.']);
-  const pergunta = sortear('lead_pergunta', [`Me conta: ${trat} planta o quê?`, `Me conta, ${trat} planta o quê?`, `Para começar: ${trat} planta o quê?`]);
-  return guardar(`${abre} ${vi} ${sou} ${pergunta}`);
+// Texto definido pelo Dr. Wesley em 06/12 (substitui a abertura com nome e apresentação):
+//   "Boa noite, tudo em paz por aí?
+//    Teve problemas com o Seguro na lavoura ou teria outra dúvida?"
+// A saudação acompanha o período; "Seguro" ou "Proagro" vem do anúncio (sem saber qual, "Seguro ou Proagro").
+export function recepcaoLead(_genero: Genero, _nome?: string | null, produtoOuOrigem?: string | null): string {
+  const t = String(produtoOuOrigem || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const tema = /proagro/.test(t) ? 'o Proagro' : /seguro/.test(t) ? 'o Seguro' : 'o Seguro ou o Proagro';
+  return guardar(`${saudacaoDoPeriodo()}, tudo em paz por aí?\nTeve problemas com ${tema} na lavoura ou teria outra dúvida?`);
 }
 // Mensagem inicial que o WhatsApp Web não conseguiu abrir: mesma abordagem, sem saber qual foi o anúncio
 export function recepcaoLeadDeAnuncio(nome?: string | null): string { return recepcaoLead('N', nome, null); }

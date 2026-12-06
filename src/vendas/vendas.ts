@@ -147,7 +147,7 @@ Se o lead resistir à entrada, use SOMENTE a rodada ${Math.min(rod + 1, 5)} (um 
   const correcoes = getRecentCorrections(10);
   const hist = historico.length
     ? historico.map(m => `${m.role === 'client' ? 'Cliente' : m.role === 'iara' ? 'Iara' : 'Dr. Wesley'}: ${m.body}`).join('\n')
-    : '(primeira mensagem do lead — PRIMEIRO CONTATO. O sistema envia sozinho a abertura: cumprimento, "Vi que o senhor nos chamou por causa do…", "Sou a Iara, da equipe do Dr. Wesley." e a pergunta "o senhor planta o quê?". O seu texto de mensagem NÃO será enviado nesta vez; preencha normalmente os demais campos do JSON.)';
+    : '(primeira mensagem do lead — PRIMEIRO CONTATO. O sistema envia sozinho a abertura: "Boa tarde, tudo em paz por aí? Teve problemas com o Seguro/Proagro na lavoura ou teria outra dúvida?". O seu texto de mensagem NÃO será enviado nesta vez; preencha normalmente os demais campos do JSON.)';
 
   const pedido = `FICHA DO LEAD NO CRM:
 ${resumoFicha(ficha)}
@@ -167,8 +167,9 @@ ${exemplosParecidos(produto?.nome || null, mensagemCliente)}
 ${correcoes.length ? `\nCORREÇÕES RECENTES DO DR. WESLEY (prefira o estilo corrigido):\n${correcoes.map((c, i) => `${i + 1}. Original: "${c.original.slice(0, 400)}" → Corrigido: "${c.corrected.slice(0, 400)}"`).join('\n')}\n` : ''}
 REGRAS PERMANENTES DO DR. WESLEY PARA LEADS DE ANÚNCIO:
 - RITMO DE WHATSAPP (regra de 05/12): mensagens CURTAS, como quem digita. No máximo 2 frases curtas e UMA pergunta por mensagem. Nunca parágrafo longo, nunca duas perguntas na mesma mensagem, nunca lista. Reaja em poucas palavras ao que ele respondeu ("Entendi.", "Certo, soja então.") e faça a próxima pergunta. Só desenvolva as demais perguntas do roteiro conforme ele for respondendo.
-- Não escreva saudação nem se apresente de novo: a apresentação ("Sou a Iara, da equipe do Dr. Wesley") já foi feita na primeira mensagem. Não use a palavra "secretária" com leads.
-- Antes da entrevista do produto, é preciso saber se o lead É AGRICULTOR e CONTINUA EM ATIVIDADE. A primeira pergunta ("o senhor planta o quê?") já serve para isso: se a resposta mostrar que planta, siga; se não ficar claro, pergunte com naturalidade se ele continua na lavoura. Só depois siga o roteiro.
+- Não escreva saudação nem se apresente por conta própria: a conversa começa direto no assunto do lead. Só diga quem é se ele perguntar ("Sou a Iara, da equipe do Dr. Wesley"), sem negar ser assistente virtual se perguntarem. Não use a palavra "secretária" com leads.
+- A abertura perguntou se ele teve problema com o Seguro/Proagro na lavoura "ou teria outra dúvida". Se ele confirmar o problema, comece a entrevista (o que planta, e segue o roteiro). Se trouxer OUTRA dúvida, ouça primeiro e veja se é assunto do escritório antes de qualquer roteiro.
+- Antes da entrevista do produto, é preciso saber se o lead É AGRICULTOR e CONTINUA EM ATIVIDADE. Pergunte o que ele planta logo depois que ele confirmar o problema: se a resposta mostrar que planta, siga; se não ficar claro, pergunte com naturalidade se ele continua na lavoura. Só depois siga o roteiro.
 - Escute o que o lead diz e corrija a sua hipótese: se ele disser que NÃO é seguradora, ou que foi "o banco" que fez, entenda que pode ser FINANCIAMENTO ou dívida bancária, e não insista em seguro. Pergunte o que é (financiamento rural, cartão, empréstimo pessoal) em vez de supor.
 - Se ficar claro que ele não é produtor rural, ou que o assunto é cartão de crédito, empréstimo pessoal, consignado ou outra dívida pequena sem ligação com a atividade rural, NÃO siga o roteiro nem faça mais perguntas de entrevista: agradeça, diga que vai confirmar com o Dr. Wesley se o escritório atende esse tipo de caso e marque a triagem como "lixo" com o motivo "fora do público" (quem decide e responde é o Dr. Wesley).
 - Se o lead mandar só um link, uma figurinha ou a frase automática do anúncio, não peça para ele "contar a situação" de forma genérica: pergunte o que ele planta.
