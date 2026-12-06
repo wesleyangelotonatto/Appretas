@@ -174,11 +174,16 @@ async function pastaDoContatoPeloCRM(phone: string, name: string): Promise<strin
   if (pastasPeloCRM.has(p)) return pastasPeloCRM.get(p)!;
   const url = process.env.CRM_URL, chave = process.env.CRM_API_KEY;
   if (!url || !chave) return null;
-  try {
-    const r = await fetch(url.replace(/\/$/, '') + '/api/integracao/pasta/' + p + '?nome=' + encodeURIComponent(name || ''), { headers: { 'x-api-key': chave }, signal: AbortSignal.timeout(20000) });
-    const j: any = await r.json();
-    if (r.ok && j?.id) { pastasPeloCRM.set(p, j.id); return j.id; }
-  } catch (err) { console.error('[drive] CRM não informou a pasta:', (err as Error).message); }
+  // Três tentativas (o CRM pode estar reiniciando ou ocupado): cair no modo antigo cria pasta duplicada,
+  // que depois precisa ser unificada de madrugada (14 casos em 05/12).
+  for (let tentativa = 1; tentativa <= 3; tentativa++) {
+    try {
+      const r = await fetch(url.replace(/\/$/, '') + '/api/integracao/pasta/' + p + '?nome=' + encodeURIComponent(name || ''), { headers: { 'x-api-key': chave }, signal: AbortSignal.timeout(25000) });
+      const j: any = await r.json();
+      if (r.ok && j?.id) { pastasPeloCRM.set(p, j.id); return j.id; }
+    } catch (err) { console.error(`[drive] CRM não informou a pasta (tentativa ${tentativa}):`, (err as Error).message); }
+    if (tentativa < 3) await new Promise(z => setTimeout(z, 5000 * tentativa));
+  }
   return null;
 }
 
