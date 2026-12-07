@@ -657,11 +657,35 @@
     if (r.erro) { alert(r.erro); return; } document.getElementById('crm-form').hidden = true; addLog('Tarefa criada no CRM: ' + t); }
   async function crmEtapa(sel) { const para = sel.value, e = CRM.etapas.find(x => x.codigo === para);
     // Descartar, fechar e "retornar em" pedem dados próprios (motivo, checklist, data): vão pela ficha
-    if (['02', '11', '12'].includes(para)) { sel.value = CRM.etapa; alert('"' + e.nome + '" pede informações próprias (motivo, checklist ou data). A ficha completa vai abrir para o senhor preencher.'); abrirFicha(); return; }
+    if (para === '02') { sel.value = CRM.etapa; balaoDescartar(e); return; }
+    if (['11', '12'].includes(para)) { sel.value = CRM.etapa; alert('"' + e.nome + '" pede informações próprias (motivo, checklist ou data). A ficha completa vai abrir para o senhor preencher.'); abrirFicha(); return; }
     let d = { para }, r = await crmApi('/api/ficha/' + crmTel() + '/etapa', d);
     if (r.erro && r.podeForcar) { const j = prompt(r.erro + '\n\nPara avançar mesmo assim, escreva a justificativa:'); if (!j) { sel.value = CRM.etapa; return; } d.forcar = true; d.justificativa = j; r = await crmApi('/api/ficha/' + crmTel() + '/etapa', d); }
     if (r.erro) { alert(r.erro); sel.value = CRM.etapa; return; }
     addLog(r.aguardando ? r.mensagem : 'Etapa alterada para ' + e.nome + ' (WhatsApp: ' + r.whatsapp + ')'); carregarEtapasCRM(); crmBar(); }
+  // Balão do descarte: escolhe o motivo num clique (e, se quiser, completa com uma frase pronta), sem abrir a ficha
+  const FRASES_DESCARTE = ['Não planta mais', 'Sem financiamento nem seguro', 'Dívida fora do crédito rural', 'Compra direta com empresa, sem banco', 'Prazo já passou', 'Valor baixo demais', 'Só queria informação', 'Não quis seguir'];
+  let MOTIVOS_PERDA = null;
+  async function balaoDescartar(e) {
+    if (!MOTIVOS_PERDA) { const j = await crmApi('/api/etapas'); MOTIVOS_PERDA = j.motivosPerda || []; }
+    if (!MOTIVOS_PERDA.length) { alert('Não consegui carregar os motivos do CRM. A ficha vai abrir.'); abrirFicha(); return; }
+    const conv = conversations[activePhone] || {}, d = document.getElementById('dlg-descartar');
+    document.getElementById('dd-quem').textContent = nomeENumero(conv.name, activePhone);
+    document.getElementById('dd-motivos').innerHTML = MOTIVOS_PERDA.map((m, i) => `<label class="dd-op"><input type="radio" name="dd-mot" value="${m.id}"${m.exigeDetalhe ? ' data-det="1"' : ''}> ${escHtml(m.nome)}</label>`).join('');
+    document.getElementById('dd-frases').innerHTML = FRASES_DESCARTE.map(f => `<button type="button" class="dd-fr" onclick="ddFrase(this)">${escHtml(f)}</button>`).join('');
+    document.getElementById('dd-det').value = ''; document.getElementById('dd-erro').textContent = '';
+    d.showModal();
+  }
+  function ddFrase(b) { const t = document.getElementById('dd-det'); t.value = (t.value.trim() ? t.value.trim() + '; ' : '') + b.textContent; t.focus(); }
+  async function ddConfirmar(b) {
+    const m = document.querySelector('input[name="dd-mot"]:checked'), det = document.getElementById('dd-det').value.trim(), er = document.getElementById('dd-erro');
+    if (!m) { er.textContent = 'Escolha um motivo.'; return; }
+    if (m.dataset.det && !det) { er.textContent = 'Para "Outro", escreva o motivo ou clique numa frase pronta.'; return; }
+    b.disabled = true; const r = await crmApi('/api/ficha/' + crmTel() + '/etapa', { para: '02', motivo: m.value, detalhe: det }); b.disabled = false;
+    if (r.erro) { er.textContent = r.erro; return; }
+    document.getElementById('dlg-descartar').close();
+    addLog(r.aguardando ? r.mensagem : 'Descartado (' + (m.parentNode.textContent || '').trim() + ')' + (r.whatsapp ? ' — WhatsApp: ' + r.whatsapp : '')); carregarEtapasCRM(); crmBar();
+  }
   async function crmClienteAtivo(b, ligar) {
     if (!ligar && !confirm('Desmarcar como cliente ativo? Ele deixa de receber as mensagens de relacionamento.')) return;
     b.disabled = true; const r = await crmApi('/api/crm/contato/' + crmTel() + '/cliente-ativo', { ligar }); b.disabled = false;
@@ -1723,6 +1747,20 @@
   </div>
 </div>
 
+<dialog id="dlg-descartar" style="border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);padding:18px 20px;width:min(460px,94vw)">
+  <style>#dlg-descartar::backdrop{background:#000a}.dd-op{display:flex;gap:8px;align-items:flex-start;padding:7px 9px;border:1px solid var(--border);border-radius:8px;margin:5px 0;font-size:13px;cursor:pointer}.dd-op:has(input:checked){border-color:var(--blue);background:var(--surface2)}.dd-fr{font-size:11px;padding:4px 8px;margin:3px 3px 0 0;border-radius:12px;border:1px solid var(--border);background:var(--surface2);color:var(--text-muted);cursor:pointer}</style>
+  <div style="font-weight:700;font-size:15px">Descartar: por quê?</div>
+  <div id="dd-quem" style="font-size:12px;color:var(--text-muted);margin-bottom:8px"></div>
+  <div id="dd-motivos"></div>
+  <div style="font-size:12px;color:var(--text-muted);margin-top:10px">Detalhe (opcional) — escreva ou clique numa frase pronta:</div>
+  <div id="dd-frases"></div>
+  <input id="dd-det" maxlength="500" placeholder="Ex.: parou de plantar em 2023" style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text)">
+  <div id="dd-erro" style="color:#f87171;font-size:12px;min-height:16px;margin-top:6px"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">
+    <button type="button" onclick="document.getElementById('dlg-descartar').close()" style="padding:7px 14px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text)">Cancelar</button>
+    <button type="button" onclick="ddConfirmar(this)" style="padding:7px 14px;border-radius:8px;border:0;background:var(--blue);color:#fff;font-weight:600">Descartar</button>
+  </div>
+</dialog>
 <div id="crm-gaveta" hidden style="position:fixed;top:0;right:0;bottom:0;width:min(720px,100vw);background:#0f1419;border-left:1px solid var(--border);z-index:9500;display:flex;flex-direction:column;box-shadow:-8px 0 30px #000a">
   <div style="display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border)"><b style="flex:1">Ficha do CRM</b><a id="crm-gaveta-link" href="#" target="_blank" style="color:var(--blue);font-size:12px">abrir em tela cheia</a><button class="btn" onclick="fecharFicha()">Fechar ✕</button></div>
   <iframe id="crm-gaveta-frame" style="flex:1;border:0;width:100%" title="Ficha do CRM"></iframe>
