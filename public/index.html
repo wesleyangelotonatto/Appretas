@@ -31,6 +31,16 @@
     .conv-list { flex: 1; overflow-y: auto; }
     .conv-item { padding: 12px 16px; border-bottom: 1px solid var(--border); cursor: pointer; transition: background .15s; }
     .conv-item:hover, .conv-item.active { background: var(--surface2); }
+    /* Cores da lista (07/12): verde = não lida; amarelo = aguarda o Dr. Wesley; azul = lead com potencial */
+    .conv-item { border-left: 5px solid transparent; }
+    .conv-item.cor-verde { border-left-color: #25d366; background: rgba(37,211,102,.10); }
+    .conv-item.cor-amarelo { border-left-color: #f5c400; background: rgba(245,196,0,.12); }
+    .conv-item.cor-azul { border-left-color: #3b9eff; background: rgba(59,158,255,.14); }
+    .conv-item .pontos { display: inline-flex; gap: 4px; margin-left: auto; }
+    .conv-item .pontos i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .filtro-cor { display: flex; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+    .filtro-cor button { font-size: 11.5px; padding: 3px 9px; border-radius: 12px; border: 1px solid var(--border); background: none; color: var(--text); cursor: pointer; }
+    .filtro-cor button.on { background: var(--surface2); font-weight: 700; }
     .conv-item .name { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 6px; }
     .conv-item .phone { font-size: 11px; color: var(--text-muted); }
     .conv-item .last-msg { font-size: 12px; color: var(--text-muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -234,6 +244,7 @@
     <div style="padding:8px 12px;border-bottom:1px solid var(--border);display:flex;gap:6px">
       <input id="busca-conv" type="search" placeholder="Pesquisar nome, número ou palavra…" oninput="buscarConversas()" autocomplete="off" style="flex:1;min-width:0;padding:7px 10px;font-size:13px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text)">
     </div>
+    <div class="filtro-cor" id="filtro-cor"></div>
     <div class="conv-list" id="conv-list">
       <div style="padding:16px;color:var(--text-muted);font-size:13px;">Aguardando mensagens...</div>
     </div>
@@ -412,6 +423,7 @@
   // O painel não depende do tempo real para abrir: carrega já e, sem conexão ao vivo, atualiza a cada 20 s
   window.addEventListener('load', () => { loadPendingApprovals(); loadConversations(); });
   setInterval(() => { if (!socket.connected) { loadPendingApprovals(); loadConversations(); } }, 20000);
+  setInterval(() => { if (socket.connected) loadConversations(); }, 120000); // atualiza as cores (lead com potencial) a cada 2 min
 
   // Reconstrói o painel (sessões + mensagens) após conectar/atualizar a página
   async function loadConversations() {
@@ -423,6 +435,7 @@
         conversations[s.phone].name = s.name || s.phone;
         conversations[s.phone].type = s.type || 'DESCONHECIDO';
         conversations[s.phone].status = s.status || 'ativo';
+        conversations[s.phone].potencial = !!s.potencial;
         const novas = (s.messages || []).map(m => ({
           role: m.role, body: m.body, mediaUrl: m.mediaUrl, timestamp: m.timestamp * 1000,
         }));
@@ -498,6 +511,32 @@
     selectConv(phone); buscarConversas();
     if (ts) setTimeout(() => { const q = semAc(document.getElementById('busca-conv').value.trim()); const el = [...document.querySelectorAll('#messages > *')].reverse().find(x => semAc(x.textContent).includes(q)); if (el) { el.scrollIntoView({ block: 'center' }); el.style.outline = '2px solid var(--orange)'; setTimeout(() => { el.style.outline = ''; }, 4000); } }, 300);
   }
+  // ── Cores da lista de conversas ──
+  // verde: última mensagem é do contato e o senhor ainda não abriu a conversa depois dela (neste navegador)
+  // amarelo: aguarda o senhor (rascunho para aprovar, ou a Iara disse que ia repassar/verificar e o senhor ainda não respondeu,
+  //          ou o senhor assumiu a conversa e o contato escreveu por último)
+  // azul: lead que respondeu e tem potencial (produtor rural com problema de banco, dívida, seguro ou Proagro)
+  let filtroCor = '';
+  function vistos() { try { return JSON.parse(localStorage.getItem('iara_vistos') || '{}'); } catch (e) { return {}; } }
+  function marcarVisto(phone) { try { const v = vistos(); v[phone] = Date.now(); localStorage.setItem('iara_vistos', JSON.stringify(v)); } catch (e) {} }
+  const PROMESSA_RE = /repass|encaminh|levar ao dr|passar (tudo |direto )?ao dr|verificar com o dr|confirmar com o dr|ele (vai|ir[áa]) (retornar|responder|analisar|ver)|dar[áa] (o |um )?retorno/i;
+  function coresDe(phone, conv) {
+    const m = conv.messages || [], ult = m[m.length - 1];
+    const cores = [];
+    if (conv.potencial) cores.push('azul');
+    let aguarda = pendingApprovals.some(a => a.phone === phone);
+    if (!aguarda && ult) {
+      const iW = m.map(x => x.role).lastIndexOf('wesley');
+      const depois = m.slice(iW + 1);
+      if (depois.some(x => x.role === 'iara' && PROMESSA_RE.test(x.body || ''))) aguarda = true;
+      if ((conv.status === 'takeover' || conv.status === 'pausado') && ult.role === 'client') aguarda = true;
+    }
+    if (aguarda) cores.push('amarelo');
+    if (ult && ult.role === 'client' && (ult.timestamp || 0) > (vistos()[phone] || 0) && activePhone !== phone) cores.push('verde');
+    return cores;
+  }
+  const COR_HEX = { azul: '#3b9eff', amarelo: '#f5c400', verde: '#25d366' }, COR_NOME = { azul: 'Leads com potencial', amarelo: 'Aguardando você', verde: 'Não lidas' };
+  function filtrarCor(c) { filtroCor = filtroCor === c ? '' : c; renderConvList(); }
   function renderConvList() {
     if (semAc((document.getElementById('busca-conv') || {}).value || '').trim().length >= 2) return; // pesquisa aberta: mantém os resultados
     const list = document.getElementById('conv-list');
@@ -505,14 +544,19 @@
       const aL = a[1].messages[a[1].messages.length-1]?.timestamp || 0;
       const bL = b[1].messages[b[1].messages.length-1]?.timestamp || 0;
       return bL - aL;
-    });
-    list.innerHTML = sorted.map(([phone, conv]) => `
-      <div class="conv-item ${activePhone === phone ? 'active' : ''}" onclick="selectConv(${JSON.stringify(phone).replace(/"/g, '&quot;')})">
-        <div class="name">${escHtml(nomeENumero(conv.name, phone))}${seloContato(phone, conv)}</div>
+    }).map(([phone, conv]) => [phone, conv, coresDe(phone, conv)]);
+    const conta = { azul: 0, amarelo: 0, verde: 0 };
+    sorted.forEach(x => x[2].forEach(c => conta[c]++));
+    const fc = document.getElementById('filtro-cor');
+    if (fc) fc.innerHTML = `<button class="${filtroCor ? '' : 'on'}" onclick="filtrarCor('')">Todas</button>` + ['verde', 'amarelo', 'azul'].map(c =>
+      `<button class="${filtroCor === c ? 'on' : ''}" style="border-color:${COR_HEX[c]}" onclick="filtrarCor('${c}')"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${COR_HEX[c]};margin-right:4px"></i>${COR_NOME[c]} (${conta[c]})</button>`).join('');
+    list.innerHTML = sorted.filter(x => !filtroCor || x[2].includes(filtroCor)).map(([phone, conv, cores]) => `
+      <div class="conv-item ${activePhone === phone ? 'active' : ''} ${cores.length ? 'cor-' + cores[0] : ''}" onclick="selectConv(${JSON.stringify(phone).replace(/"/g, '&quot;')})">
+        <div class="name">${escHtml(nomeENumero(conv.name, phone))}${seloContato(phone, conv)}<span class="pontos">${cores.slice(1).map(c => `<i title="${COR_NOME[c]}" style="background:${COR_HEX[c]}"></i>`).join('')}</span></div>
         <div class="last-msg">${escHtml((conv.messages[conv.messages.length-1]?.body||'').substring(0,60))}</div>
         <div class="status-indicator ${conv.status}">${statusLabel(conv.status)}</div>
       </div>
-    `).join('');
+    `).join('') || '<div style="padding:16px;color:var(--text-muted);font-size:13px">Nenhuma conversa neste filtro.</div>';
   }
 
   function statusLabel(s) {
@@ -533,6 +577,7 @@
 
   function selectConv(phone) {
     activePhone = phone;
+    marcarVisto(phone);
     showAllApprovals = false;
     renderConvList();
     renderMessages();

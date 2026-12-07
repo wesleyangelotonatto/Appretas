@@ -376,7 +376,8 @@ commandRouter.get('/conversa/:phone', (req, res) => {
 });
 
 commandRouter.get('/conversations', (_req, res) => {
-  res.json(getActiveConversations(7));
+  // "potencial": lead que a Iara identificou como produtor rural com problema (aparece em azul no painel)
+  res.json(getActiveConversations(7).map((c: any) => ({ ...c, potencial: getSetting('lead_potencial:' + String(c.phone).replace(/\D/g, '')) === '1' })));
 });
 
 // GET /command/corrections — lista correções salvas para treinamento (edições antes de aprovar)
@@ -744,6 +745,16 @@ commandRouter.post('/responder-agora/:phone', async (req, res) => {
   if (!ult) return res.status(404).json({ erro: 'Este contato não tem mensagem recebida.' });
   acumularNaJanela(phone, String(ult.body || ''), (getSession(phone) as any)?.name || undefined, 1);
   res.json({ ok: true, mensagem: String(ult.body || '').slice(0, 120), respostaEm: 'cerca de 1 a 2 minutos' });
+});
+// Marca (ou desmarca) à mão um lead como "com potencial" (cor azul no painel e entra no relatório das 21h)
+commandRouter.post('/potencial/:phone', async (req, res) => {
+  const phone = String(req.params.phone).replace(/\D/g, '');
+  const pot = req.body?.potencial !== false;
+  const { setSetting } = await import('../memory/db');
+  setSetting('lead_potencial:' + phone, pot ? '1' : '0');
+  const { registrarNaFicha } = await import('../integrations/crm');
+  await registrarNaFicha(phone, { tipo: 'perfil_agro', agricultor: req.body?.agricultor === 'nao' ? 'nao' : 'sim', planta: req.body?.planta || null, problema: req.body?.problema || null, potencial: pot }).catch(() => {});
+  res.json({ ok: true, potencial: pot });
 });
 // Nome do contato escrito à mão (campo ao lado do número): fica fixo e vai para o CRM
 commandRouter.post('/contato/:phone/nome', async (req, res) => {

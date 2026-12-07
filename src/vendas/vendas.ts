@@ -165,6 +165,13 @@ Regras do follow-up: traga algo NOVO e útil (nunca "só passando para saber"), 
 "${mensagemCliente}"`}
 ${exemplosParecidos(produto?.nome || null, mensagemCliente)}
 ${correcoes.length ? `\nCORREÇÕES RECENTES DO DR. WESLEY (prefira o estilo corrigido):\n${correcoes.map((c, i) => `${i + 1}. Original: "${c.original.slice(0, 400)}" → Corrigido: "${c.corrected.slice(0, 400)}"`).join('\n')}\n` : ''}
+OBJETIVO DA CONVERSA COM O LEAD (regra de 07/12, vale acima do roteiro de entrevista):
+1) Descobrir se ele é AGRICULTOR / PRODUTOR RURAL (o que planta, se continua na lavoura).
+2) Descobrir se teve QUALQUER problema com banco, dívida, financiamento, seguro ou Proagro.
+3) Sabendo que é produtor rural E que tem um problema desses, PARE a entrevista e já tente marcar uma LIGAÇÃO ou ATENDIMENTO com o Dr. Wesley: diga em uma frase que pelo que ele contou vale o Dr. Wesley conversar com ele, e pergunte qual o melhor dia e horário para a ligação (ou se pode ser agora). Não faça mais perguntas de roteiro antes disso; os detalhes o Dr. Wesley pega na ligação. Sugira a etapa "04".
+4) LEAD FRIO também interessa: mesmo que ele não tenha problema agora ou não queira seguir, antes de encerrar descubra se é agricultor e o que planta (uma pergunta), para o escritório poder oferecer outros serviços no futuro.
+Textos sempre CURTOS, perguntas CURTAS.
+
 REGRAS PERMANENTES DO DR. WESLEY PARA LEADS DE ANÚNCIO:
 - RITMO DE WHATSAPP (regra de 05/12): mensagens CURTAS, como quem digita. No máximo 2 frases curtas e UMA pergunta por mensagem. Nunca parágrafo longo, nunca duas perguntas na mesma mensagem, nunca lista. Reaja em poucas palavras ao que ele respondeu ("Entendi.", "Certo, soja então.") e faça a próxima pergunta. Só desenvolva as demais perguntas do roteiro conforme ele for respondendo.
 - Não escreva saudação nem se apresente por conta própria: a conversa começa direto no assunto do lead. Só diga quem é se ele perguntar ("Sou a Iara, da equipe do Dr. Wesley"), sem negar ser assistente virtual se perguntarem. Não use a palavra "secretária" com leads.
@@ -190,6 +197,7 @@ Responda SOMENTE com um JSON, sem markdown:
  "objecao": null ou {"codigo": "ex.: 5.1, 5.16, OB-C", "resumo": "a objeção com as palavras dele", "resposta": "como você respondeu", "superada": true ou false},
  "indicios": {"<tese do produto>": "sim" | "nao" | "nao_sabe"} — só quando o lead deu informação sobre a tese (ex.: no leilão: intimação pessoal, valor da avaliação, bem de família, pequena propriedade); {} se nenhum,
  "negociacao": null ou {"rodada": número da rodada da escada usada NESTA mensagem (1 a 5), "forma_aceita": "ex.: cartão 10x, boleto 10x, 1º vencimento após o protocolo" — só se o lead ACEITOU agora uma forma de pagamento, senão null},
+ "perfil": {"agricultor": "sim" | "nao" | "nao_sabe", "planta": "o que planta, ou null", "problema": "o problema com banco, dívida, seguro ou Proagro em 1 linha, ou null", "potencial": true ou false (true só se é produtor rural E relatou um problema desses)},
  "triagem": {"veredito": "lead" | "lixo" | "indefinido", "motivo": "uma frase curta"} — julgue pelo que a PESSOA escreveu ou falou na conversa inteira:
    "lead" = mostrou ser público-alvo com interesse real (produtor rural, ou alguém falando por ele, que relatou um problema ligado aos nossos serviços: seguro agrícola ou de máquina, Proagro, dívida/financiamento rural, leilão de imóvel rural) ou respondeu de forma coerente a alguma pergunta do roteiro;
    "lixo" = só mandou coisas desconexas, sem relação com o anúncio nem com o público-alvo (brincadeira, propaganda, assunto de outra área sem ligação com o campo, mensagem sem sentido, clique por engano declarado);
@@ -218,6 +226,12 @@ Responda SOMENTE com um JSON, sem markdown:
     }
   }
   // Triagem (lead de verdade x lixo): o CRM só etiqueta depois de "lead" e exclui quem for "lixo"
+  // Perfil do lead (agricultor? problema? potencial?): alimenta o banco de contatos do agro e o painel
+  if (!toque && !sim && j?.perfil && typeof j.perfil === 'object' && ['sim', 'nao'].includes(String(j.perfil.agricultor))) {
+    const pf = { agricultor: String(j.perfil.agricultor), planta: j.perfil.planta ? String(j.perfil.planta).slice(0, 120) : null, problema: j.perfil.problema ? String(j.perfil.problema).slice(0, 300) : null, potencial: j.perfil.potencial === true && String(j.perfil.agricultor) === 'sim' && !!j.perfil.problema };
+    registrarNaFicha(phone, { tipo: 'perfil_agro', ...pf }).catch(() => {});
+    try { setSetting('lead_potencial:' + phone.replace(/\D/g, ''), pf.potencial ? '1' : '0'); } catch { /* segue */ }
+  }
   const tri = j?.triagem && typeof j.triagem === 'object' ? String(j.triagem.veredito || '') : '';
   if (!toque && !sim && (tri === 'lead' || tri === 'lixo')) registrarNaFicha(phone, { tipo: 'triagem', veredito: tri, motivo: String(j.triagem.motivo || '').slice(0, 300), mensagem: String(mensagemCliente || '').slice(0, 300) }).catch(() => {});
   const etapa = j?.etapa_sugerida && /^\d{2}$/.test(String(j.etapa_sugerida)) ? String(j.etapa_sugerida) : null;
