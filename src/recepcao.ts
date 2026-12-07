@@ -144,8 +144,11 @@ export function comAberturaDoDia(phone: string, texto: string, nome?: string | n
 }
 
 // A Iara já escreveu alguma vez para este contato?
+// "Já houve conversa do escritório com este contato?" — vale a Iara OU o Dr. Wesley. A abertura fixa de lead
+// ("tudo em paz por aí?") só serve para quem NUNCA recebeu resposta nossa; quem já vinha conversando com o
+// Dr. Wesley recebe resposta redigida pelo contexto (correção de 07/12: abertura saiu no meio de conversa).
 export function iaraJaFalouAlgumaVez(phone: string): boolean {
-  try { return !!getDb().prepare("SELECT 1 FROM messages WHERE phone = ? AND role = 'iara' LIMIT 1").get(phone); } catch { return true; }
+  try { return !!getDb().prepare("SELECT 1 FROM messages WHERE phone = ? AND role IN ('iara', 'wesley') LIMIT 1").get(phone); } catch { return true; }
 }
 
 // Formas de falar do prazo de retorno (substituem a frase única de antes)

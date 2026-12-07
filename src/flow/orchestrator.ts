@@ -592,7 +592,11 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     // - Se sua última mensagem nessa conversa é mais recente que a da Iara → conversa é dele
     // - Se ele respondeu este contato há menos de MINUTOS_ATIVIDADE_WESLEY → está atendendo ele
     // Check por conversa (não global): Wesley em outra conversa não bloqueia outros atendimentos.
-    if (!calibrando && (wesleyFoiOUltimoAResponder(phone) || houveRespostaDeWesley(MINUTOS_ATIVIDADE_WESLEY, phone))) {
+    // "Responder agora" (ordem expressa do Dr. Wesley pelo painel): vale por 10 min e passa por cima da regra
+    // "a conversa é dele", que existe para a Iara não entrar sozinha onde ele está atendendo.
+    const ordemDeResponder = Date.now() - Number(getSetting('responder_agora:' + phone.replace(/\D/g, '')) || 0) < 10 * 60000;
+    if (ordemDeResponder) setSetting('responder_agora:' + phone.replace(/\D/g, ''), null);
+    if (!calibrando && !ordemDeResponder && (wesleyFoiOUltimoAResponder(phone) || houveRespostaDeWesley(MINUTOS_ATIVIDADE_WESLEY, phone))) {
       console.log(`[orchestrator] janela expirou mas Wesley é o dono de ${phone} — nenhuma ação`);
       return;
     }
@@ -1040,7 +1044,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
       // Primeira resposta do dia a este contato: cumprimenta pelo período e se apresenta antes do recado
       draft = (await import('../recepcao')).comAberturaDoDia(phone, draft, contact?.name || displayName || session?.name);
       // Re-checa Wesley logo antes de enviar: ele pode ter respondido enquanto a IA processava
-      if (!modoCalibragem() && (wesleyFoiOUltimoAResponder(phone) || houveRespostaDeWesley(MINUTOS_ATIVIDADE_WESLEY, phone))) {
+      if (!modoCalibragem() && !ordemDeResponder && (wesleyFoiOUltimoAResponder(phone) || houveRespostaDeWesley(MINUTOS_ATIVIDADE_WESLEY, phone))) {
         console.log(`[orchestrator] rascunho pronto mas Wesley respondeu durante o processamento — descartando para ${phone}`);
         return;
       }

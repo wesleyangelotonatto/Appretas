@@ -743,6 +743,7 @@ commandRouter.post('/responder-agora/:phone', async (req, res) => {
   const { getDb, acumularNaJanela, getSession } = await import('../memory/db');
   const ult = getDb().prepare("SELECT body FROM messages WHERE phone = ? AND role = 'client' ORDER BY created_at DESC, id DESC LIMIT 1").get(phone) as any;
   if (!ult) return res.status(404).json({ erro: 'Este contato não tem mensagem recebida.' });
+  (await import('../memory/db')).setSetting('responder_agora:' + phone, String(Date.now()));
   acumularNaJanela(phone, String(ult.body || ''), (getSession(phone) as any)?.name || undefined, 1);
   res.json({ ok: true, mensagem: String(ult.body || '').slice(0, 120), respostaEm: 'cerca de 1 a 2 minutos' });
 });
