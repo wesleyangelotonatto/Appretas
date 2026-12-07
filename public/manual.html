@@ -14,7 +14,7 @@ input{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--bo
 <header><a href="/">← Painel da Iara</a><h1>Manual da Iara</h1></header>
 <main>
 <input id="busca" placeholder="Procurar no manual (ex.: pausar, rascunho, follow-up)" oninput="filtrar(this.value)">
-<nav class="indice"><a href="#ideia">Em uma frase</a><a href="#topo">Botões do topo</a><a href="#conversa">Dentro de uma conversa</a><a href="#aprovar">Respostas para aprovar</a><a href="#vendas">Função Vendas</a><a href="#followup">Follow-up automático</a><a href="#avisos">Avisos de audiência e prazo</a><a href="#textos">Textos</a><a href="#login">Login e senha</a><a href="#seguranca">O que a Iara nunca faz</a></nav>
+<nav class="indice"><a href="#ideia">Em uma frase</a><a href="#topo">Botões do topo</a><a href="#conversa">Dentro de uma conversa</a><a href="#aprovar">Respostas para aprovar</a><a href="#vendas">Função Vendas</a><a href="#etiquetas">Etiquetas</a><a href="#followup">Follow-up automático</a><a href="#avisos">Avisos de audiência e prazo</a><a href="#textos">Textos</a><a href="#login">Login e senha</a><a href="#seguranca">O que a Iara nunca faz</a></nav>
 
 <section id="ideia"><h2>Em uma frase</h2>
 <p>A Iara é a secretária virtual do escritório no WhatsApp: responde clientes e leads, guarda documentos no Drive, avisa de prazos e audiências e prepara tudo para o senhor decidir. Tudo o que ela faz aparece neste painel e no CRM.</p></section>
@@ -58,6 +58,33 @@ input{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--bo
 <dt>Enviar provas</dt><dd>A Iara só <b>oferece</b> decisões de casos parecidos. Se o lead aceitar e o senhor aprovar, nasce a tarefa "Enviar provas ao lead" no CRM, para o senhor mandar.</dd>
 <dt>Placar do treino</dt><dd>Quantos rascunhos o senhor aprovou sem mexer, por produto e etapa. Referência para sair do treino: 90% sem edição em 50 rascunhos. Lá também dá para comparar o que a Iara diria com o que foi respondido em conversas antigas.</dd>
 </dl></section>
+
+<section id="etiquetas"><h2>Etiquetas: o que é cada uma e quem fica nela</h2>
+<p>As etiquetas respondem a <b>duas perguntas diferentes</b>. As <b>numeradas</b> dizem em que ponto está a negociação: o contato só tem uma por vez. As <b>de perfil e de origem</b> dizem quem é a pessoa e de onde veio: convivem com qualquer etapa e não saem quando a etapa muda.</p>
+<h3>Etapas da negociação (uma por vez)</h3><dl>
+<dt>01 Novo Lead</dt><dd>Lead de anúncio que a Iara já verificou e está entrevistando. Função: concluir a entrevista inicial (é agricultor? qual o problema?).</dd>
+<dt>02 descartado</dt><dd><b>Só quem conversou e foi avaliado</b>, e o caso não vai adiante. Sempre com o motivo na ficha. Dois grupos principais: <b>não é agricultor</b> (não contatar mais) e <b>agricultor sem caso viável agora</b> (recebe também "AGRO sem Processo" e continua no relacionamento para outros produtos). Lead frio que nunca respondeu <b>não</b> vem para cá.</dd>
+<dt>03 Agendado</dt><dd>Tem ligação ou atendimento com o Dr. Wesley com dia e hora marcados.</dd>
+<dt>04 Agendar/Ligar/Reunir</dt><dd>Agricultor com problema identificado; falta marcar o horário da ligação ou reunião.</dd>
+<dt>05 Aguard. Docs</dt><dd>Já conversou e ficou de mandar os documentos.</dd>
+<dt>06 Em análise</dt><dd>Documentos recebidos; o Dr. Wesley está analisando.</dd>
+<dt>07 Analisado - fechar</dt><dd>Caso analisado e viável; falta enviar a proposta e os honorários.</dd>
+<dt>08 Proposta Enviada</dt><dd>Proposta enviada; aguardando a resposta.</dd>
+<dt>09 Decidindo</dt><dd>Recebeu a proposta e está pensando. Segue a cadência de retorno.</dd>
+<dt>10 Contrato/Procuração</dt><dd>Aceitou; falta devolver contrato e procuração assinados.</dd>
+<dt>11 Fechado</dt><dd>Contrato, procuração e entrada confirmados. Virou cliente.</dd>
+<dt>12 Retornar em</dt><dd>Pediu para voltarmos a falar numa data certa. A data fica na ficha.</dd>
+<dt>13 Sem resposta</dt><dd><b>Lead frio</b>: nunca respondeu ou parou de responder. Ainda pode ser agricultor; recebe mensagem de relacionamento a cada 4 meses.</dd>
+</dl>
+<h3>Perfil (quem é a pessoa)</h3><dl>
+<dt>AGRO sem Processo</dt><dd>É agricultor/produtor rural e não é cliente. A Iara coloca sozinha quando descobre na conversa. É o <b>banco de contatos do agro</b>: para oferecer outro produto, filtre por ela.</dd>
+<dt>Clientes Processos ativos</dt><dd>Cliente com processo em andamento: todos os da planilha (conferidos todo dia) e quem pergunta pelo processo. Recebem o convite ao grupo anti-golpe uma vez.</dd>
+</dl>
+<h3>Origem (de onde veio)</h3><dl>
+<dt>Tráfego · ADS Proagro e demais etiquetas de anúncio</dt><dd>Mostram por qual campanha o contato chegou. Servem para medir os anúncios; não mudam com a etapa.</dd>
+</dl>
+<h3>Quem fica sem etiqueta</h3><p>Engano, vendedor, curioso que só mandou mensagens desconexas: sai do funil e fica sem etiqueta. Exemplos de leitura: "02 descartado" + "AGRO sem Processo" = agricultor que não serviu para esta ação, mas serve para outras; "02 descartado" sem "AGRO" = não é agricultor.</p>
+</section>
 
 <section id="followup"><h2>Follow-up automático</h2><dl>
 <dt>Para que serve</dt><dd>Retomar leads que pararam de responder, com frases prontas (as do plano), na etapa em que estão.</dd>
