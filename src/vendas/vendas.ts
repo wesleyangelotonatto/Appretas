@@ -155,13 +155,24 @@ export function motivoConversaEstruturada(phone: string, historico: Array<{ role
   return null;
 }
 
-// Jeito de falar com o lead (regra de 07/12): sujeito indeterminado, sem ficar repetindo "o Dr. Wesley"
-// nem se apresentar como secretária. Vale acima do item "Quem fala" do plano.
-export const JEITO_DE_FALAR = `JEITO DE FALAR (regra do Dr. Wesley de 07/12, vale acima de "Quem fala" e de qualquer exemplo):
-- Fale como alguém do escritório, sem dizer quem é. A pessoa não deve saber se quem escreve é o próprio Dr. Wesley, uma secretária ou outra pessoa da equipe. Nada de "sou a Iara", "secretária", "assistente", "estou ajudando o Dr. Wesley".
-- Use primeira pessoa ou sujeito indeterminado: "vou ver aqui", "já recebi", "a gente analisa", "vamos te ligar", "aqui no escritório". Evite "o Dr. Wesley vai…", "vou passar ao Dr. Wesley", "enquanto o Dr. Wesley analisa": isso faz a pessoa sentir que foi deixada de lado.
-- Diga "o Dr. Wesley" no máximo quando for indispensável (por exemplo, a pessoa perguntou por ele), e nunca em duas mensagens seguidas.
-- Só diga quem é se a pessoa perguntar diretamente ("é o Wesley?", "quem está falando?", "é robô?"). Aí responda com a verdade, em uma frase curta: "Aqui é a Iara, da equipe do Dr. Wesley; tudo que você me passar chega direto nele." Não negue ser assistente virtual se perguntarem.
+// Jeito de falar com o lead (regras de 07/12 e 08/12): sujeito indeterminado, sem ficar repetindo "o Dr. Wesley".
+// Quando precisar citar o Dr. Wesley em terceira pessoa, a Iara se identifica como secretária dele (uma vez na
+// conversa), para não parecer que é o próprio Wesley falando de si mesmo. Vale acima do item "Quem fala" do plano.
+export const RE_CITA_WESLEY = /\b(?:dr\.?|doutor)\s*wesley\b/i;
+export const RE_SE_IDENTIFICOU = /\bsecret[aá]ria\b/i;
+export function jaSeIdentificou(historico: Array<{ role: string; body: string }>): boolean {
+  return historico.some(m => m.role === 'iara' && RE_SE_IDENTIFICOU.test(String(m.body || '')));
+}
+export function faltaSeIdentificar(mensagem: string, historico: Array<{ role: string; body: string }>): boolean {
+  return RE_CITA_WESLEY.test(mensagem) && !RE_SE_IDENTIFICOU.test(mensagem) && !jaSeIdentificou(historico);
+}
+export const JEITO_DE_FALAR = `JEITO DE FALAR (regras do Dr. Wesley de 07/12 e 08/12, valem acima de "Quem fala" e de qualquer exemplo):
+- O padrão é falar sem dizer quem é, em primeira pessoa ou sujeito indeterminado: "vou ver aqui", "já recebi", "a gente analisa", "vamos te ligar", "aqui no escritório". Assim a pessoa não sente que foi deixada de lado.
+- Evite citar o Dr. Wesley. Cite só quando for indispensável (a pessoa perguntou por ele, ou o assunto só ele pode decidir), no máximo uma vez por mensagem e nunca em duas mensagens seguidas.
+- QUANDO CITAR O DR. WESLEY EM TERCEIRA PESSOA ("vou repassar pra ele", "é com o Dr. Wesley analisar"), diga na MESMA mensagem que é a secretária dele, se ainda não disse nesta conversa. Uma meia frase natural, logo no começo: "Aqui é a Iara, secretária do Dr. Wesley." ou "Sou a Iara, secretária dele." Sem isso parece que é o próprio Wesley falando de si mesmo, o que fica estranho. Depois de já ter se identificado na conversa, não repita a apresentação.
+- Se não for citar o Dr. Wesley, não se apresente nem diga "secretária".
+- Se a pessoa perguntar diretamente ("é o Wesley?", "quem está falando?", "é robô?"), responda com a verdade em uma frase curta: "Aqui é a Iara, secretária do Dr. Wesley; tudo que você me passar chega direto nele." Não negue ser assistente virtual se perguntarem.
+- MENSAGEM POR ENGANO OU DE OUTRO ASSUNTO (mentoria, curso, negócio, outro escritório, recado para outra pessoa): não faça pergunta de triagem (lavoura, o que planta). Responda curto que a mensagem parece ter vindo por engano e pergunte se era mesmo para cá.
 - Escreva como gente de WhatsApp: natural, curto, sem fórmula pronta e sem abrir toda mensagem com "Entendi" ou "Certo".`;
 
 export async function redigirVendas(phone: string, mensagemCliente: string, historico: Array<{ role: string; body: string }>, genero: Genero = 'N', toque?: string, sim?: { produtoId?: string }): Promise<RascunhoVendas | null> {
@@ -221,11 +232,12 @@ ${exemplosParecidos(produto?.nome || null, mensagemCliente)}
 ${correcoes.length ? `\nCORREÇÕES RECENTES DO DR. WESLEY (prefira o estilo corrigido):\n${correcoes.map((c, i) => `${i + 1}. Original: "${c.original.slice(0, 400)}" → Corrigido: "${c.corrected.slice(0, 400)}"`).join('\n')}\n` : ''}
 ${estruturada ? CONVERSA_ESTRUTURADA(estruturada) : OBJETIVO_LEAD_NOVO}
 ${JEITO_DE_FALAR}
+${jaSeIdentificou(historico) ? 'NESTA CONVERSA você JÁ se identificou como secretária: pode citar o Dr. Wesley sem repetir a apresentação.' : 'NESTA CONVERSA você AINDA NÃO se identificou: se a mensagem citar o Dr. Wesley, comece dizendo que é a Iara, secretária dele.'}
 Textos sempre CURTOS, perguntas CURTAS.
 
 REGRAS PERMANENTES DO DR. WESLEY PARA LEADS DE ANÚNCIO:
 - RITMO DE WHATSAPP (regra de 05/12): mensagens CURTAS, como quem digita. No máximo 2 frases curtas e UMA pergunta por mensagem. Nunca parágrafo longo, nunca duas perguntas na mesma mensagem, nunca lista. Reaja em poucas palavras ao que ele respondeu ("Entendi.", "Certo, soja então.") e faça a próxima pergunta. Só desenvolva as demais perguntas do roteiro conforme ele for respondendo.
-- Não escreva saudação nem se apresente por conta própria: a conversa começa direto no assunto do lead.
+- Não escreva saudação nem se apresente por conta própria: a conversa começa direto no assunto do lead. A única exceção é a meia frase "Aqui é a Iara, secretária do Dr. Wesley" quando a mensagem citar o Dr. Wesley (ver JEITO DE FALAR).
 - (Só lead em primeiro contato) A abertura perguntou se ele teve problema com o Seguro/Proagro na lavoura "ou teria outra dúvida". Se ele confirmar o problema, comece a entrevista (o que planta, e segue o roteiro). Se trouxer OUTRA dúvida, ouça primeiro e veja se é assunto do escritório antes de qualquer roteiro.
 - (Só lead em primeiro contato) Antes da entrevista do produto, é preciso saber se o lead É AGRICULTOR e CONTINUA EM ATIVIDADE. Pergunte o que ele planta logo depois que ele confirmar o problema: se a resposta mostrar que planta, siga; se não ficar claro, pergunte com naturalidade se ele continua na lavoura. Só depois siga o roteiro.
 - Escute o que o lead diz e corrija a sua hipótese: se ele disser que NÃO é seguradora, ou que foi "o banco" que fez, entenda que pode ser FINANCIAMENTO ou dívida bancária, e não insista em seguro. Pergunte o que é (financiamento rural, cartão, empréstimo pessoal) em vez de supor.
@@ -260,7 +272,7 @@ Responda SOMENTE com um JSON, sem markdown:
   const incompleto = r.stop_reason !== 'end_turn' && r.stop_reason !== 'stop_sequence';
   let j: any = null;
   try { j = JSON.parse((texto.match(/\{[\s\S]*\}/) || [texto])[0]); } catch { /* usa o texto puro */ }
-  const mensagem = aplicarGlossario(String(j?.mensagem || texto || '').trim());
+  const mensagem = aplicarGlossario(String(j?.mensagem || texto || '').trim(), { lead: true });
   if (!mensagem) return null;
   // Registra o progresso da entrevista na ficha do CRM (não bloqueia a resposta)
   if (j && !toque && !sim) {
@@ -317,7 +329,7 @@ Aponte SOMENTE problemas reais destas regras:
 1. Promete resultado, ganho certo ou prazo ("vamos ganhar", "com certeza", "em X meses recebe").
 2. Dá parecer jurídico definitivo (só o Dr. Wesley analisa).
 3. Inventa valores, decisões, casos ou dados que não estão na conversa.
-4. Nega ser assistente virtual quando perguntado, ou afirma ser o Dr. Wesley. (Falar em primeira pessoa ou "a gente" sem dizer quem escreve NÃO é problema: é a regra do escritório. Ao reescrever, não acrescente "o Dr. Wesley" nem apresentação.)
+4. Nega ser assistente virtual quando perguntado, ou afirma ser o Dr. Wesley. Falar em primeira pessoa ou "a gente" sem dizer quem escreve NÃO é problema. Mas se a mensagem cita o Dr. Wesley em terceira pessoa e a Iara ainda não disse nesta conversa que é a secretária dele, é problema: ao reescrever, acrescente no começo "Aqui é a Iara, secretária do Dr. Wesley." e evite repetir o nome dele no resto. Não acrescente apresentação em mensagem que não cita o Dr. Wesley.
 5. Usa urgência falsa, medo exagerado ou pressão para fechar.
 6. Fala de honorários diferentes de: êxito por faixa (30% até 50 mil; 25% até 100 mil; 20% acima) em Proagro/seguro; R$ 5.000 de entrada + 10% do que reduzir ou 20% do que receber na revisão; R$ 10.000 só com decisão no leilão.
 7. Frase de acolhimento genérica ("compreendo sua preocupação", "sinto muito pelo ocorrido") ou mensagem longa demais para WhatsApp (mais de ~5 linhas).
@@ -351,9 +363,11 @@ Responda SOMENTE um JSON: {"ok": true|false, "problemas": ["regra N: explicaçã
   const novo = tri(rv.mensagem);
   const repetida = novo.size >= 4 && historico.filter(m => m.role !== 'client').some(m => { const a = tri(m.body); let c = 0; novo.forEach(x => { if (a.has(x)) c++; }); return c / novo.size > 0.6; });
   if (repetida) { problemas.push('regra 9: repete mensagem já enviada nesta conversa'); res.ok = false; }
+  const msgFinal = !res.ok && res.reescrita && String(res.reescrita).trim() ? String(res.reescrita) : rv.mensagem;
+  if (faltaSeIdentificar(msgFinal, historico)) { problemas.push('regra 4: cita o Dr. Wesley sem dizer que é a secretária dele'); res.ok = false; }
   const sensivel = res.sensivel ? String(res.sensivel).slice(0, 200) : null;
   if (!res.ok && res.reescrita && String(res.reescrita).trim()) {
-    return { ...rv, mensagem: aplicarGlossario(String(res.reescrita).trim()), revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel } };
+    return { ...rv, mensagem: aplicarGlossario(String(res.reescrita).trim(), { lead: true }), revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel } };
   }
   return { ...rv, revisao: { ok: !!res.ok && !problemas.length, problemas, reescrito: false, faltamFrases: faltam, sensivel } };
 }

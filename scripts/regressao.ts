@@ -221,6 +221,16 @@ async function main() {
   confere('ficha com ligação → sem entrevista', !!motivoConversaEstruturada('5544970000016', [], 'Oi', { ligacoesENotas: [{ tipo: 'ligacao', autor: 'Wesley' }] } as any));
   confere('regra de falar sem se apresentar está no pedido', /sujeito indeterminado/.test(JEITO_DE_FALAR) && /secretária/.test(JEITO_DE_FALAR));
 
+  console.log('Cita o Dr. Wesley → diz que é a secretária (08/12)');
+  const vv = await import('../src/vendas/vendas');
+  const { aplicarGlossario } = await import('../src/persona');
+  confere('cita o Dr. Wesley sem se identificar → falta', vv.faltaSeIdentificar('Vou repassar sua dúvida ao Dr. Wesley e já te retorno.', [H('client', 'oi')]));
+  confere('cita o Dr. Wesley e se identifica na mesma mensagem → ok', !vv.faltaSeIdentificar('Aqui é a Iara, secretária do Dr. Wesley. Vou repassar pra ele e já te retorno.', []));
+  confere('já se identificou antes na conversa → pode citar sem repetir', !vv.faltaSeIdentificar('Vou confirmar com o Dr. Wesley e te retorno.', [H('iara', 'Bom dia! Aqui é a Iara, secretária do Dr. Wesley.')]));
+  confere('não cita o Dr. Wesley → não precisa se identificar', !vv.faltaSeIdentificar('Recebi os documentos, vou olhar aqui.', []));
+  confere('lead: identificação no começo não é apagada nem vira negrito', aplicarGlossario('Aqui é a Iara, secretária do Dr. Wesley. Vou repassar pra ele.', { lead: true }) === 'Aqui é a Iara, secretária do Dr. Wesley. Vou repassar pra ele.');
+  confere('cliente: comportamento antigo mantido (apresentação repetida é removida)', !/secretária/.test(aplicarGlossario('Aqui é a Iara, secretária do Dr. Wesley. Vou verificar.')));
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });
