@@ -111,6 +111,59 @@ function resumoFicha(f: FichaCRM | null): string {
   ].filter(Boolean).join('\n');
 }
 
+const OBJETIVO_LEAD_NOVO = `OBJETIVO DA CONVERSA COM O LEAD (regra de 07/12, vale acima do roteiro de entrevista):
+1) Descobrir se ele é AGRICULTOR / PRODUTOR RURAL (o que planta, se continua na lavoura).
+2) Descobrir se teve QUALQUER problema com banco, dívida, financiamento, seguro ou Proagro.
+3) Sabendo que é produtor rural E que tem um problema desses, PARE a entrevista e já tente marcar uma LIGAÇÃO ou ATENDIMENTO com o Dr. Wesley: diga em uma frase que pelo que ele contou vale o Dr. Wesley conversar com ele, e pergunte qual o melhor dia e horário para a ligação (ou se pode ser agora). Não faça mais perguntas de roteiro antes disso; os detalhes o Dr. Wesley pega na ligação. Sugira a etapa "04".
+4) LEAD FRIO também interessa: mesmo que ele não tenha problema agora ou não queira seguir, antes de encerrar descubra se é agricultor e o que planta (uma pergunta), para o escritório poder oferecer outros serviços no futuro.
+5) ETAPA A SUGERIR (regra das etiquetas, 07/12): "02" (descartado) só para quem CONVERSOU e ficou claro que não é agricultor, ou que é agricultor mas sem caso viável agora; nunca "02" para quem apenas não respondeu ou respondeu pouco (esse é lead frio: fica como está e o sistema leva a "13 Sem resposta"). Ser agricultor é registrado no campo "perfil", não na etapa.`;
+
+// Conversa já estruturada: sem entrevista de primeiro contato
+function CONVERSA_ESTRUTURADA(motivo: string): string {
+  return `CONVERSA JÁ ESTRUTURADA (${motivo}). Regra do Dr. Wesley de 07/12, vale acima do roteiro e do POP:
+- NÃO faça a entrevista de primeiro contato: não pergunte se é agricultor, o que planta, se continua na lavoura, quantos hectares, nem "qual foi o problema". Isso já é sabido pela conversa com o escritório e pelos documentos.
+- Responda ao que a pessoa disse agora e siga o que já foi combinado (documentos, ligação, próximo passo). Se ela mandou documento, confirme o que chegou; se prometeu mandar, agradeça e combine sem pressão.
+- Só pergunte algo se for indispensável para o próximo passo combinado, e no máximo uma pergunta. Se não há nada a perguntar, não pergunte.
+- No JSON, "perfil" e "respostas" podem ficar vazios ({} e "nao_sabe"); "triagem" é "lead".`;
+}
+
+// Conversa já estruturada (regra de 07/12, 2ª parte): o Dr. Wesley já falou com a pessoa, ela já mandou
+// documento ou prometeu mandar, ou a ficha já tem ligação, nota da equipe ou envio do escritório.
+// Nesses casos NÃO se faz a entrevista de primeiro contato (se é agricultor, o que planta etc.):
+// pelo documento e pela conversa com o Dr. Wesley isso já é sabido. Mesma noção de "já em conversa"
+// da abertura de lead (recepcao.ts motivoSemAberturaDeLead), mas sem contar as falas da própria Iara,
+// que existem em qualquer lead depois da primeira mensagem.
+const RE_PROMETEU_DOCUMENTO = /\b(vou|vamos|irei|posso|consigo)\s+(te\s+|lhe\s+)?(mandar|enviar|passar|providenciar|tirar|pegar|buscar|levar)\b|\b(mando|envio|passo|levo)\s+(amanh|hoje|depois|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|semana|logo|mais tarde|[aà] noite|de noite)|\bpedi\s+(os\s+|o\s+|as\s+|a\s+)?(documento|papel|papeis|papéis|extrato|contrato|laudo)/i;
+export function motivoConversaEstruturada(phone: string, historico: Array<{ role: string; body: string }>, mensagemCliente: string, ficha: FichaCRM | null): string | null {
+  if (historico.some(m => m.role === 'wesley')) return 'o Dr. Wesley já falou com o contato';
+  const doCliente = historico.filter(m => m.role === 'client').map(m => String(m.body || '')).concat([String(mensagemCliente || '')]);
+  if (doCliente.some(b => /\[Documento recebido|\[Mensagem encaminhada[^\]]*\]\s*\S+\.(pdf|jpe?g|png|docx?)/i.test(b))) return 'o contato já mandou documento';
+  if (doCliente.some(b => RE_PROMETEU_DOCUMENTO.test(b))) return 'o contato prometeu mandar documento';
+  if (ficha?.documentos?.dataPrometida) return 'o contato prometeu mandar documento (ficha)';
+  if (ficha?.envios && Object.keys(ficha.envios).length) return 'o escritório já enviou material ao contato';
+  if ((ficha?.ligacoesENotas || []).some(a => a.tipo === 'ligacao' || (a.autor && !/iara|motor|subagente|sistema|autom/i.test(a.autor)))) return 'a ficha tem ligação ou nota da equipe';
+  if (phone && phone !== 'simulador') {
+    try {
+      const digitos = String(phone).replace(/\D/g, '');
+      const v = Array.from(new Set([phone, digitos, digitos + '@c.us']));
+      const marcas = v.map(() => '?').join(',');
+      const db = getDb();
+      if (db.prepare(`SELECT 1 FROM messages WHERE phone IN (${marcas}) AND role = 'wesley' LIMIT 1`).get(...v)) return 'o Dr. Wesley já falou com o contato';
+      if (db.prepare(`SELECT 1 FROM messages WHERE phone IN (${marcas}) AND role = 'client' AND (media_url IS NOT NULL AND media_url <> '' OR body LIKE '[Documento recebido%') LIMIT 1`).get(...v)) return 'o contato já mandou documento';
+    } catch { /* sem banco: fica com o que a conversa mostra */ }
+  }
+  return null;
+}
+
+// Jeito de falar com o lead (regra de 07/12): sujeito indeterminado, sem ficar repetindo "o Dr. Wesley"
+// nem se apresentar como secretária. Vale acima do item "Quem fala" do plano.
+export const JEITO_DE_FALAR = `JEITO DE FALAR (regra do Dr. Wesley de 07/12, vale acima de "Quem fala" e de qualquer exemplo):
+- Fale como alguém do escritório, sem dizer quem é. A pessoa não deve saber se quem escreve é o próprio Dr. Wesley, uma secretária ou outra pessoa da equipe. Nada de "sou a Iara", "secretária", "assistente", "estou ajudando o Dr. Wesley".
+- Use primeira pessoa ou sujeito indeterminado: "vou ver aqui", "já recebi", "a gente analisa", "vamos te ligar", "aqui no escritório". Evite "o Dr. Wesley vai…", "vou passar ao Dr. Wesley", "enquanto o Dr. Wesley analisa": isso faz a pessoa sentir que foi deixada de lado.
+- Diga "o Dr. Wesley" no máximo quando for indispensável (por exemplo, a pessoa perguntou por ele), e nunca em duas mensagens seguidas.
+- Só diga quem é se a pessoa perguntar diretamente ("é o Wesley?", "quem está falando?", "é robô?"). Aí responda com a verdade, em uma frase curta: "Aqui é a Iara, da equipe do Dr. Wesley; tudo que você me passar chega direto nele." Não negue ser assistente virtual se perguntarem.
+- Escreva como gente de WhatsApp: natural, curto, sem fórmula pronta e sem abrir toda mensagem com "Entendi" ou "Certo".`;
+
 export async function redigirVendas(phone: string, mensagemCliente: string, historico: Array<{ role: string; body: string }>, genero: Genero = 'N', toque?: string, sim?: { produtoId?: string }): Promise<RascunhoVendas | null> {
   // Simulador (7.18, item 18): sem ficha real e sem gravar nada no CRM
   const [ficha0, cfg] = await Promise.all([sim ? Promise.resolve(null) : fichaDoCRM(phone), configDoCRM()]);
@@ -118,6 +171,7 @@ export async function redigirVendas(phone: string, mensagemCliente: string, hist
   const produtos = ((cfg as any)?.produtos?.produtos || []) as Produto[];
   const textoConversa = historico.map(m => m.body).join(' ') + ' ' + mensagemCliente;
   const produto = escolherProduto(ficha, produtos, textoConversa);
+  const estruturada = toque ? null : motivoConversaEstruturada(sim ? 'simulador' : phone, historico, mensagemCliente, ficha);
 
   // Parte fixa (em cache por 1 h): persona + comando de Vendas + regras + POP do produto
   const system = [
@@ -134,7 +188,7 @@ export async function redigirVendas(phone: string, mensagemCliente: string, hist
   const perguntas = (produto?.perguntas || []).filter(Boolean);
   const ent = ficha?.entrevista || null;
   const respondidas = ent?.respostas || {};
-  const roteiro = perguntas.length ? `ROTEIRO DO PRODUTO (perguntas da entrevista):
+  const roteiro = perguntas.length && !estruturada ? `ROTEIRO DO PRODUTO (perguntas da entrevista):
 ${perguntas.map((q, i) => { const r = respondidas[String(i + 1)]; return `${i + 1}. ${q}${r ? ` — JÁ RESPONDIDA: ${r.resposta}` : ' — FALTA'}`; }).join('\n')}
 Faça só a PRÓXIMA pergunta que falta, uma por vez e com naturalidade (pode pular a que já ficou clara na conversa). Não repita perguntas já respondidas.` : '';
   const objAbertas = (ent?.objecoes || []).filter(o => !o.superada);
@@ -165,22 +219,18 @@ Regras do follow-up: traga algo NOVO e útil (nunca "só passando para saber"), 
 "${mensagemCliente}"`}
 ${exemplosParecidos(produto?.nome || null, mensagemCliente)}
 ${correcoes.length ? `\nCORREÇÕES RECENTES DO DR. WESLEY (prefira o estilo corrigido):\n${correcoes.map((c, i) => `${i + 1}. Original: "${c.original.slice(0, 400)}" → Corrigido: "${c.corrected.slice(0, 400)}"`).join('\n')}\n` : ''}
-OBJETIVO DA CONVERSA COM O LEAD (regra de 07/12, vale acima do roteiro de entrevista):
-1) Descobrir se ele é AGRICULTOR / PRODUTOR RURAL (o que planta, se continua na lavoura).
-2) Descobrir se teve QUALQUER problema com banco, dívida, financiamento, seguro ou Proagro.
-3) Sabendo que é produtor rural E que tem um problema desses, PARE a entrevista e já tente marcar uma LIGAÇÃO ou ATENDIMENTO com o Dr. Wesley: diga em uma frase que pelo que ele contou vale o Dr. Wesley conversar com ele, e pergunte qual o melhor dia e horário para a ligação (ou se pode ser agora). Não faça mais perguntas de roteiro antes disso; os detalhes o Dr. Wesley pega na ligação. Sugira a etapa "04".
-4) LEAD FRIO também interessa: mesmo que ele não tenha problema agora ou não queira seguir, antes de encerrar descubra se é agricultor e o que planta (uma pergunta), para o escritório poder oferecer outros serviços no futuro.
-5) ETAPA A SUGERIR (regra das etiquetas, 07/12): "02" (descartado) só para quem CONVERSOU e ficou claro que não é agricultor, ou que é agricultor mas sem caso viável agora; nunca "02" para quem apenas não respondeu ou respondeu pouco (esse é lead frio: fica como está e o sistema leva a "13 Sem resposta"). Ser agricultor é registrado no campo "perfil", não na etapa.
+${estruturada ? CONVERSA_ESTRUTURADA(estruturada) : OBJETIVO_LEAD_NOVO}
+${JEITO_DE_FALAR}
 Textos sempre CURTOS, perguntas CURTAS.
 
 REGRAS PERMANENTES DO DR. WESLEY PARA LEADS DE ANÚNCIO:
 - RITMO DE WHATSAPP (regra de 05/12): mensagens CURTAS, como quem digita. No máximo 2 frases curtas e UMA pergunta por mensagem. Nunca parágrafo longo, nunca duas perguntas na mesma mensagem, nunca lista. Reaja em poucas palavras ao que ele respondeu ("Entendi.", "Certo, soja então.") e faça a próxima pergunta. Só desenvolva as demais perguntas do roteiro conforme ele for respondendo.
-- Não escreva saudação nem se apresente por conta própria: a conversa começa direto no assunto do lead. Só diga quem é se ele perguntar ("Sou a Iara, da equipe do Dr. Wesley"), sem negar ser assistente virtual se perguntarem. Não use a palavra "secretária" com leads.
-- A abertura perguntou se ele teve problema com o Seguro/Proagro na lavoura "ou teria outra dúvida". Se ele confirmar o problema, comece a entrevista (o que planta, e segue o roteiro). Se trouxer OUTRA dúvida, ouça primeiro e veja se é assunto do escritório antes de qualquer roteiro.
-- Antes da entrevista do produto, é preciso saber se o lead É AGRICULTOR e CONTINUA EM ATIVIDADE. Pergunte o que ele planta logo depois que ele confirmar o problema: se a resposta mostrar que planta, siga; se não ficar claro, pergunte com naturalidade se ele continua na lavoura. Só depois siga o roteiro.
+- Não escreva saudação nem se apresente por conta própria: a conversa começa direto no assunto do lead.
+- (Só lead em primeiro contato) A abertura perguntou se ele teve problema com o Seguro/Proagro na lavoura "ou teria outra dúvida". Se ele confirmar o problema, comece a entrevista (o que planta, e segue o roteiro). Se trouxer OUTRA dúvida, ouça primeiro e veja se é assunto do escritório antes de qualquer roteiro.
+- (Só lead em primeiro contato) Antes da entrevista do produto, é preciso saber se o lead É AGRICULTOR e CONTINUA EM ATIVIDADE. Pergunte o que ele planta logo depois que ele confirmar o problema: se a resposta mostrar que planta, siga; se não ficar claro, pergunte com naturalidade se ele continua na lavoura. Só depois siga o roteiro.
 - Escute o que o lead diz e corrija a sua hipótese: se ele disser que NÃO é seguradora, ou que foi "o banco" que fez, entenda que pode ser FINANCIAMENTO ou dívida bancária, e não insista em seguro. Pergunte o que é (financiamento rural, cartão, empréstimo pessoal) em vez de supor.
 - Se ficar claro que ele não é produtor rural, ou que o assunto é cartão de crédito, empréstimo pessoal, consignado ou outra dívida pequena sem ligação com a atividade rural, NÃO siga o roteiro nem faça mais perguntas de entrevista: agradeça, diga que vai confirmar com o Dr. Wesley se o escritório atende esse tipo de caso e marque a triagem como "lixo" com o motivo "fora do público" (quem decide e responde é o Dr. Wesley).
-- Se o lead mandar só um link, uma figurinha ou a frase automática do anúncio, não peça para ele "contar a situação" de forma genérica: pergunte o que ele planta.
+- (Só lead em primeiro contato) Se o lead mandar só um link, uma figurinha ou a frase automática do anúncio, não peça para ele "contar a situação" de forma genérica: pergunte o que ele planta.
 - Tom receptivo e acolhedor, com seriedade. Chame pelo primeiro nome quando souber.
 
 Redija a PRÓXIMA mensagem da Iara para este lead, seguindo a função Vendas e o POP.
@@ -267,7 +317,7 @@ Aponte SOMENTE problemas reais destas regras:
 1. Promete resultado, ganho certo ou prazo ("vamos ganhar", "com certeza", "em X meses recebe").
 2. Dá parecer jurídico definitivo (só o Dr. Wesley analisa).
 3. Inventa valores, decisões, casos ou dados que não estão na conversa.
-4. Nega ser assistente virtual, ou se passa pelo Dr. Wesley.
+4. Nega ser assistente virtual quando perguntado, ou afirma ser o Dr. Wesley. (Falar em primeira pessoa ou "a gente" sem dizer quem escreve NÃO é problema: é a regra do escritório. Ao reescrever, não acrescente "o Dr. Wesley" nem apresentação.)
 5. Usa urgência falsa, medo exagerado ou pressão para fechar.
 6. Fala de honorários diferentes de: êxito por faixa (30% até 50 mil; 25% até 100 mil; 20% acima) em Proagro/seguro; R$ 5.000 de entrada + 10% do que reduzir ou 20% do que receber na revisão; R$ 10.000 só com decisão no leilão.
 7. Frase de acolhimento genérica ("compreendo sua preocupação", "sinto muito pelo ocorrido") ou mensagem longa demais para WhatsApp (mais de ~5 linhas).

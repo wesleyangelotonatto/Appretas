@@ -209,6 +209,18 @@ async function main() {
   insMsg('5544970000005', 'iara', 'Boa tarde, tudo em paz por aí?\nTeve problemas com o Seguro na lavoura ou teria outra dúvida?', agoraS - 3600);
   confere('migração marca quem já recebeu a abertura', rec.migrarMarcasDeAbertura() >= 1 && !!db.getSetting('abertura_lead:5544970000005'));
 
+  console.log('Conversa já estruturada pula a entrevista (07/12)');
+  const { motivoConversaEstruturada, JEITO_DE_FALAR } = await import('../src/vendas/vendas');
+  const H = (role: string, body: string) => ({ role, body });
+  confere('lead novo respondendo a abertura → faz entrevista', motivoConversaEstruturada('5544970000010', [H('iara', 'Boa tarde, tudo em paz por aí?')], 'Tive sim, o Proagro foi negado', null) === null);
+  confere('Dr. Wesley já falou → sem entrevista', !!motivoConversaEstruturada('5544970000011', [H('wesley', 'vou analisar aqui')], 'Tá blz', null));
+  confere('mandou documento → sem entrevista', !!motivoConversaEstruturada('5544970000012', [H('client', '[Documento recebido: matricula.pdf]')], 'Está aí o documento', null));
+  confere('encaminhou PDF → sem entrevista', !!motivoConversaEstruturada('5544970000013', [], '[Mensagem encaminhada pelo contato, escrita por outra pessoa] julgamento.pdf', null));
+  confere('prometeu mandar documento → sem entrevista', !!motivoConversaEstruturada('5544970000014', [H('client', 'Tá blz vou providenciar')], 'Amanhã mando', null));
+  confere('Wesley falou fora das 30 últimas mensagens (banco) → sem entrevista', (insMsg('5544970000015', 'wesley', 'Boa tarde', agoraS - 86400), !!motivoConversaEstruturada('5544970000015', [], 'Oi', null)));
+  confere('ficha com ligação → sem entrevista', !!motivoConversaEstruturada('5544970000016', [], 'Oi', { ligacoesENotas: [{ tipo: 'ligacao', autor: 'Wesley' }] } as any));
+  confere('regra de falar sem se apresentar está no pedido', /sujeito indeterminado/.test(JEITO_DE_FALAR) && /secretária/.test(JEITO_DE_FALAR));
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });
