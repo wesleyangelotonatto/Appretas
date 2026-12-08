@@ -370,11 +370,8 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     // mandou áudio e ficou quase uma hora sem resposta.
     // Contato novo que o WhatsApp avisou ter vindo de anúncio, com mensagem fora da frase padrão (um link, um "oi"):
     // é lead do mesmo jeito. Entra no CRM como lead de anúncio e é respondido em 2 minutos.
+    // O registro no CRM como lead de anúncio só acontece depois que a Iara LÊ a mensagem (triagem de 08/12, mais abaixo).
     const anuncioPeloAviso = !fraseDeAnuncio && !session && veioDeAnuncioHaPouco(phone) && posicaoVendas() !== 'desligada';
-    if (anuncioPeloAviso && process.env.CRM_URL && process.env.CRM_API_KEY) {
-      fetch(process.env.CRM_URL.replace(/\/$/, '') + '/api/anuncio/registrar', { method: 'POST', headers: { 'x-api-key': process.env.CRM_API_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ telefone: phone.replace(/\D/g, ''), texto: 'Vi o anúncio. (Mensagem do contato: ' + String(textBody).slice(0, 200) + ')' }), signal: AbortSignal.timeout(15000) }).catch(err => console.error('[anuncio] aviso ao CRM falhou:', (err as Error).message));
-    }
     let ehLeadEmVendas = false;
     try { ehLeadEmVendas = !fraseDeAnuncio && posicaoVendas() !== 'desligada' && ehDaFuncaoVendas(await fichaDoCRM(phone).catch(() => null)); } catch { /* segue como cliente comum */ }
     const minutosEsperaJanela = (fraseDeAnuncio || anuncioPeloAviso) ? JANELA_MIN_ANUNCIO : ehLeadEmVendas ? JANELA_MIN_LEAD : session ? JANELA_MIN_EM_ANDAMENTO : JANELA_MIN_PRIMEIRO_HOJE;
@@ -476,6 +473,14 @@ const _processandoPhones = new Set<string>();
 // Fica guardado no banco (sobrevive a reinício do serviço).
 export function marcarOrigemAnuncio(phone: string) {
   try { setSetting('origem_anuncio:' + String(phone).replace(/\D/g, ''), String(Date.now())); } catch { /* sem banco: segue */ }
+}
+// Contato que a Iara leu e viu que NÃO é lead (regra de 08/12): nenhuma resposta automática. Alerta no painel e,
+// no CRM, a marca de lead de anúncio sai e o Dr. Wesley recebe uma tarefa em "Aguardando você".
+export async function naoEhLead(phone: string, motivo: string, texto: string, io: any, nome?: string | null) {
+  console.log(`[triagem-lead] ${phone} NÃO é lead (${motivo}): sem abertura, encaminhado ao Dr. Wesley`);
+  io?.emit('alert', { phone, type: 'nao_lead', message: `Contato novo ${nome || phone} não parece lead: ${motivo}. A Iara não respondeu.`, priority: 'high' });
+  try { setSetting('lead_sem_cabecalho:' + String(phone).replace(/\D/g, ''), ''); } catch { /* */ }
+  await registrarNaFicha(phone, { tipo: 'nao_lead', motivo, mensagem: String(texto || '').slice(0, 300) });
 }
 export const veioDeAnuncioHaPouco = (phone: string) => {
   try { return Date.now() - Number(getSetting('origem_anuncio:' + String(phone).replace(/\D/g, '')) || 0) < 60 * 60 * 1000; } catch { return false; }
@@ -633,16 +638,38 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     // seja respeitada — o cliente pode estar digitando várias mensagens seguidas antes de parar.
     // upsertSession é chamado AQUI para que na próxima mensagem session já exista e
     // a saudação não seja enviada de novo.
+    // Triagem antes da abordagem de lead (regra de 08/12): a Iara lê a primeira mensagem e entende o contexto
+    // antes de tratar o contato como lead. Quem fala de processo que já existe, chama por outro nome ou traz
+    // assunto fora do escritório não recebe a abertura de lead: vai para o Dr. Wesley.
+    let candidatoALead = false, avisoSemFrase = false, vereditoPrimeiro: import('../vendas/triagemLead').VereditoLead | null = null;
+    if (!session && !temHistoricoAnterior(phone) && posicaoVendas() !== 'desligada') {
+      const fichaInicial = await fichaDoCRM(phone).catch(() => null);
+      const fichaDeVendas = ehDaFuncaoVendas(fichaInicial);
+      const fraseAnuncioAqui = /\bvi (o|seu|um|esse|este|a) (anuncio|propaganda|publicacao|video)\b|\bpelo anuncio\b|\bno anuncio\b/.test(String(textBody || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
+      avisoSemFrase = veioDeAnuncioHaPouco(phone) && !fraseAnuncioAqui && !fichaDeVendas;
+      candidatoALead = veioDeAnuncioHaPouco(phone) || fichaDeVendas || fraseAnuncioAqui;
+      if (candidatoALead) {
+        const { avaliarLeadNovo } = await import('../vendas/triagemLead');
+        vereditoPrimeiro = await avaliarLeadNovo(phone, textBody, { origemConfirmada: true });
+        console.log(`[triagem-lead] ${phone}: ${vereditoPrimeiro.lead ? 'LEAD' : 'não é lead'} (${vereditoPrimeiro.motivo})`);
+      }
+    }
     if (!session && temHistoricoAnterior(phone)) {
       upsertSession(phone, { name: waName || phone, status: 'ativo' });
-    } else if (!session && posicaoVendas() !== 'desligada' && (
-      veioDeAnuncioHaPouco(phone) ||
-      ehDaFuncaoVendas(await fichaDoCRM(phone).catch(() => null)) ||
-      /\bvi (o|seu|um|esse|este|a) (anuncio|propaganda|publicacao|video)\b|\bpelo anuncio\b|\bno anuncio\b/.test(String(textBody || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()))) {
-      // Lead de anúncio em primeiro contato: NÃO recebe a saudação de secretária ("vou repassar ao Dr. Wesley").
+    } else if (!session && candidatoALead && vereditoPrimeiro && !vereditoPrimeiro.lead && vereditoPrimeiro.encaminhar) {
+      upsertSession(phone, { name: waName || phone, status: 'ativo' });
+      await naoEhLead(phone, vereditoPrimeiro.motivo, textBody, io, waName);
+      return;
+    } else if (!session && candidatoALead && vereditoPrimeiro?.lead) {
+      // Lead em primeiro contato: NÃO recebe a saudação de secretária ("vou repassar ao Dr. Wesley").
       // Segue direto para a função Vendas, que faz a abordagem de lead pelo roteiro do produto (caso de 04/12).
       upsertSession(phone, { name: waName || phone, status: 'ativo' });
-      console.log(`[orchestrator] lead de anúncio em primeiro contato (${phone}): sem saudação de secretária, segue para Vendas`);
+      // Origem pelo dado do anúncio, sem a frase pronta: agora (depois de lida a mensagem) entra no CRM como lead de anúncio
+      if (avisoSemFrase && process.env.CRM_URL && process.env.CRM_API_KEY) {
+        await fetch(process.env.CRM_URL.replace(/\/$/, '') + '/api/anuncio/registrar', { method: 'POST', headers: { 'x-api-key': process.env.CRM_API_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ telefone: phone.replace(/\D/g, ''), texto: 'Vi o anúncio. (Mensagem do contato: ' + String(textBody).slice(0, 200) + ')' }), signal: AbortSignal.timeout(15000) }).catch(err => console.error('[anuncio] aviso ao CRM falhou:', (err as Error).message));
+      }
+      console.log(`[orchestrator] lead em primeiro contato (${phone}): sem saudação de secretária, segue para Vendas`);
     } else if (!session) {
       upsertSession(phone, { name: waName || phone, status: 'ativo' });
       // Tenta detectar o assunto: primeiro por regex (rápido), depois por IA se ambíguo.
@@ -841,7 +868,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     if (posVendas !== 'desligada') {
       const ficha = await fichaDoCRM(phone);
       const peloAnuncio = /\bvi (o|seu|um|esse|este|a) (anuncio|propaganda|publicacao|video)\b|\bpelo anuncio\b|\bno anuncio\b/.test(String(textBody || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()) && ficha?.etapa?.codigo !== '11';
-      if (ehDaFuncaoVendas(ficha, classification.type) || peloAnuncio) {
+      vendas: if (ehDaFuncaoVendas(ficha, classification.type) || peloAnuncio) {
         // Primeira mensagem ao lead: a abertura é texto fixo, então sai NA HORA, sem esperar a IA redigir.
         // A IA roda em seguida só para registrar na ficha (produto, triagem), sem enviar outra mensagem.
         // Abertura fixa SÓ para lead novo na primeira mensagem (regra de 07/12): quem já conversou com o escritório
@@ -852,6 +879,18 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           clienteConhecido: !!(contact && (contact as any).processes?.length),
         });
         if (semAbertura) console.log(`[vendas] ${phone} sem abertura de lead: ${semAbertura}`);
+        // Antes da abertura, a Iara lê a mensagem (regra de 08/12). Não é lead: sem abertura e sem roteiro de Vendas.
+        if (!semAbertura) {
+          const { avaliarLeadNovo } = await import('../vendas/triagemLead');
+          const cadastradoPeloEscritorio = !!(ficha?.etapa?.codigo && !(ficha?.origem && /^ADS/i.test(ficha.origem)));
+          const v = await avaliarLeadNovo(phone, textBody, { origemConfirmada: peloAnuncio || veioDeAnuncioHaPouco(phone) || !!(ficha?.origem && /^ADS/i.test(ficha.origem)),
+            tipoClassificacao: classification.type, cadastradoPeloEscritorio });
+          if (!v.lead) {
+            console.log(`[triagem-lead] ${phone}: não é lead, sem abertura (${v.motivo})`);
+            if (v.encaminhar) { await naoEhLead(phone, v.motivo, textBody, io, displayName); return; }
+            break vendas;
+          }
+        }
         let aberturaJaEnviada = false;
         if (posicaoParaLead(phone, (ficha?.produto as any) || null) === 'ligada' && !semAbertura) {
           setSetting('lead_sem_cabecalho:' + phone.replace(/\D/g, ''), '1');
