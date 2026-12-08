@@ -209,6 +209,35 @@ async function main() {
   insMsg('5544970000005', 'iara', 'Boa tarde, tudo em paz por aí?\nTeve problemas com o Seguro na lavoura ou teria outra dúvida?', agoraS - 3600);
   confere('migração marca quem já recebeu a abertura', rec.migrarMarcasDeAbertura() >= 1 && !!db.getSetting('abertura_lead:5544970000005'));
 
+  console.log('Triagem: a Iara lê antes da abertura de lead (08/12)');
+  const tl = await import('../src/vendas/triagemLead');
+  const coelho = 'Boa tarde, Cuei, tudo bem? Deixa eu te perguntar, como é que está o nosso processo lá? Você tem algum número para passar print da consulta?';
+  const vCoelho = await tl.avaliarLeadNovo('5544912300932', coelho, { origemConfirmada: true });
+  confere('caso de 08/12 ("Coelho", nosso processo) → não é lead, vai para o Dr. Wesley', !vCoelho.lead && vCoelho.encaminhar, vCoelho);
+  confere('depois de marcado, não volta a ser lead nem repete o alerta', !(await tl.avaliarLeadNovo('5544912300932', 'Eu acho que é Alpha Energy', { origemConfirmada: true })).lead);
+  confere('"Boa tarde Coelho tudo bem" → outro nome', /outro nome/.test(String(tl.travaDeNaoLead('Boa tarde Coelho tudo bem deixa eu te perguntar'))));
+  confere('"Bom dia, João, tudo bem? O Proagro foi negado" → sem trava de nome (fala do assunto)', tl.travaDeNaoLead('Bom dia, João, tudo bem? O Proagro foi negado') === null);
+  confere('"Bom dia, Doutor!" não é outro nome', tl.travaDeNaoLead('Bom dia, Doutor! Vi o anúncio') === null);
+  confere('"Bom dia Wesley, tudo bem?" não é outro nome', tl.travaDeNaoLead('Bom dia Wesley, tudo bem? Meu seguro negou') === null);
+  confere('"Bom dia Gostaria de saber" não é outro nome', tl.travaDeNaoLead('Bom dia Gostaria de saber sobre o Proagro') === null);
+  confere('"como está o meu processo" → processo existente', /processo/.test(String(tl.travaDeNaoLead('oi, como está o meu processo?'))));
+  confere('classificado como negócio, sem assunto do agro → trava', !!tl.travaDeNaoLead('quero vender placas solares', 'NEGOCIO_PARTICULAR'));
+  confere('classificado como processo, mas fala do Proagro → sem trava', tl.travaDeNaoLead('meu proagro foi negado, tenho a apólice aqui', 'PROCESSO_ATIVO') === null);
+  const lead1 = await tl.avaliarLeadNovo('5544912300001', 'Vi o anúncio', { origemConfirmada: true });
+  confere('"Vi o anúncio" → lead', lead1.lead, lead1);
+  const lead2 = await tl.avaliarLeadNovo('5544912300002', 'Boa tarde, o seguro negou minha lavoura de soja por causa da seca', { origemConfirmada: false });
+  confere('"o seguro negou minha lavoura" (sem anúncio) → lead', lead2.lead, lead2);
+  const lead3 = await tl.avaliarLeadNovo('5544912300003', 'Oi', { origemConfirmada: true });
+  confere('"Oi" vindo de anúncio → lead', lead3.lead, lead3);
+  const lead4 = await tl.avaliarLeadNovo('5544912300004', 'Oi, quero saber mais https://fb.me/abc', { origemConfirmada: true });
+  confere('link de anúncio + "quero saber mais" → lead', lead4.lead, lead4);
+  const nl2 = await tl.avaliarLeadNovo('5544912300005', 'Boa tarde, vocês fazem instalação de energia solar?', { origemConfirmada: false });
+  confere('assunto fora, sem anúncio → não é lead (segue a recepção comum)', !nl2.lead && !nl2.encaminhar, nl2);
+  confere('cadastrado à mão pelo escritório → vale a decisão dele', (await tl.avaliarLeadNovo('5544912300932', coelho, { cadastradoPeloEscritorio: true })).lead);
+  const wp = await import('../src/webhook/waspeed');
+  confere('aviso genérico do WhatsApp não é anúncio', !wp.dadoDeAnuncio({ type: 'notification_template' }));
+  confere('mensagem com ctwaContext é anúncio', wp.dadoDeAnuncio({ ctwaContext: { sourceUrl: 'https://fb.me/x' } }));
+
   console.log('Conversa já estruturada pula a entrevista (07/12)');
   const { motivoConversaEstruturada, JEITO_DE_FALAR } = await import('../src/vendas/vendas');
   const H = (role: string, body: string) => ({ role, body });
