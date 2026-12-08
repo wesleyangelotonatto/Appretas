@@ -647,7 +647,10 @@
       <label>Lista <select id="cc-lista" style="${bSel}">${l.listas.map(x => `<option value="${x.id}"${x.nome.toLowerCase() === sug ? ' selected' : ''}>${escHtml(x.nome)}</option>`).join('')}</select></label>
       <button class="btn btn-followup" onclick="crmCriarCaso(this)">Criar caso</button><button class="btn" onclick="document.getElementById('crm-form').hidden=true">Cancelar</button></div><div style="color:var(--text-muted);margin-top:4px">Se o contato já tiver card nesse quadro, ele é atualizado e movido para a lista escolhida, sem duplicar.</div>`; }
   async function crmCriarCaso(b) { const t = document.getElementById('cc-tit').value.trim(); if (!t) { alert('Escreva o título do caso.'); return; } b.disabled = true; b.textContent = 'Criando…';
-    const r = await crmApi('/api/crm/contato/' + crmTel() + '/caso', { titulo: t, lista: document.getElementById('cc-lista').value }); b.disabled = false; b.textContent = 'Criar caso';
+    const d = { titulo: t, lista: document.getElementById('cc-lista').value }; let r = await crmApi('/api/crm/contato/' + crmTel() + '/caso', d);
+    // Regra do Dr. Wesley: o CRM avisa e pede justificativa, mas nunca impede a ação
+    if (r.erro && r.podeForcar) { const j = prompt(r.erro + '\n\nPara criar mesmo assim, escreva a justificativa:'); if (!j) { b.disabled = false; b.textContent = 'Criar caso'; return; } d.forcar = true; d.justificativa = j; r = await crmApi('/api/crm/contato/' + crmTel() + '/caso', d); }
+    b.disabled = false; b.textContent = 'Criar caso';
     if (r.erro) { alert(r.erro); return; } alert((r.reaproveitado ? 'Card atualizado' : 'Card criado') + ' na lista "' + r.lista + '".'); crmBar(); }
   function crmFormVincular() { const f = document.getElementById('crm-form'); f.hidden = false;
     f.innerHTML = `<b>Vincular card do Trello</b> <span style="color:var(--text-muted)">(card que já existe, de qualquer quadro)</span><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;align-items:center"><input id="cv-link" placeholder="Cole aqui o link do card (trello.com/c/...)" style="${bSel};min-width:280px;flex:1" onkeydown="if(event.key==='Enter')crmVincular(document.getElementById('cv-btn'))">
@@ -1699,7 +1702,9 @@
   async function reenviarPerdido(id) {
     const st = document.getElementById('perdidos-status');
     st.textContent = 'reenviando...';
-    const r = await (await fetch('/command/envios-perdidos/' + id + '/reenviar', {method:'POST'})).json();
+    const reenviar = forcar => fetch('/command/envios-perdidos/' + id + '/reenviar', {method:'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ forcar })}).then(x => x.json());
+    let r = await reenviar(false);
+    if (r.podeForcar) { if (!confirm(r.error + ' Reenviar esta mensagem mesmo assim?')) { st.textContent = ''; return; } r = await reenviar(true); }
     st.textContent = r.ok ? 'Enviado.' : (r.error || 'Não saiu de novo — continua na lista.');
     carregarPerdidos();
   }
