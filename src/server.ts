@@ -308,6 +308,8 @@ cron.schedule('30 3 * * *', async () => {                                    // 
 
 async function main() {
   await initDb();
+  // Abertura de lead: quem já recebeu ganha marca permanente (não depende das mensagens, que expiram em 90 dias)
+  import('./recepcao').then(m => console.log(`[recepcao] marcas de abertura de lead conferidas: ${m.migrarMarcasDeAbertura()} contato(s)`)).catch(() => {});
   iniciarAuditoria();
   setTimeout(() => import('./flow/orchestrator').then(m => m.encurtarJanelasDeLeads()).catch(() => {}), 20000);
   // Contatos sem nome: procura no CRM e na planilha 2 min após subir e depois a cada 6 h

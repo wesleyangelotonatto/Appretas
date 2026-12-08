@@ -504,12 +504,13 @@ export function mensagemIlegivel(phone: string, waName: string | undefined, io: 
       const rec = await import('../recepcao');
       // Veio de anúncio (o WhatsApp avisou) e a função Vendas está ligada: é LEAD. Entra no CRM como lead de
       // anúncio e recebe a abordagem de lead, não a recepção de cliente (caso de 04/12, 22h59).
-      if (veioDeAnuncioHaPouco(phone) && posicaoVendas() !== 'desligada') {
+      if (veioDeAnuncioHaPouco(phone) && posicaoVendas() !== 'desligada' && !rec.motivoSemAberturaDeLead(phone)) {
         if (process.env.CRM_URL && process.env.CRM_API_KEY) {
           fetch(process.env.CRM_URL.replace(/\/$/, '') + '/api/anuncio/registrar', { method: 'POST', headers: { 'x-api-key': process.env.CRM_API_KEY, 'Content-Type': 'application/json' },
             body: JSON.stringify({ telefone: phone.replace(/\D/g, ''), texto: 'Vi o anúncio. [A mensagem inicial não pôde ser aberta pelo WhatsApp Web.]' }), signal: AbortSignal.timeout(15000) }).catch(err => console.error('[anuncio] aviso ao CRM falhou:', (err as Error).message));
         }
         setSetting('lead_sem_cabecalho:' + phone.replace(/\D/g, ''), '1');
+        rec.marcarAberturaDeLead(phone);
         await deliverOrQueue(phone, rec.recepcaoLeadDeAnuncio(waName), JSON.stringify({ funcao: 'vendas', regra: 'abordagem de lead (mensagem inicial ilegível)' }), io, waName);
         registrarTipoEnviado(phone, 'saudacao');
         console.log(`[orchestrator] mensagem ilegível de LEAD DE ANÚNCIO (${phone}): abordagem de lead enviada`);
@@ -841,10 +842,19 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
       if (ehDaFuncaoVendas(ficha, classification.type) || peloAnuncio) {
         // Primeira mensagem ao lead: a abertura é texto fixo, então sai NA HORA, sem esperar a IA redigir.
         // A IA roda em seguida só para registrar na ficha (produto, triagem), sem enviar outra mensagem.
+        // Abertura fixa SÓ para lead novo na primeira mensagem (regra de 07/12): quem já conversou com o escritório
+        // em qualquer direção, tem histórico no CRM ou já recebeu a abertura alguma vez nunca mais a recebe.
+        const recA = await import('../recepcao');
+        const semAbertura = recA.motivoSemAberturaDeLead(phone, {
+          sessaoCriadaEm: session?.created_at ?? null, ficha: ficha as any,
+          clienteConhecido: !!(contact && (contact as any).processes?.length),
+        });
+        if (semAbertura) console.log(`[vendas] ${phone} sem abertura de lead: ${semAbertura}`);
         let aberturaJaEnviada = false;
-        if (posicaoParaLead(phone, (ficha?.produto as any) || null) === 'ligada' && !(await import('../recepcao')).iaraJaFalouAlgumaVez(phone)) {
+        if (posicaoParaLead(phone, (ficha?.produto as any) || null) === 'ligada' && !semAbertura) {
           setSetting('lead_sem_cabecalho:' + phone.replace(/\D/g, ''), '1');
-          const abertura = (await import('../recepcao')).recepcaoLead(generoFinal, displayName, ficha?.produto || ficha?.origem || null);
+          recA.marcarAberturaDeLead(phone); // marca ANTES de enviar: nunca sai duas vezes
+          const abertura = recA.recepcaoLead(generoFinal, displayName, ficha?.produto || ficha?.origem || null);
           await deliverOrQueue(phone, abertura, JSON.stringify({ funcao: 'vendas', modo: posVendas, regra: 'abertura de lead' }), io, displayName);
           aberturaJaEnviada = true;
         }
@@ -868,7 +878,8 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           // apresentação e uma pergunta); nas seguintes, só o cumprimento do dia antes do texto da Iara
           setSetting('lead_sem_cabecalho:' + phone.replace(/\D/g, ''), '1');
           const recLead = await import('../recepcao');
-          const primeiraAoLead = !recLead.iaraJaFalouAlgumaVez(phone);
+          const primeiraAoLead = !aberturaJaEnviada && !semAbertura;
+          if (primeiraAoLead && posVendas !== 'treino') recLead.marcarAberturaDeLead(phone);
           const msgLead = primeiraAoLead
             ? recLead.recepcaoLead(generoFinal, displayName, rv.produto || ficha?.origem || null)
             : recLead.comAberturaDoDia(phone, rv.mensagem, displayName, { lead: true });

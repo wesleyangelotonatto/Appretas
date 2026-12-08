@@ -144,11 +144,65 @@ export function comAberturaDoDia(phone: string, texto: string, nome?: string | n
 }
 
 // A Iara já escreveu alguma vez para este contato?
-// "Já houve conversa do escritório com este contato?" — vale a Iara OU o Dr. Wesley. A abertura fixa de lead
-// ("tudo em paz por aí?") só serve para quem NUNCA recebeu resposta nossa; quem já vinha conversando com o
-// Dr. Wesley recebe resposta redigida pelo contexto (correção de 07/12: abertura saiu no meio de conversa).
+// "Já houve conversa do escritório com este contato?" — vale a Iara OU o Dr. Wesley.
 export function iaraJaFalouAlgumaVez(phone: string): boolean {
   try { return !!getDb().prepare("SELECT 1 FROM messages WHERE phone = ? AND role IN ('iara', 'wesley') LIMIT 1").get(phone); } catch { return true; }
+}
+
+// ─── Abertura fixa de lead ("tudo em paz por aí? Teve problemas com o Seguro na lavoura…") ──────────────────
+// Regra do Dr. Wesley (07/12): a abertura vai SÓ para lead novo, na primeira mensagem dele. Quem já teve
+// qualquer conversa com o escritório (em qualquer direção, inclusive antiga) ou já recebeu a abertura alguma
+// vez nunca mais a recebe. A marca de "abertura enviada" fica na tabela settings, no banco do volume
+// (/app/data), e não é apagada com a limpeza das mensagens de 90 dias: sobrevive a reinício e a redeploy.
+const RE_ABERTURA_LEAD = /tudo em paz por a[ií]\?/i;
+const JANELA_PRIMEIRA_MENSAGEM_S = 3 * 3600; // mensagens do próprio lead nas últimas 3 h contam como a 1ª mensagem
+const chaveAbertura = (phone: string) => 'abertura_lead:' + String(phone).replace(/\D/g, '');
+
+export function marcarAberturaDeLead(phone: string): void {
+  try { getDb().prepare('INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES (?, ?, unixepoch())').run(chaveAbertura(phone), String(Date.now())); } catch { /* sem banco */ }
+}
+
+// Ao subir: quem recebeu a abertura (registro nas mensagens) ganha a marca permanente.
+export function migrarMarcasDeAbertura(): number {
+  try {
+    const linhas = getDb().prepare("SELECT DISTINCT phone FROM messages WHERE role IN ('iara','wesley') AND body LIKE '%tudo em paz por a%'").all() as Array<{ phone: string }>;
+    for (const l of linhas) marcarAberturaDeLead(l.phone);
+    return linhas.length;
+  } catch { return 0; }
+}
+
+interface ContextoLead {
+  sessaoCriadaEm?: number | null; // sessions.created_at (segundos), lida ANTES do upsert desta mensagem
+  ficha?: { etapa?: { codigo: string } | null; resultado?: unknown; ligacoesENotas?: Array<{ tipo: string; autor: string | null }>;
+            entrevista?: { respostas?: Record<string, unknown> } | null } | null;
+  clienteConhecido?: boolean; // achado na base de clientes (Trello/Planilha) com processo
+}
+
+// Motivo para NÃO mandar a abertura; null = lead novo na primeira mensagem (pode mandar).
+// Na dúvida (erro de banco), não manda.
+export function motivoSemAberturaDeLead(phone: string, ctx: ContextoLead = {}): string | null {
+  try {
+    const db = getDb();
+    const digitos = String(phone).replace(/\D/g, '');
+    if (db.prepare('SELECT 1 FROM settings WHERE key = ?').get(chaveAbertura(phone))) return 'já recebeu a abertura antes';
+    const variantes = Array.from(new Set([phone, digitos, digitos + '@c.us']));
+    const marcas = variantes.map(() => '?').join(',');
+    const daEquipe = db.prepare(`SELECT body FROM messages WHERE phone IN (${marcas}) AND role IN ('iara','wesley')`).all(...variantes) as Array<{ body: string }>;
+    if (daEquipe.some(m => RE_ABERTURA_LEAD.test(String(m.body || '')))) { marcarAberturaDeLead(phone); return 'já recebeu a abertura antes'; }
+    if (daEquipe.length) return 'já conversou com o escritório (Iara ou Dr. Wesley)';
+    const limite = Math.floor(Date.now() / 1000) - JANELA_PRIMEIRA_MENSAGEM_S;
+    if (db.prepare(`SELECT 1 FROM messages WHERE phone IN (${marcas}) AND created_at < ? LIMIT 1`).get(...variantes, limite)) return 'tem mensagens antigas (não é a primeira mensagem)';
+    if (ctx.sessaoCriadaEm && ctx.sessaoCriadaEm < limite) return 'contato já existia no sistema';
+    if (ctx.clienteConhecido) return 'cliente conhecido (tem processo)';
+    const f = ctx.ficha;
+    if (f) {
+      if (f.etapa?.codigo && f.etapa.codigo !== '01') return 'ficha do CRM já está na etapa ' + f.etapa.codigo;
+      if (f.resultado) return 'ficha do CRM já tem resultado';
+      if (f.entrevista?.respostas && Object.keys(f.entrevista.respostas).length) return 'ficha do CRM já tem entrevista';
+      if ((f.ligacoesENotas || []).some(a => a.tipo === 'ligacao' || (a.autor && !/iara|motor|subagente|sistema|autom/i.test(a.autor)))) return 'ficha do CRM tem ligação ou nota da equipe';
+    }
+    return null;
+  } catch { return 'erro ao conferir histórico'; }
 }
 
 // Formas de falar do prazo de retorno (substituem a frase única de antes)

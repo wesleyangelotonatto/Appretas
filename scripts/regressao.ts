@@ -187,6 +187,28 @@ async function main() {
   confere('corrige Proágua → Proagro', /Proagro/.test(o.corrigirTranscricao('meu proágua foi negado')));
   confere('acha o nome em "meu nome é João"', (o.nomeNaMensagem('Boa tarde, meu nome é João Silva') || '').startsWith('João'));
 
+  console.log('Abertura de lead só para lead novo (07/12)');
+  const rec = await import('../src/recepcao');
+  const agoraS = Math.floor(Date.now() / 1000);
+  const insMsg = (ph: string, role: string, body: string, em = agoraS) => db.getDb().prepare('INSERT INTO messages (phone, role, body, created_at) VALUES (?, ?, ?, ?)').run(ph, role, body, em);
+  insMsg('5544970000001', 'client', 'Oi, vi o anúncio');
+  confere('lead novo na 1ª mensagem → recebe a abertura', rec.motivoSemAberturaDeLead('5544970000001', { ficha: { etapa: { codigo: '01' } } }) === null);
+  rec.marcarAberturaDeLead('5544970000001');
+  confere('quem já recebeu a abertura não recebe de novo', !!rec.motivoSemAberturaDeLead('5544970000001'));
+  db.getDb().prepare('DELETE FROM messages WHERE phone = ?').run('5544970000001');
+  confere('marca vale mesmo depois de apagar as mensagens (limpeza de 90 dias)', !!rec.motivoSemAberturaDeLead('5544970000001'));
+  insMsg('5544970000002', 'wesley', 'Bom dia, seu Jorge, recebi os documentos', agoraS - 86400); insMsg('5544970000002', 'client', 'Obrigado doutor');
+  confere('já conversou com o Dr. Wesley → sem abertura', !!rec.motivoSemAberturaDeLead('5544970000002'));
+  insMsg('5544970000003', 'client', 'Boa tarde, preciso de ajuda', agoraS - 5 * 86400); insMsg('5544970000003', 'client', 'Alguém aí?');
+  confere('mensagens antigas do contato (sem resposta) → sem abertura', !!rec.motivoSemAberturaDeLead('5544970000003'));
+  insMsg('5544970000004', 'client', 'Oi');
+  confere('contato que já existia no sistema → sem abertura', !!rec.motivoSemAberturaDeLead('5544970000004', { sessaoCriadaEm: agoraS - 30 * 86400 }));
+  confere('ficha do CRM em etapa avançada → sem abertura', !!rec.motivoSemAberturaDeLead('5544970000004', { ficha: { etapa: { codigo: '05' } } }));
+  confere('ficha com ligação registrada → sem abertura', !!rec.motivoSemAberturaDeLead('5544970000004', { ficha: { etapa: { codigo: '01' }, ligacoesENotas: [{ tipo: 'ligacao', autor: 'Wesley' }] } }));
+  confere('cliente com processo → sem abertura', !!rec.motivoSemAberturaDeLead('5544970000004', { clienteConhecido: true }));
+  insMsg('5544970000005', 'iara', 'Boa tarde, tudo em paz por aí?\nTeve problemas com o Seguro na lavoura ou teria outra dúvida?', agoraS - 3600);
+  confere('migração marca quem já recebeu a abertura', rec.migrarMarcasDeAbertura() >= 1 && !!db.getSetting('abertura_lead:5544970000005'));
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });
