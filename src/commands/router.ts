@@ -1081,7 +1081,8 @@ commandRouter.post('/envios-perdidos/reenviar-todos', (_req, res) => {
 commandRouter.post('/envios-perdidos/:id/reenviar', async (req: Request, res: Response) => {
   const envio = getEnvioFila(Number(req.params.id));
   if (!envio || envio.status !== 'falhou') return res.status(404).json({ error: 'envio não encontrado' });
-  if (sistemaPausado() || modoCalibragem()) return res.status(409).json({ error: 'secretária pausada ou em calibragem' });
+  // Regra do Dr. Wesley: com a Iara pausada, avisa; confirmado, o reenvio manual sai mesmo assim
+  if ((sistemaPausado() || modoCalibragem()) && !req.body?.forcar) return res.status(409).json({ error: 'A secretária está pausada ou em calibragem.', podeForcar: true });
   const ok = await reenviarAgora(envio);
   res.json({ ok });
 });
