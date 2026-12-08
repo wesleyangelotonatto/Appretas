@@ -319,7 +319,7 @@ function corrigirTerceiraPessoa(texto: string): string {
   });
 }
 
-export function aplicarGlossario(texto: string): string {
+export function aplicarGlossario(texto: string, opts: { lead?: boolean } = {}): string {
   // Textos definidos por Wesley saem exatamente como ele escreveu. O filtro existe
   // para corrigir o que a IA redige; aplicá-lo aqui mutilava a mensagem inicial —
   // a regra que remove autoapresentação apagava justamente a apresentação, que
@@ -351,11 +351,13 @@ export function aplicarGlossario(texto: string): string {
   // separadamente pelo sistema via SAUDACAO; a IA não deve repeti-la em cada resposta)
   resultado = resultado
     .replace(/^(?:bom\s*dia|boa\s*tarde|boa\s*noite|olá)[,.!\s]*/i, '')
-    .replace(/^aqui\s+é\s+a\s+\*?iara\*?,?\s*\*?secretária\*?\s+do\s+dr\.?\s*wesley[^.!\n]*[.!]\s*/i, '')
+    .replace(opts.lead ? /(?!)/ : /^aqui\s+é\s+a\s+\*?iara\*?,?\s*\*?secretária\*?\s+do\s+dr\.?\s*wesley[^.!\n]*[.!]\s*/i, '')
     .trimStart();
   resultado = resultado.charAt(0).toUpperCase() + resultado.slice(1);
   // Remove travessões e substitui por vírgula
   resultado = resultado.replace(/\s*—\s*/g, ', ');
+  // Com leads (regra de 07/12) não há negrito: ninguém escreve o próprio nome em negrito no WhatsApp
+  if (opts.lead) return resultado;
   // Aplica negrito ao nome Iara e ao cargo secretária (formato WhatsApp)
   resultado = resultado.replace(/\bIara\b/g, '*Iara*');
   resultado = resultado.replace(/\bsecretária\b/gi, '*secretária*');
