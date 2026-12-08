@@ -516,6 +516,8 @@ export function mensagemIlegivel(phone: string, waName: string | undefined, io: 
         console.log(`[orchestrator] mensagem ilegível de LEAD DE ANÚNCIO (${phone}): abordagem de lead enviada`);
         return;
       }
+      // "Demais contatos (secretária)" desligado: quem não é lead fica só registrado (caso de 07/12, C6 Empresas)
+      if (!secretariaLigada()) { console.log(`[orchestrator] mensagem ilegível de ${phone}: secretária desligada, só registrada`); return; }
       await deliverOrQueue(phone, rec.recepcaoGeral('N', false, waName), 'recepção (mensagem inicial ilegível)', io, waName);
       registrarTipoEnviado(phone, 'saudacao');
       console.log(`[orchestrator] mensagem ilegível de contato novo (${phone}): recepção enviada perguntando o assunto`);

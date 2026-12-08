@@ -93,7 +93,13 @@ export async function transcribeAudio(mediaUrl?: string, base64?: string): Promi
       return '[Áudio recebido — sem conteúdo disponível]';
     }
 
-    const tmpPath = path.join('/tmp', `audio_${Date.now()}.ogg`);
+    // A extensão segue o conteúdo real (nem todo áudio do WhatsApp é OGG: encaminhados e de iPhone vêm em MP4/AAC ou MP3).
+    // Com a extensão errada o serviço de transcrição recusa o arquivo ("unsupported_audio_format").
+    const h = audioBuffer.subarray(0, 12), txt = h.toString('latin1');
+    const ext = txt.startsWith('OggS') ? 'ogg' : txt.startsWith('RIFF') ? 'wav' : txt.startsWith('fLaC') ? 'flac' : txt.slice(4, 8) === 'ftyp' ? 'm4a'
+      : (txt.startsWith('ID3') || (h[0] === 0xff && (h[1] & 0xe0) === 0xe0)) ? 'mp3' : (h[0] === 0x1a && h[1] === 0x45) ? 'webm' : 'ogg';
+    if (ext === 'ogg' && !txt.startsWith('OggS')) console.warn(`[groq] áudio em formato não reconhecido (${audioBuffer.length} bytes, início ${h.toString('hex')})`);
+    const tmpPath = path.join('/tmp', `audio_${Date.now()}.${ext}`);
     fs.writeFileSync(tmpPath, audioBuffer);
 
     // Modelo principal (MODELO_TRANSCRICAO, padrão turbo, o mais barato); se falhar,
