@@ -672,6 +672,9 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
       console.log(`[orchestrator] lead em primeiro contato (${phone}): sem saudação de secretária, segue para Vendas`);
     } else if (!session) {
       upsertSession(phone, { name: waName || phone, status: 'ativo' });
+      // "Demais contatos (secretária)" desligado: contato novo que não é lead fica só registrado, sem a recepção
+      // (reauditoria de 09/12: a recepção saía para contatos novos mesmo com a chave desligada).
+      if (!secretariaLigada()) { console.log(`[orchestrator] Secretária desligada — primeiro contato de ${phone} só registrado`); return; }
       // Tenta detectar o assunto: primeiro por regex (rápido), depois por IA se ambíguo.
       // Só pergunta ao cliente quando nenhuma das análises consegue identificar o tema.
       const assuntoDetectado = primeiraMessagemComAssunto(textBody) || await detectarAssuntoComIA(textBody);
@@ -745,9 +748,9 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     }
 
     // 8. Detecta urgência
-    // Palavra inteira: "presa" dentro de "empresa" disparava urgência falsa
-    // "mandado" sozinho pegava "tinha mandado os papéis": só conta como urgência o mandado judicial
-    const isUrgent = /(?<![\p{L}])(urgente|urgência|preso|presa|mandado de (?:prisão|busca|despejo|penhora)|busca e apreensão|acidente|socorro|emergência)(?![\p{L}])/iu.test(textBody);
+    // Palavra inteira: "presa" dentro de "empresa" disparava urgência falsa. "mandado" só como mandado judicial
+    // ("foi mandado embora" disparou urgência falsa em 09/12).
+    const isUrgent = /(?<![\p{L}])(urgente|urgência|preso|presa|mandado de (?:prisão|busca|penhora|despejo|intimação|citação|reintegração)|busca e apreensão|acidente|socorro|emergência)(?![\p{L}])/iu.test(textBody);
     if (isUrgent) {
       io?.emit('urgent_alert', { phone, body: textBody, timestamp: Date.now() });
     }

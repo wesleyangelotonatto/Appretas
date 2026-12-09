@@ -95,7 +95,7 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
     const body: string = encaminhada ? `[Mensagem encaminhada pelo contato, escrita por outra pessoa] ${corpoBruto}` : corpoBruto;
     const mediaUrl: string | undefined = det.mediaUrl || det.url || undefined;
     const fromMe: boolean = !!(det.id?.fromMe || det.fromMe);
-    const isGroup: boolean = from.includes('@g.us') || String(from).includes('-');
+    const isGroup: boolean = from.includes('@g.us') || String(from).includes('-') || /^120363\d{8,}/.test(String(from)) || /@(newsletter|broadcast)/.test(String(from)); // 120363…: grupo, comunidade ou canal
     // Nome do contato: o da agenda/conversa (payload.name); se vier só o número, o nome de perfil que a pessoa
     // usa no WhatsApp (notifyName), que só vale em mensagem DELA (na enviada pelo escritório é o nosso nome).
     const waName: string = (melhorNome(payload.name, !fromMe ? det.notifyName : null) || String(payload.name || '')).trim();
