@@ -52,6 +52,8 @@ app.use(express.static(path.join(__dirname, '../public'), {
 
 // Disponibiliza io para os módulos via app.locals
 app.locals.io = io;
+// Rascunho que sai da fila sozinho (já respondido) some do painel na hora
+import('./memory/db').then(({ definirAvisoFila }) => definirAvisoFila((ids, phone) => ids.forEach(id => io.emit('approval_sent', { id, phone, superado: true }))));
 
 // Payload muito grande: loga e descarta sem derrubar o processo
 app.use((err: any, _req: any, res: any, next: any) => {

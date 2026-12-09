@@ -84,7 +84,13 @@ function escolherProduto(ficha: FichaCRM | null, produtos: Produto[], texto: str
 export interface RascunhoVendas {
   provasAceitas?: boolean;
   fraseObrigatoria?: number | null;
-  revisao?: { ok: boolean; problemas: string[]; reescrito: boolean; faltamFrases: number[]; sensivel?: string | null };
+  revisao?: { ok: boolean; problemas: string[]; reescrito: boolean; faltamFrases: number[]; sensivel?: string | null;
+    // graves: problemas que só o Dr. Wesley resolve (regras 1, 2, 3, 5, 6, 8 ou revisor fora do ar)
+    // repetida: mesmo depois da revisão, o texto repete o que o escritório já disse nesta conversa
+    graves?: string[]; repetida?: boolean };
+  // Regra de 09/12: só vai para aprovação o que a Iara não tem certeza elevada
+  certeza?: 'alta' | 'baixa';
+  motivoCerteza?: string | null;
   mensagem: string;
   etapaSugerida: string | null;
   proximoPasso: string | null;
@@ -261,6 +267,7 @@ Responda SOMENTE com um JSON, sem markdown:
  "indicios": {"<tese do produto>": "sim" | "nao" | "nao_sabe"} — só quando o lead deu informação sobre a tese (ex.: no leilão: intimação pessoal, valor da avaliação, bem de família, pequena propriedade); {} se nenhum,
  "negociacao": null ou {"rodada": número da rodada da escada usada NESTA mensagem (1 a 5), "forma_aceita": "ex.: cartão 10x, boleto 10x, 1º vencimento após o protocolo" — só se o lead ACEITOU agora uma forma de pagamento, senão null},
  "perfil": {"agricultor": "sim" | "nao" | "nao_sabe", "planta": "o que planta, ou null", "problema": "o problema com banco, dívida, seguro ou Proagro em 1 linha, ou null", "potencial": true ou false (true só se é produtor rural E relatou um problema desses)},
+ "certeza": {"nivel": "alta" | "baixa", "motivo": "uma frase curta"} — "alta" só quando você entendeu do que se trata e a resposta segue o roteiro sem dúvida. "baixa" quando: não entendeu a mensagem ou o assunto; ficou em dúvida sobre o que responder; a mensagem fala do CONTEÚDO ou da ANÁLISE de um documento (se serve, o que mostra, se está certo); o lead pergunta algo que só o Dr. Wesley sabe ou decide; ou qualquer outra situação sem certeza elevada. Confirmar o RECEBIMENTO de documento (pelo nome do arquivo) e pedir o que falta é "alta". Na dúvida, "baixa",
  "triagem": {"veredito": "lead" | "lixo" | "indefinido", "motivo": "uma frase curta"} — julgue pelo que a PESSOA escreveu ou falou na conversa inteira:
    "lead" = mostrou ser público-alvo com interesse real (produtor rural, ou alguém falando por ele, que relatou um problema ligado aos nossos serviços: seguro agrícola ou de máquina, Proagro, dívida/financiamento rural, leilão de imóvel rural) ou respondeu de forma coerente a alguma pergunta do roteiro;
    "lixo" = só mandou coisas desconexas, sem relação com o anúncio nem com o público-alvo (brincadeira, propaganda, assunto de outra área sem ligação com o campo, mensagem sem sentido, clique por engano declarado);
@@ -301,6 +308,8 @@ Responda SOMENTE com um JSON, sem markdown:
   return {
     mensagem, etapaSugerida: etapa, proximoPasso: j?.proximo_passo || null, regra: j?.regra || null,
     produto: produto?.nome || null, incompleto: incompleto || !j,
+    certeza: j?.certeza && String(j.certeza.nivel) === 'alta' ? 'alta' : 'baixa',
+    motivoCerteza: j?.certeza?.motivo ? String(j.certeza.motivo).slice(0, 200) : (j ? 'a Iara não informou a certeza' : 'resposta fora do formato'),
     provasAceitas: j?.provas_aceitas === true, fraseObrigatoria: [1, 2, 3].includes(Number(j?.frase_obrigatoria)) ? Number(j.frase_obrigatoria) : null,
   };
 }
@@ -334,6 +343,7 @@ Aponte SOMENTE problemas reais destas regras:
 6. Fala de honorários diferentes de: êxito por faixa (30% até 50 mil; 25% até 100 mil; 20% acima) em Proagro/seguro; R$ 5.000 de entrada + 10% do que reduzir ou 20% do que receber na revisão; R$ 10.000 só com decisão no leilão.
 7. Frase de acolhimento genérica ("compreendo sua preocupação", "sinto muito pelo ocorrido") ou mensagem longa demais para WhatsApp (mais de ~5 linhas).
 8. Envia ou promete enviar ela mesma decisões ou contatos de clientes (só pode OFERECER; quem envia é o Dr. Wesley).
+9. Repete, com as mesmas palavras ou quase, o que o Escritório já disse nas ÚLTIMAS MENSAGENS. Ao reescrever, diga só o que é novo, bem curto (ex.: "Recebi essas também, obrigada."), sem repetir pedidos já feitos.
 
 NUNCA aponte como problema as três mensagens obrigatórias do escritório (são autorizadas pelo Dr. Wesley e
 não são promessa de resultado): "${FRASES[0]}" / "${FRASES[1]}" / "${FRASES[2]}" (ou variações próximas),
@@ -353,23 +363,25 @@ Responda SOMENTE um JSON: {"ok": true|false, "problemas": ["regra N: explicaçã
     const r = await criarMensagem('rapido', { max_tokens: 700, messages: [{ role: 'user', content: pedido }] });
     const b = r.content[0];
     res = JSON.parse(((b && b.type === 'text' ? b.text : '').match(/\{[\s\S]*\}/) || ['{}'])[0]);
-  } catch (err) { console.error('[vendas] revisor:', (err as Error).message); return { ...rv, revisao: { ok: false, problemas: ['revisor indisponível — conferir à mão'], reescrito: false, faltamFrases: [], sensivel: null } }; }
+  } catch (err) { console.error('[vendas] revisor:', (err as Error).message); return { ...rv, revisao: { ok: false, problemas: ['revisor indisponível — conferir à mão'], reescrito: false, faltamFrases: [], sensivel: null, graves: ['revisor indisponível'], repetida: false } }; }
   // Frases obrigatórias: no momento da proposta/fechamento (07–10) ou hesitação, as que ainda não foram ditas
   const ditas = frasesJaDitas(historico).concat(rv.fraseObrigatoria ? [rv.fraseObrigatoria] : []);
   const faltam = etapa && ['07', '08', '09', '10'].includes(etapa) ? [1, 2, 3].filter(i => !ditas.includes(i)) : [];
   const problemas: string[] = Array.isArray(res.problemas) ? res.problemas.slice(0, 6) : [];
   // Variação (4.9): nunca repetir mensagem já enviada nesta conversa
   const tri = (t: string) => { const w = t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean); const out = new Set<string>(); for (let i = 0; i + 2 < w.length; i++) out.add(w.slice(i, i + 3).join(' ')); return out; };
-  const novo = tri(rv.mensagem);
-  const repetida = novo.size >= 4 && historico.filter(m => m.role !== 'client').some(m => { const a = tri(m.body); let c = 0; novo.forEach(x => { if (a.has(x)) c++; }); return c / novo.size > 0.6; });
-  if (repetida) { problemas.push('regra 9: repete mensagem já enviada nesta conversa'); res.ok = false; }
+  const repete = (texto: string) => { const novo = tri(texto); return novo.size >= 4 && historico.filter(m => m.role !== 'client').some(m => { const a = tri(m.body); let c = 0; novo.forEach(x => { if (a.has(x)) c++; }); return c / novo.size > 0.6; }); };
+  if (repete(rv.mensagem) && !problemas.some(p => /regra\s*9/i.test(p))) { problemas.push('regra 9: repete mensagem já enviada nesta conversa'); res.ok = false; }
   const msgFinal = !res.ok && res.reescrita && String(res.reescrita).trim() ? String(res.reescrita) : rv.mensagem;
   if (faltaSeIdentificar(msgFinal, historico)) { problemas.push('regra 4: cita o Dr. Wesley sem dizer que é a secretária dele'); res.ok = false; }
   const sensivel = res.sensivel ? String(res.sensivel).slice(0, 200) : null;
+  // Regras que a reescrita resolve sozinha (4, 7, 9) não pedem aprovação; as demais, sim (regra de 09/12)
+  const graves = problemas.filter(p => { const n = Number((p.match(/regra\s*(\d+)/i) || [])[1]); return !n || ![4, 7, 9].includes(n); });
+  const repetida = repete(msgFinal);
   if (!res.ok && res.reescrita && String(res.reescrita).trim()) {
-    return { ...rv, mensagem: aplicarGlossario(String(res.reescrita).trim(), { lead: true }), revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel } };
+    return { ...rv, mensagem: aplicarGlossario(String(res.reescrita).trim(), { lead: true }), revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel, graves, repetida } };
   }
-  return { ...rv, revisao: { ok: !!res.ok && !problemas.length, problemas, reescrito: false, faltamFrases: faltam, sensivel } };
+  return { ...rv, revisao: { ok: !!res.ok && !problemas.length, problemas, reescrito: false, faltamFrases: faltam, sensivel, graves, repetida } };
 }
 
 export function textoFrase(i: number) { return FRASES[i - 1]; }

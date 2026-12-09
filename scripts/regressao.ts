@@ -316,7 +316,35 @@ async function main() {
     const idC = Number(db.savePendingApproval(tel, 'Rascunho normal', '{}'));
     const a4 = await post('/command/approve/' + idC, { phone: tel, draft: 'Rascunho normal' });
     confere('não saiu (duplicado): avisa e o rascunho continua na fila', a4.st === 502 && (db.getPendingApprovals() as any[]).some(a => a.id === idC), a4);
+    // Regra de 09/12: aprovar um rascunho tira da fila os outros, mais antigos, do mesmo contato
+    db.getDb().prepare('DELETE FROM pending_approvals WHERE phone = ?').run(tel);
+    const v1 = Number(db.savePendingApproval(tel, 'Rascunho antigo A', '{"funcao":"vendas","modo":"treino"}'));
+    const v2 = Number(db.savePendingApproval(tel, 'Rascunho novo B', '{"funcao":"vendas","modo":"treino"}'));
+    const a5 = await post('/command/approve/' + v2, { phone: tel, draft: 'Rascunho novo B' });
+    const fila5 = (db.getPendingApprovals() as any[]).filter(a => a.phone === tel);
+    confere('aprovar um rascunho tira da fila os outros do mesmo contato', a5.j.ok === true && !fila5.length, { a5, fila5, v1 });
     srv.close();
+  }
+
+  console.log('Fila de aprovação: só o que ainda não foi respondido (09/12)');
+  {
+    const tel = '5544970000041', outro = '5544970000042';
+    const ctx = (modo: string) => JSON.stringify({ funcao: 'vendas', modo });
+    const r1 = Number(db.savePendingApproval(tel, 'Recebi as duas imagens', ctx('treino')));
+    const fu = Number(db.savePendingApproval(tel, 'Follow-up de teste', ctx('follow-up')));
+    const sens = Number(db.savePendingApproval(tel, 'Sobre os honorários…', JSON.stringify({ funcao: 'vendas', modo: 'ligada', revisao: { sensivel: 'honorários' } })));
+    const r2 = Number(db.savePendingApproval(tel, 'Recebi mais essas duas imagens', ctx('treino')));
+    const r3 = Number(db.savePendingApproval(outro, 'Rascunho de outro contato', ctx('treino')));
+    const subst = db.substituirRascunhosDeVendas(tel, r2);
+    const ids = () => (db.getPendingApprovals() as any[]).map(a => Number(a.id));
+    confere('rascunho novo de Vendas substitui o anterior do mesmo contato (follow-up, assunto sensível e outro contato ficam)',
+      subst.length === 1 && subst[0] === r1 && ids().includes(r2) && ids().includes(fu) && ids().includes(sens) && ids().includes(r3), { subst, ids: ids() });
+    db.saveMessage(tel, 'wesley', 'Respondi eu mesmo');
+    confere('o Dr. Wesley respondeu: rascunhos do contato saem da fila', !ids().includes(r2) && !ids().includes(fu) && !ids().includes(sens) && ids().includes(r3), ids());
+    const r4 = Number(db.savePendingApproval(outro, 'Outro rascunho', ctx('treino')));
+    db.saveMessage(outro, 'iara', 'Aviso automático de prazo');
+    confere('mensagem automática da Iara (aviso) não tira rascunho da fila', ids().includes(r3) && ids().includes(r4), ids());
+    db.getDb().prepare('DELETE FROM pending_approvals WHERE phone = ?').run(outro);
   }
 
   console.log(`\n${ok} ok, ${falhas} falha(s)`);

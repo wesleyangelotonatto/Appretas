@@ -4,7 +4,7 @@ import { parseCommand } from '../responder/claude';
 import { sendMessage, sendFile, sistemaPausado, modoCalibragem, reenviarAgora } from '../responder/send';
 import {
   saveMessage, upsertSession, getHistory, scheduleFollowUp,
-  setContactInstruction, addBlacklist, getPendingApprovals, deletePendingApproval, deleteAllPendingApprovals,
+  setContactInstruction, addBlacklist, getPendingApprovals, deletePendingApproval, deleteAllPendingApprovals, tirarRascunhosAntigos,
   createFollowUpV2, getFollowUpsForPhone, updateFollowUpV2Status,
   getSetting, setSetting, saveCorrection, savePendingApproval as _savePendingApproval,
   getActiveConversations, getRecentCorrections, getCorrectionsComContato, getGroups, setGroupActive,
@@ -129,6 +129,7 @@ commandRouter.post('/approve/:id', async (req: Request, res: Response) => {
     }
     saveMessage(phone, 'iara', draft);
     deletePendingApproval(id);
+    tirarRascunhosAntigos(phone); // os outros rascunhos deste contato ficaram para trás (regra de 09/12)
 
     req.app.locals.io?.emit('approval_sent', { id, phone, draft });
     req.app.locals.io?.emit('message', { phone, role: 'iara', body: draft, timestamp: Date.now() });
