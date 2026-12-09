@@ -753,6 +753,10 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     const isUrgent = /(?<![\p{L}])(urgente|urgência|preso|presa|mandado de (?:prisão|busca|penhora|despejo|intimação|citação|reintegração)|busca e apreensão|acidente|socorro|emergência)(?![\p{L}])/iu.test(textBody);
     if (isUrgent) {
       io?.emit('urgent_alert', { phone, body: textBody, timestamp: Date.now() });
+    }
+    // Lead de Vendas: o alerta sai, mas a resposta é a da conversa (09/12: o lead que falava de testemunha
+    // recebeu o texto fixo de urgência em vez de uma resposta ao que disse)
+    if (isUrgent && !ehLeadVendas) {
       await deliverOrQueue(phone, texto('fixa.urgencia', MSG_URGENCIA_AGUARDAR), 'urgência', io, waName);
       return;
     }

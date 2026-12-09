@@ -107,7 +107,10 @@ export async function sendMessage(
   // ninguém assina cada mensagem no WhatsApp; para o lead isso denuncia sistema). Clientes continuam com ele.
   let semCabecalho = false;
   try { semCabecalho = opts.assinar !== false && require('../memory/db').getSetting('lead_sem_cabecalho:' + String(phone).replace(/\D/g, '')) === '1'; } catch { /* segue com cabeçalho */ }
-  const corpo = opts.assinar === false ? text : semCabecalho ? comNomeDaAtendente(text) : comNomeDaAtendente(assinarComoIara(text));
+  // Sem cabeçalho, o texto precisa se identificar sozinho quando cita o Dr. Wesley (trava de 09/12)
+  let textoLead = text;
+  if (semCabecalho) { try { textoLead = require('./identificacao').garantirIdentificacao(phone, text, nomeAtendente()); } catch { /* segue */ } }
+  const corpo = opts.assinar === false ? text : semCabecalho ? comNomeDaAtendente(textoLead) : comNomeDaAtendente(assinarComoIara(text));
   // Avisos internos ao Wesley (relatório diário, alertas do sistema, agendamentos)
   // não são atendimento a cliente: a pausa e a calibragem não os bloqueiam
   const interno = opts.interno === true;
@@ -132,12 +135,14 @@ export async function sendMessage(
   }
   try {
     await postarTexto(phone, corpo);
+    if (semCabecalho && /\bsecret[aá]ria\b/i.test(corpo)) { try { require('./identificacao').marcarIdentificacao(phone); } catch { /* segue */ } }
     return { status: 'enviado', corpo };
   } catch (err: any) {
     const detalhe = descreverErro(err);
     if (erroTransitorio(err)) {
       // Waspeed instável: a mensagem não se perde, entra na fila e é reenviada sozinha
       const id = enfileirarEnvio(phone, corpo, opts.rotulo || 'mensagem', detalhe, ESPERAS_REENVIO_SEG[0]);
+      if (semCabecalho && /\bsecret[aá]ria\b/i.test(corpo)) { try { require('./identificacao').marcarIdentificacao(phone); } catch { /* segue */ } }
       console.warn(`[send] falha temporária para ${phone} (${detalhe}) — na fila de reenvio #${id}`);
       return { status: 'na_fila', corpo };
     }

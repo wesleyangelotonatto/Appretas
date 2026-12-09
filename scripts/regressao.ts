@@ -260,6 +260,29 @@ async function main() {
   confere('lead: identificação no começo não é apagada nem vira negrito', aplicarGlossario('Aqui é a Iara, secretária do Dr. Wesley. Vou repassar pra ele.', { lead: true }) === 'Aqui é a Iara, secretária do Dr. Wesley. Vou repassar pra ele.');
   confere('cliente: comportamento antigo mantido (apresentação repetida é removida)', !/secretária/.test(aplicarGlossario('Aqui é a Iara, secretária do Dr. Wesley. Vou verificar.')));
 
+  console.log('Trava no envio: citar o Dr. Wesley exige dizer que é a secretária (09/12)');
+  const idf = await import('../src/responder/identificacao');
+  const urg = 'Sua mensagem foi recebida e já estou verificando com o Dr. Wesley. Retorno em breve.';
+  confere('texto fixo de urgência ganha a apresentação e "com ele"', idf.garantirIdentificacao('5544970000030', urg) === 'Aqui é a Iara, secretária do Dr. Wesley. Sua mensagem foi recebida e já estou verificando com ele. Retorno em breve.', idf.garantirIdentificacao('5544970000030', urg));
+  confere('saudação fica antes da apresentação', idf.garantirIdentificacao('5544970000030', 'Bom dia, Clenio! Vou repassar sua dúvida ao Dr. Wesley.') === 'Bom dia, Clenio! Aqui é a Iara, secretária do Dr. Wesley. Vou repassar sua dúvida a ele.', idf.garantirIdentificacao('5544970000030', 'Bom dia, Clenio! Vou repassar sua dúvida ao Dr. Wesley.'));
+  confere('"O Dr. Wesley vai" vira "Ele vai"', /Aqui é a Iara, secretária do Dr\. Wesley\. Ele vai te ligar amanhã\./.test(idf.garantirIdentificacao('5544970000030', 'O Dr. Wesley vai te ligar amanhã.')));
+  confere('sem citar o Dr. Wesley → texto intacto', idf.garantirIdentificacao('5544970000030', 'Recebi o áudio, vou olhar aqui.') === 'Recebi o áudio, vou olhar aqui.');
+  confere('já tem "secretária" no texto → intacto', idf.garantirIdentificacao('5544970000030', 'Aqui é a Iara, secretária do Dr. Wesley. Vou ver.') === 'Aqui é a Iara, secretária do Dr. Wesley. Vou ver.');
+  db.setSetting('sistema_pausado', '0'); db.setSetting('modo_calibragem', '0');
+  db.setSetting('lead_sem_cabecalho:5544970000031', '1');
+  const nAntes = enviados.length;
+  const e1 = await sendMessage('5544970000031', urg);
+  const saiu1 = String(enviados[enviados.length - 1]?.message || '');
+  confere('lead sem cabeçalho: envio sai com a apresentação', e1.status === 'enviado' && enviados.length === nAntes + 1 && saiu1.startsWith('Aqui é a Iara, secretária do Dr. Wesley.'), saiu1);
+  const e2 = await sendMessage('5544970000031', 'Vou confirmar com o Dr. Wesley e te retorno.');
+  const saiu2 = String(enviados[enviados.length - 1]?.message || '');
+  confere('depois de se identificar, não repete a apresentação', e2.status === 'enviado' && saiu2 === 'Vou confirmar com o Dr. Wesley e te retorno.', saiu2);
+  const e3 = await sendMessage('5544970000032', 'Vou confirmar com o Dr. Wesley.');
+  const saiu3 = String(enviados[enviados.length - 1]?.message || '');
+  confere('cliente com cabeçalho "Iara - Secretária": texto não muda', e3.status === 'enviado' && saiu3.includes('Iara - Secretária') && !saiu3.includes('Aqui é a Iara'), saiu3);
+  const e4 = await sendMessage('5544970000031', 'Oi, aqui é o Wesley', { assinar: false, interno: true });
+  confere('mensagem do próprio Wesley pelo painel não é alterada', String(enviados[enviados.length - 1]?.message || '') === 'Oi, aqui é o Wesley', e4);
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });
