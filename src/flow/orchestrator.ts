@@ -6,7 +6,7 @@ import { lookupSheets } from '../lookup/sheets';
 import { lookupTrello } from '../lookup/trello';
 import { draftResponse, MARCA_INCOMPLETO } from '../responder/claude';
 import { sendMessage, createNote, sistemaPausado, modoCalibragem } from '../responder/send';
-import { savePendingApproval } from '../memory/db';
+import { savePendingApproval, substituirRascunhosDeVendas } from '../memory/db';
 import { consultarDjen } from '../integrations/djen';
 import { buscarCardTrello, buscarCardPorNomes, criarCardLead } from '../integrations/trello';
 import { saveDocument } from '../integrations/drive';
@@ -928,7 +928,15 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           atualizarPerfilENota(phone, historicoConversa.concat([{ role: 'client', body: textBody }]), ficha).catch(() => {});
           // Assunto sensível (4.9): vai para "Aguardando você" no CRM com a frase que gerou o alerta
           if (rv.revisao?.sensivel) registrarNaFicha(phone, { tipo: 'tarefa', tarefa: { tipo: 'assunto_sensivel', titulo: 'Assunto sensível na conversa', prazoDiasUteis: 1, detalhe: rv.revisao.sensivel } }).catch(() => {});
-          const precisaOlhar = !!(rv.revisao && (!rv.revisao.ok || rv.revisao.reescrito || rv.revisao.sensivel));
+          // Regra do Dr. Wesley (09/12): com Vendas ligada, só vai para aprovação o que a Iara não tem certeza
+          // elevada (não entendeu, ficou em dúvida, fala do conteúdo de documento, assunto sensível, erro que o
+          // revisor não resolve). O resto sai direto, sem rascunho. Em Treino tudo continua indo para aprovação.
+          const motivosIncerteza: string[] = [];
+          if (rv.incompleto) motivosIncerteza.push('rascunho incompleto');
+          if (rv.certeza !== 'alta') motivosIncerteza.push('Iara sem certeza: ' + (rv.motivoCerteza || '?'));
+          if (rv.revisao?.sensivel) motivosIncerteza.push('assunto sensível');
+          if (rv.revisao?.graves?.length) motivosIncerteza.push('revisor: ' + rv.revisao.graves.join(' | '));
+          const precisaOlhar = motivosIncerteza.length > 0;
           // Lead: sem cabeçalho "Iara - Secretária"; 1ª mensagem com a abertura curta de lead (assunto, meia linha de
           // apresentação e uma pergunta); nas seguintes, só o cumprimento do dia antes do texto da Iara
           setSetting('lead_sem_cabecalho:' + phone.replace(/\D/g, ''), '1');
@@ -941,10 +949,17 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           // A abertura de lead é texto fixo: não depende do revisor (só vai para aprovação em treino)
           if (aberturaJaEnviada) {
             console.log(`[vendas] abertura de lead já enviada a ${phone}; ficha atualizada`);
-          } else if (posVendas === 'treino' || (!primeiraAoLead && (rv.incompleto || precisaOlhar))) {
-            const id = savePendingApproval(phone, msgLead, ctxVendas);
-            io?.emit('pending_approval', { id, phone, draft: msgLead, context: ctxVendas, timestamp: Date.now(), nome: displayName, tipo_contato: 'LEAD (Vendas)' });
-            console.log(`[vendas] rascunho de treino para ${phone} (${rv.produto || 'produto ?'} · ${rv.regra || '-'})`);
+          } else if (posVendas !== 'treino' && !primeiraAoLead && rv.revisao?.repetida) {
+            // Só repetiria o que já foi dito: não envia e não vira rascunho (caso Roberto, 09/12)
+            console.log(`[vendas] ${phone}: resposta repetiria mensagem já enviada — nada enviado, sem rascunho`);
+          } else if (posVendas === 'treino' || (!primeiraAoLead && precisaOlhar)) {
+            // O rascunho novo já leva em conta as mensagens anteriores: substitui o rascunho de Vendas que ainda
+            // esperava aprovação para este contato, em vez de acumular textos parecidos na fila
+            const ctxFila = posVendas === 'treino' ? ctxVendas : JSON.stringify({ ...JSON.parse(ctxVendas), motivoAprovacao: motivosIncerteza });
+            const id = savePendingApproval(phone, msgLead, ctxFila);
+            for (const velho of substituirRascunhosDeVendas(phone, Number(id))) io?.emit('approval_sent', { id: velho, phone, substituido: true });
+            io?.emit('pending_approval', { id, phone, draft: msgLead, context: ctxFila, timestamp: Date.now(), nome: displayName, tipo_contato: 'LEAD (Vendas)' });
+            console.log(`[vendas] rascunho para aprovação (${posVendas === 'treino' ? 'treino' : motivosIncerteza.join('; ')}) — ${phone} (${rv.produto || 'produto ?'} · ${rv.regra || '-'})`);
           } else {
             await deliverOrQueue(phone, msgLead, ctxVendas, io, displayName);
           }

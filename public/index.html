@@ -848,7 +848,8 @@
   function infoVendas(c) {
     const v = ctxVendas(c); if (!v) return '';
     return `<div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;border-left:2px solid #805ad5;padding-left:6px">
-      <b style="color:#b794f4">Vendas (treino)</b> · ${escHtml(v.produto || 'produto a identificar')} · ${escHtml(v.regra || '')}
+      <b style="color:#b794f4">${v.modo === 'treino' ? 'Vendas (treino)' : v.modo === 'follow-up' ? 'Vendas (follow-up)' : 'Vendas'}</b> · ${escHtml(v.produto || 'produto a identificar')} · ${escHtml(v.regra || '')}
+      ${Array.isArray(v.motivoAprovacao) && v.motivoAprovacao.length ? `<br><b style="color:#f6ad55">Para aprovar porque</b>: ${escHtml(v.motivoAprovacao.join(' · '))}` : ''}
       ${v.etapaSugerida ? `<br>Etapa sugerida: <b>${escHtml(v.etapaSugerida)}</b> (vale ao aprovar)` : ''}${v.proximoPasso ? ` · Próximo passo: ${escHtml(v.proximoPasso)}` : ''}
       ${v.provasAceitas ? `<br><b style="color:#f6ad55">Lead aceitou receber provas</b>: ao aprovar, vira tarefa "Enviar provas" para o senhor` : ''}
       ${v.revisao && v.revisao.problemas && v.revisao.problemas.length ? `<br><span style="color:#fc8181">Revisor${v.revisao.reescrito ? ' (reescreveu)' : ''}: ${escHtml(v.revisao.problemas.join(' | '))}</span>` : (v.revisao && v.revisao.ok ? '<br><span style="color:#68d391">Revisor: ok</span>' : '')}

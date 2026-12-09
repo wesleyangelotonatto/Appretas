@@ -335,6 +335,37 @@ export function upsertSession(phone: string, data: Record<string, any>) {
 export function saveMessage(phone: string, role: 'client' | 'iara' | 'wesley', body: string, mediaUrl?: string) {
   getDb().prepare('INSERT INTO messages (phone, role, body, media_url) VALUES (?, ?, ?, ?)')
     .run(phone, role, body, mediaUrl || null);
+  // O Dr. Wesley respondeu ao contato: os rascunhos dele que esperavam aprovação ficaram para trás e saem da
+  // fila (regra de 09/12: não faz sentido aprovar o que já foi respondido). Aprovar um rascunho faz o mesmo
+  // (router). Mensagem automática da Iara não tira nada: um rascunho em dúvida continua esperando o Dr. Wesley.
+  if (role === 'wesley') tirarRascunhosAntigos(phone);
+}
+
+// Avisa o painel quando um rascunho sai da fila sozinho (o server liga isto ao socket)
+let avisoFila: ((ids: number[], phone: string) => void) | null = null;
+export function definirAvisoFila(fn: (ids: number[], phone: string) => void) { avisoFila = fn; }
+
+export function tirarRascunhosAntigos(phone: string) {
+  try {
+  const db = getDb();
+  const ids = (db.prepare('SELECT id FROM pending_approvals WHERE phone = ?').all(phone) as any[]).map(r => Number(r.id));
+  if (!ids.length) return;
+  db.prepare('DELETE FROM pending_approvals WHERE phone = ?').run(phone);
+  console.log(`[fila] ${ids.length} rascunho(s) de ${phone} saíram da fila: o contato já recebeu mensagem depois deles`);
+  avisoFila?.(ids, phone);
+  } catch (err) { console.error('[fila] limpeza:', (err as Error).message); }
+}
+
+// Rascunho novo de Vendas para o contato substitui o anterior que ainda esperava aprovação. Não substitui
+// follow-up nem rascunho com assunto sensível ou erro grave apontado pelo revisor: esses seguem para o Dr. Wesley.
+export function substituirRascunhosDeVendas(phone: string, manterId: number): number[] {
+  const db = getDb();
+  const velhos = (db.prepare('SELECT id, context FROM pending_approvals WHERE phone = ? AND id <> ?').all(phone, manterId) as any[])
+    .filter(r => { try { const c = JSON.parse(r.context || ''); return c && c.funcao === 'vendas' && c.modo !== 'follow-up' && !c.revisao?.sensivel && !(c.revisao?.graves || []).length; } catch { return false; } })
+    .map(r => Number(r.id));
+  for (const id of velhos) db.prepare('DELETE FROM pending_approvals WHERE id = ?').run(id);
+  if (velhos.length) console.log(`[fila] rascunho novo de ${phone} substituiu ${velhos.length} anterior(es)`);
+  return velhos;
 }
 
 export function getHistory(phone: string, days = 90) {
