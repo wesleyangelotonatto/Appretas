@@ -78,8 +78,8 @@ function chave(id,titulo,texto,ligado,fn,estado){return '<div class="item"><div 
 async function carregarFuncoes(){
   var r=await Promise.all([api("/command/secretaria"),api("/command/calibragem"),api("/command/vendas"),api("/command/funcao-secretaria"),api("/command/fu"),api("/command/disparos"),api("/command/pending")]);
   var cal=!!(r[1].ativa!=null?r[1].ativa:r[1].ativo);E.modo=!r[0].ativa?"pausada":(cal?"treino":"normal");E.vendas=r[2].posicao;E.sec=r[3].ligada;E.fuGeral=!!r[4].geral;E.fuTotal=(r[4].tipos||[]).length;E.fuAtivos=(r[4].tipos||[]).filter(function(t){return t.ativo;}).length;E.disp=r[5];E.pend=Array.isArray(r[6])?r[6].length:0;
-  seg("segModo",[["normal","Normal","Atende e envia"],["treino","Só treino","Redige tudo, nada sai","treino"],["pausada","Pausada","Só registra as mensagens","parado"]],E.modo,"mudarModo");
-  seg("segVendas",[["ligada","Ativo","Responde os leads sozinha"],["treino","Treino","Sugere, o senhor aprova","treino"],["desligada","Desativado","Não atende leads","parado"]],E.vendas,"mudarVendas");
+  seg("segModo",[["normal","Normal","Atende e envia"],["treino","Só treino","Redige tudo, nada sai","treino"],["pausada","Pausada","Nada sai; só registra","parado"]],E.modo,"mudarModo");
+  seg("segVendas",[["ligada","Ativo","Responde os leads sozinha"],["treino","Treino","Sugere, o senhor aprova","treino"],["desligada","Desativado","Sem funil: lead vira contato comum","parado"]],E.vendas,"mudarVendas");
   var sai=E.modo==="normal";
   document.getElementById("chaves").innerHTML=
     chave("cSec","Demais contatos (secretária)","Responde quem não é lead: clientes, saudação de processo, avisos de ausência. Desligado, essas conversas ficam só registradas.",E.sec,"mudarSec")+
@@ -91,7 +91,7 @@ async function carregarFuncoes(){
   document.getElementById("alerta").innerHTML=al.map(function(a){return '<div class="aviso">'+a+'</div>';}).join("");
   document.getElementById("protecao").innerHTML="Mensagens de iniciativa do escritório hoje: <b>"+E.disp.enviados+"</b> de "+E.disp.limite+" (até "+E.disp.limiteLeads+" para leads). Recebidas hoje: "+E.disp.recebidas+". "+(E.disp.freio?'<b style="color:var(--vm)">Freio acionado.</b>':'Sem freio acionado.');
 }
-async function mudarModo(m){if(m===E.modo)return;var t={normal:"A Iara volta a atender e ENVIAR as respostas."+(E.pend?" Há "+E.pend+" rascunho(s) na fila.":""),treino:"A Iara redige tudo, mas nenhuma mensagem sai.",pausada:"Nada sai e nada é redigido."}[m];if(!confirm(t+" Confirmar?"))return;
+async function mudarModo(m){if(m===E.modo)return;var t={normal:"A Iara volta a atender e ENVIAR as respostas."+(E.pend?" Há "+E.pend+" rascunho(s) na fila.":""),treino:"A Iara redige tudo, mas nenhuma mensagem sai.",pausada:"Nada sai. Com Vendas em Treino, os rascunhos de leads continuam chegando para aprovação."}[m];if(!confirm(t+" Confirmar?"))return;
   await api(m==="pausada"?"/command/secretaria/pausar":"/command/secretaria/ativar",{});await api(m==="treino"?"/command/calibragem/ativar":"/command/calibragem/desativar",{});salvo();carregarFuncoes();}
 async function mudarVendas(p){if(p===E.vendas)return;if(p==="ligada"&&!confirm("Em Ativo a Iara responde os leads sozinha, sem aprovação (quando o Atendimento estiver em Normal). Confirmar?"))return;await api("/command/vendas",{posicao:p});salvo();carregarFuncoes();}
 async function mudarSec(c){await api("/command/funcao-secretaria",{ligada:c.checked});salvo();carregarFuncoes();}

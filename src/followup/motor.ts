@@ -241,6 +241,15 @@ export async function rodarFollowups(): Promise<{ status: string; tipo?: string;
       }
       if (!s.devido) continue;
       const cliente = ehTipoDeCliente(f.t);
+      // Follow-up de lead segue a função Vendas (revisão de 09/12; antes saía em qualquer posição): Desativado
+      // não manda; Treino (ou fora do escopo do Ativo) vira rascunho para aprovação. O incluído à mão pelo
+      // Dr. Wesley no cartão do contato é ordem dele e segue valendo.
+      let vendasSoAprovar = false;
+      if (!cliente && !f.manual) {
+        const pos = (await import('../vendas/vendas')).posicaoParaLead(s.phone, null);
+        if (pos === 'desligada') continue;
+        vendasSoAprovar = pos === 'treino';
+      }
       const tipoEnvio = f.manual ? 'retorno_agendado' : cliente ? 'relacionamento' : 'followup';
       const grupo = cliente ? (f.t.grupo === 'fechou30' ? 'posfechamento' : 'cliente_ativo') : null;
       const linha = linhaDoTipo(f.t);
@@ -257,9 +266,9 @@ export async function rodarFollowups(): Promise<{ status: string; tipo?: string;
         if (m.link === 'grupo') registrarNaFicha(s.phone, { tipo: 'tarefa', tarefa: { tipo: 'audio_grupo', titulo: 'Mandar o áudio do grupo de clientes', prazoDiasUteis: 1, detalhe: 'A Iara convidou para o grupo; falta o seu áudio.' } }).catch(() => {});
       };
       // Aprovação: o cartão pede, ou o atendimento está em "Só treino"
-      if (f.t.aprovar || modoCalibragem()) {
+      if (f.t.aprovar || modoCalibragem() || vendasSoAprovar) {
         const ultCli = [...s.msgs].reverse().find(x => x.role === 'client');
-        savePendingApproval(s.phone, texto, JSON.stringify({ funcao: 'vendas', modo: 'follow-up', etapaAtual: f.c?.etapa || null, etapaSugerida: aoFim, regra: 'Follow-up: ' + f.t.nome + ' — mensagem ' + (s.indice + 1) + ' de ' + f.t.mensagens.length, mensagemCliente: String(ultCli?.body || '').slice(0, 300) }));
+        savePendingApproval(s.phone, texto, JSON.stringify({ funcao: 'vendas', modo: 'follow-up', etapaAtual: f.c?.etapa || null, etapaSugerida: aoFim, regra: 'Follow-up: ' + f.t.nome + ' — mensagem ' + (s.indice + 1) + ' de ' + f.t.mensagens.length + (vendasSoAprovar ? ' (Vendas em treino)' : ''), mensagemCliente: String(ultCli?.body || '').slice(0, 300) }));
         registrar('aprovacao'); extras();
         return { status: 'rascunho', tipo: f.t.id, phone: s.phone };
       }
