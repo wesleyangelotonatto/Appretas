@@ -66,7 +66,10 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
     // O Waspeed entrega o mesmo evento mais de uma vez. Sem esta trava, cada
     // entrega repetida virava um atendimento novo e o cliente recebia a mesma
     // resposta duas vezes. Descarta tudo que já tenha sido processado antes.
-    const eventId: string = det.id?._serialized || det.id?.id || '';
+    // Mensagem ainda ilegível ("ciphertext") tem o MESMO id da versão legível que chega segundos depois: a chave
+    // leva o tipo junto, senão a versão legível era descartada como repetida (caso de 09/12, lead de Proagro sem resposta).
+    const idBase: string = det.id?._serialized || det.id?.id || '';
+    const eventId: string = idBase && (det.type || last.type) === 'ciphertext' ? idBase + ':ciphertext' : idBase;
     if (eventId) {
       const { registrarEventoNovo } = await import('../memory/db');
       if (!registrarEventoNovo(eventId)) {
