@@ -41,7 +41,7 @@ commandRouter.post('/', async (req: Request, res: Response) => {
     const sentOk = parsed.action === 'send_message' ? !!result?.sent : true;
     req.app.locals.io?.emit('command_log', {
       command: text,
-      response: sentOk ? (parsed.response || 'Executado') : 'Falha: telefone não identificado, mensagem não enviada',
+      response: sentOk ? (parsed.response || 'Executado') : (result?.status === 'bloqueado' ? 'Não enviada: o Atendimento está Pausado' : result?.status ? 'Não enviada (' + result.status + ')' : 'Falha: telefone não identificado, mensagem não enviada'),
       ok: sentOk,
       timestamp: Date.now(),
     });
@@ -66,6 +66,14 @@ commandRouter.post('/approve/:id', async (req: Request, res: Response) => {
     if (orig && ctx) salvarTreinamento({ phone: orig.phone, tipo: 'vendas_descartado', contexto: JSON.stringify({ ...ctx, motivoDescarte: String(req.body.motivo || '').slice(0, 300) || null }), textoOriginal: orig.draft, textoFinal: '' });
     deletePendingApproval(id);
     return res.json({ ok: true, discarded: true });
+  }
+
+  // Atendimento Pausado: antes, aprovar "enviava" sem sair nada, o rascunho sumia da fila e a conversa mostrava
+  // uma mensagem que o cliente nunca recebeu (revisão de 09/12). Agora avisa; confirmado, envia mesmo assim
+  // (regra de 08/12: o sistema avisa, não impede a ação do Dr. Wesley).
+  const forcarPausa = req.body?.forcar === true;
+  if (sistemaPausado() && !modoCalibragem() && !forcarPausa) {
+    return res.status(409).json({ error: 'O Atendimento está Pausado: nenhuma mensagem automática sai para clientes.', podeForcar: true });
   }
 
   try {
@@ -113,7 +121,12 @@ commandRouter.post('/approve/:id', async (req: Request, res: Response) => {
       return res.json({ ok: true, calibragem: true });
     }
 
-    await sendMessage(phone, draft);
+    // Aprovado com o Atendimento pausado (confirmado acima): sai como ação do Dr. Wesley, que a pausa não segura
+    const r = await sendMessage(phone, draft, forcarPausa && sistemaPausado() ? { interno: true, rotulo: 'rascunho aprovado' } : { rotulo: 'rascunho aprovado' });
+    if (r.status !== 'enviado' && r.status !== 'na_fila') {
+      // Não saiu: o rascunho fica na fila e nada entra na conversa como se tivesse sido enviado
+      return res.status(502).json({ ok: false, status: r.status, error: 'A mensagem não saiu (' + r.status + '). O rascunho continua na fila.' });
+    }
     saveMessage(phone, 'iara', draft);
     deletePendingApproval(id);
 
@@ -211,7 +224,16 @@ commandRouter.post('/avisos/:id/aprovar', async (req: Request, res: Response) =>
       posicao: String(req.body?.posicao || ''),
     });
 
-    await sendMessage(destino, texto);
+    // Atendimento Pausado: avisa; confirmado, o aviso aprovado sai mesmo assim (antes ficava marcado como
+    // enviado sem ter saído — revisão de 09/12)
+    const forcarAviso = req.body?.forcar === true;
+    if (sistemaPausado() && !modoCalibragem() && !forcarAviso) {
+      return res.status(409).json({ error: 'O Atendimento está Pausado: nenhuma mensagem automática sai para clientes.', podeForcar: true });
+    }
+    const rAviso = await sendMessage(destino, texto, forcarAviso && sistemaPausado() ? { interno: true, rotulo: 'aviso aprovado' } : { rotulo: 'aviso aprovado' });
+    if (rAviso.status === 'bloqueado' || rAviso.status === 'duplicado') {
+      return res.status(502).json({ error: 'O aviso não saiu (' + rAviso.status + '). Continua na fila.' });
+    }
     marcarAvisoEnviado(id, String(dataIso || ''), texto);
 
     // Em calibragem o envio é interceptado e guardado no banco de treinamento,
@@ -617,11 +639,15 @@ async function executeCommand(parsed: any, io: any): Promise<any> {
   const { action, params } = parsed;
 
   switch (action) {
-    case 'send_message':
-      await sendMessage(params.phone, params.message);
+    case 'send_message': {
+      // Ordem do Dr. Wesley pelo painel: só entra na conversa se de fato saiu (com o Atendimento pausado
+      // a mensagem era descartada e mesmo assim aparecia como enviada — revisão de 09/12)
+      const r = await sendMessage(params.phone, params.message);
+      if (r.status !== 'enviado' && r.status !== 'na_fila') return { sent: false, status: r.status };
       saveMessage(params.phone, 'iara', params.message);
       io?.emit('message', { phone: params.phone, role: 'iara', body: params.message, timestamp: Date.now() });
       return { sent: true };
+    }
 
     case 'update_trello': {
       const card = await buscarCardTrello(params.cardName);
@@ -1083,7 +1109,7 @@ commandRouter.post('/envios-perdidos/:id/reenviar', async (req: Request, res: Re
   if (!envio || envio.status !== 'falhou') return res.status(404).json({ error: 'envio não encontrado' });
   // Regra do Dr. Wesley: com a Iara pausada, avisa; confirmado, o reenvio manual sai mesmo assim
   if ((sistemaPausado() || modoCalibragem()) && !req.body?.forcar) return res.status(409).json({ error: 'A secretária está pausada ou em calibragem.', podeForcar: true });
-  const ok = await reenviarAgora(envio);
+  const ok = await reenviarAgora(envio, req.body?.forcar === true);
   res.json({ ok });
 });
 

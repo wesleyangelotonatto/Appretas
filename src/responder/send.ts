@@ -227,9 +227,11 @@ export async function processarFilaEnvios(): Promise<void> {
   }
 }
 
-// Reenvio manual pelo painel: tenta na hora, e se falhar de novo volta para a fila
-export async function reenviarAgora(envio: { id: number; phone: string; corpo: string }): Promise<boolean> {
-  if (sistemaPausado() || modoCalibragem()) return false;
+// Reenvio manual pelo painel: tenta na hora, e se falhar de novo volta para a fila.
+// forcar = o Dr. Wesley confirmou o aviso de pausa/calibragem (regra de 08/12: avisa, não impede).
+// Antes o "reenviar mesmo assim" chegava aqui e era recusado de novo, sem sair nada (revisão de 09/12).
+export async function reenviarAgora(envio: { id: number; phone: string; corpo: string }, forcar = false): Promise<boolean> {
+  if (!forcar && (sistemaPausado() || modoCalibragem())) return false;
   try {
     registrarEnvioProprio(envio.phone, envio.corpo);
     await postarTexto(envio.phone, envio.corpo);

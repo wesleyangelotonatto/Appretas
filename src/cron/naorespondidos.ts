@@ -156,6 +156,15 @@ function isWithinJanelaRetorno(): boolean {
   return hora >= 7 && hora < 20;
 }
 
+async function leadSoComAprovacao(phone: string): Promise<boolean> {
+  try {
+    const v = await import('../vendas/vendas');
+    if (v.posicaoVendas() === 'desligada') return false; // Vendas desativado: lead é atendido como contato comum
+    const ficha = await (await import('../integrations/crm')).fichaDoCRM(phone).catch(() => null);
+    return v.ehDaFuncaoVendas(ficha) && v.posicaoParaLead(phone, (ficha?.produto as any) || null) !== 'ligada';
+  } catch { return false; }
+}
+
 export async function cronNaoRespondidos(): Promise<void> {
   if (!(await import('../vendas/vendas')).secretariaLigada()) return; // função Secretária desligada (4.4)
   if (!isWithinJanelaRetorno()) {
@@ -169,6 +178,8 @@ export async function cronNaoRespondidos(): Promise<void> {
   const { descadastrado } = await import('../vendas/disparo');
   for (const conv of conversas) {
     if (descadastrado(conv.phone)) continue; // pediu para parar (4.11)
+    // Lead com Vendas em Treino (ou fora do escopo do Ativo): o aviso fixo sairia sem aprovação (revisão de 09/12)
+    if (await leadSoComAprovacao(conv.phone)) { console.log(`[cron-naorespondido] ignorado (lead com Vendas em treino) — ${conv.phone}`); continue; }
     // Ignora se a IA avaliar que o cliente não está de fato aguardando resposta
     const precisa = await precisaDeAviso(conv.phone, conv.ultima_msg_body || '');
     if (!precisa) {

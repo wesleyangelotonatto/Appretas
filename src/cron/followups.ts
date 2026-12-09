@@ -8,7 +8,9 @@ const saiu = (status: string) => status === 'enviado' || status === 'na_fila';
 export async function cronFollowUps(): Promise<void> {
   // Follow-ups só saem em dias úteis, das 08h às 21h; fora disso ficam para a próxima janela
   if (!dentroDaJanelaComercial()) return;
-  if (!(await import('../vendas/vendas')).secretariaLigada()) return; // Secretária desligada (4.4)
+  // "Demais contatos (secretária)" desligado não segura estes envios: são mensagens que o próprio Dr. Wesley
+  // escreveu e agendou (regra de 08/12: o sistema não impede ação dele). Pausa e Só treino continuam
+  // segurando, e a mensagem sai quando o Atendimento voltar ao Normal (revisão de 09/12).
 
   // ─── Follow-ups legados (simples) ──────────────────────────────────────────
   const legacyDue = getDueFollowUps();

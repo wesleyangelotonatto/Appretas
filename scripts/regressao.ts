@@ -283,6 +283,42 @@ async function main() {
   const e4 = await sendMessage('5544970000031', 'Oi, aqui é o Wesley', { assinar: false, interno: true });
   confere('mensagem do próprio Wesley pelo painel não é alterada', String(enviados[enviados.length - 1]?.message || '') === 'Oi, aqui é o Wesley', e4);
 
+  console.log('Liga e desliga: aprovar com o Atendimento Pausado (09/12)');
+  {
+    const express = (await import('express')).default;
+    const { commandRouter } = await import('../src/commands/router');
+    const app = express(); app.use(express.json()); app.use('/command', commandRouter);
+    const srv = await new Promise<http.Server>(r => { const x = app.listen(0, '127.0.0.1', () => r(x)); });
+    const base = 'http://127.0.0.1:' + (srv.address() as any).port;
+    const post = async (u: string, b: any) => { const r = await fetch(base + u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); return { st: r.status, j: await r.json() as any }; };
+    const tel = '5544970000040';
+    db.setSetting('sistema_pausado', '1'); db.setSetting('modo_calibragem', '0');
+    const idA = Number(db.savePendingApproval(tel, 'Rascunho de teste aprovado na pausa', '{}'));
+    const n0 = enviados.length;
+    const a1 = await post('/command/approve/' + idA, { phone: tel, draft: 'Rascunho de teste aprovado na pausa' });
+    const aindaNaFila = (db.getPendingApprovals() as any[]).some(a => a.id === idA);
+    confere('pausado: aprovar avisa (podeForcar) e o rascunho continua na fila', a1.st === 409 && a1.j.podeForcar === true && aindaNaFila && enviados.length === n0, a1);
+    const a2 = await post('/command/approve/' + idA, { phone: tel, draft: 'Rascunho de teste aprovado na pausa', forcar: true });
+    const saiuA = String(enviados[enviados.length - 1]?.message || '');
+    confere('pausado + confirmado: o rascunho sai e deixa a fila', a2.j.ok === true && enviados.length === n0 + 1 && saiuA.includes('Rascunho de teste aprovado na pausa') && !(db.getPendingApprovals() as any[]).some(a => a.id === idA), { a2, saiuA });
+    // Envio perdido: "reenviar mesmo assim" com a pausa ligada sai de fato
+    db.registrarEnvioFalho(tel, 'Envio perdido de teste', 'teste', 'HTTP 400');
+    const perdido = db.getDb().prepare("SELECT id FROM envios_fila WHERE corpo = 'Envio perdido de teste'").get() as any;
+    const r1 = await post('/command/envios-perdidos/' + perdido.id + '/reenviar', {});
+    const n1 = enviados.length;
+    const r2 = await post('/command/envios-perdidos/' + perdido.id + '/reenviar', { forcar: true });
+    confere('envio perdido: avisa na pausa e, confirmado, reenvia', r1.st === 409 && r1.j.podeForcar === true && r2.j.ok === true && enviados.length === n1 + 1, { r1, r2 });
+    db.setSetting('sistema_pausado', '0');
+    const idB = Number(db.savePendingApproval(tel, 'Rascunho normal', '{}'));
+    const a3 = await post('/command/approve/' + idB, { phone: tel, draft: 'Rascunho normal' });
+    confere('Normal: aprovar envia sem pergunta', a3.j.ok === true && String(enviados[enviados.length - 1]?.message || '').includes('Rascunho normal'), a3);
+    // Mesmo texto de novo em seguida: duplicado não sai, e o rascunho não some
+    const idC = Number(db.savePendingApproval(tel, 'Rascunho normal', '{}'));
+    const a4 = await post('/command/approve/' + idC, { phone: tel, draft: 'Rascunho normal' });
+    confere('não saiu (duplicado): avisa e o rascunho continua na fila', a4.st === 502 && (db.getPendingApprovals() as any[]).some(a => a.id === idC), a4);
+    srv.close();
+  }
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });

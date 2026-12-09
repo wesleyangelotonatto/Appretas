@@ -515,8 +515,10 @@ export function mensagemIlegivel(phone: string, waName: string | undefined, io: 
             body: JSON.stringify({ telefone: phone.replace(/\D/g, ''), texto: 'Vi o anúncio. [A mensagem inicial não pôde ser aberta pelo WhatsApp Web.]' }), signal: AbortSignal.timeout(15000) }).catch(err => console.error('[anuncio] aviso ao CRM falhou:', (err as Error).message));
         }
         setSetting('lead_sem_cabecalho:' + phone.replace(/\D/g, ''), '1');
-        rec.marcarAberturaDeLead(phone);
-        await deliverOrQueue(phone, rec.recepcaoLeadDeAnuncio(waName), JSON.stringify({ funcao: 'vendas', regra: 'abordagem de lead (mensagem inicial ilegível)' }), io, waName);
+        // Vendas em Treino: a abordagem vai para aprovação, não sai direto (revisão de 09/12)
+        const soAprovar = posicaoParaLead(phone, null) !== 'ligada';
+        if (!soAprovar) rec.marcarAberturaDeLead(phone);
+        await deliverOrQueue(phone, rec.recepcaoLeadDeAnuncio(waName), JSON.stringify({ funcao: 'vendas', modo: soAprovar ? 'treino' : 'ligada', regra: 'abordagem de lead (mensagem inicial ilegível)' }), io, waName, soAprovar);
         registrarTipoEnviado(phone, 'saudacao');
         console.log(`[orchestrator] mensagem ilegível de LEAD DE ANÚNCIO (${phone}): abordagem de lead enviada`);
         return;
@@ -689,8 +691,12 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     }
 
     // Leads (função Vendas ligada ou em treino) são atendidos 24 h: sem aviso de ausência (4.5)
-    const ehLeadVendas = posicaoVendas() !== 'desligada' && (ehDaFuncaoVendas(await fichaDoCRM(phone).catch(() => null)) ||
+    const fichaLead = posicaoVendas() !== 'desligada' ? await fichaDoCRM(phone).catch(() => null) : null;
+    const ehLeadVendas = posicaoVendas() !== 'desligada' && (ehDaFuncaoVendas(fichaLead) ||
       /\bvi (o|seu|um|esse|este|a) (anuncio|propaganda|publicacao|video)\b|\bpelo anuncio\b|\bno anuncio\b/.test(String(textBody || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()));
+    // Lead com Vendas em Treino (ou fora do escopo do Ativo): nenhum texto sai sozinho, nem os fixos
+    // (pedido de falar com o advogado, "é robô?", PIX, e-mail). Antes esses saíam direto (revisão de 09/12).
+    const leadSoComAprovacao = ehLeadVendas && posicaoParaLead(phone, (fichaLead?.produto as any) || null) !== 'ligada';
     // Secretária desligada (4.4): o que não é de Vendas fica só registrado
     if (!ehLeadVendas && !secretariaLigada()) {
       console.log(`[orchestrator] Secretária desligada — ${phone} só registrado`);
@@ -798,7 +804,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
         type: 'pedido_advogado',
         message: `${contact?.name || phone} ${recusaSecretaria ? 'recusou a secretária e' : ''} pediu para falar com o Dr. Wesley`,
       });
-      await deliverOrQueue(phone, msgResposta, 'pedido_advogado', io, contact?.name);
+      await deliverOrQueue(phone, msgResposta, 'pedido_advogado', io, contact?.name, leadSoComAprovacao);
       return;
     }
 
@@ -812,14 +818,14 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     // 12a. "Você é robô?" — nunca nega ser assistente virtual (4.3). Resposta fixa.
     if (PERGUNTA_ROBO.test(textBody) && !jaEnviouTipo(phone, 'assistente_virtual', 24)) {
       registrarTipoEnviado(phone, 'assistente_virtual');
-      await deliverOrQueue(phone, texto('fixa.assistente_virtual', MSG_ASSISTENTE_VIRTUAL_PADRAO), 'pergunta_assistente_virtual', io, contact?.name);
+      await deliverOrQueue(phone, texto('fixa.assistente_virtual', MSG_ASSISTENTE_VIRTUAL_PADRAO), 'pergunta_assistente_virtual', io, contact?.name, leadSoComAprovacao);
       return;
     }
 
     const pedidoPix = PEDIDO_PIX.test(textBody) || contemDaLista('pix', textBody);
     const pedidoEmail = !pedidoPix && (PEDIDO_EMAIL.test(textBody) || contemDaLista('email', textBody));
     if (pedidoPix || pedidoEmail) {
-      await deliverOrQueue(phone, pedidoPix ? texto('fixa.pix', MSG_PIX) : texto('fixa.email', MSG_EMAIL), pedidoPix ? 'pedido_pix' : 'pedido_email', io, contact?.name);
+      await deliverOrQueue(phone, pedidoPix ? texto('fixa.pix', MSG_PIX) : texto('fixa.email', MSG_EMAIL), pedidoPix ? 'pedido_pix' : 'pedido_email', io, contact?.name, leadSoComAprovacao);
       return;
     }
 
@@ -944,8 +950,22 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           }
           return;
         }
+        // Sem rascunho de Vendas. Em Treino (ou fora do escopo do Ativo) a resposta da Secretária sairia direto ao
+        // lead, sem aprovação: não cai nela; o painel avisa para o Dr. Wesley responder (revisão de 09/12).
+        if (posicaoParaLead(phone, (ficha?.produto as any) || null) !== 'ligada') {
+          console.error(`[vendas] sem rascunho para ${phone} (Vendas em treino) — nada enviado, avisado no painel`);
+          io?.emit('alert', { phone, type: 'vendas_sem_rascunho', message: `A Iara não conseguiu redigir a resposta para o lead ${displayName}. Nada foi enviado: responda pelo painel.`, priority: 'high' });
+          return;
+        }
         console.error(`[vendas] sem rascunho para ${phone} — segue o fluxo da Secretária`);
       }
+    }
+    // "Demais contatos (secretária)" desligado: daqui para baixo é atendimento de secretária. Chega aqui o lead
+    // sem rascunho de Vendas e o contato que a triagem viu que não é lead; com a chave desligada, só registra
+    // (antes esses recebiam a resposta da Secretária mesmo com a chave desligada — revisão de 09/12).
+    if (!secretariaLigada()) {
+      console.log(`[orchestrator] Secretária desligada — ${phone} só registrado (fora do funil de Vendas)`);
+      return;
     }
     // Pausa geral com Vendas em treino: só os rascunhos de leads passam; a Secretária fica parada
     if (soVendasTreino) {
@@ -1117,13 +1137,15 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
   }
 }
 
-async function deliverOrQueue(phone: string, draft: string, context: string, io: any, contactName?: string): Promise<boolean> {
+// soAprovacao: a mensagem vai para a fila de aprovação mesmo fora da calibragem. Usado para lead com a função
+// Vendas em Treino (ou fora do escopo do Ativo): ali "nada sai sozinho", nem os textos fixos (revisão de 09/12).
+async function deliverOrQueue(phone: string, draft: string, context: string, io: any, contactName?: string, soAprovacao = false): Promise<boolean> {
   // Em calibragem a resposta nunca é enviada: vai sempre para a fila de revisão,
   // onde Wesley edita e o resultado é gravado no banco de treinamento
   // Cliente com processo ativo escrevendo no número da Iara: a resposta não sai sozinha
   const porLinha = await (await import('../config/linhas')).exigeAprovacaoPorLinha(phone).catch(() => false);
   if (porLinha) registrarNaFicha(phone, { tipo: 'tarefa', tarefa: { tipo: 'cliente_na_linha_iara', titulo: 'Cliente com processo escreveu no número da Iara', prazoDiasUteis: 1, detalhe: 'A resposta ficou aguardando a sua aprovação. O atendimento de cliente com processo é pelo número do escritório.' } }).catch(() => {});
-  const modoTreino = process.env.MODO_TREINO === 'true' || modoCalibragem() || porLinha;
+  const modoTreino = process.env.MODO_TREINO === 'true' || modoCalibragem() || porLinha || soAprovacao;
 
   if (modoTreino) {
     const id = savePendingApproval(phone, draft, context);
