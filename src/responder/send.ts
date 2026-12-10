@@ -243,21 +243,8 @@ export async function reenviarAgora(envio: { id: number; phone: string; corpo: s
   }
 }
 
-export async function sendAudio(phone: string, audioUrl: string): Promise<void> {
-  if (sistemaPausado()) {
-    console.log(`[send] BLOQUEADO (sistema pausado) — áudio NÃO enviado para ${phone}`);
-    return;
-  }
-  if (interceptadoParaCalibragem(phone, `[áudio] ${audioUrl}`, 'áudio')) return;
-  try {
-    await axios.post(`${API_URL()}/api/enviar-audio/${tokenWaspeed(phone)}`, {
-      phone,
-      url: audioUrl,
-    });
-  } catch (err: any) {
-    console.error('[send] erro ao enviar áudio:', err?.response?.data || err.message);
-  }
-}
+// (sendAudio por URL em /api/enviar-audio foi retirado em 10/12: não era usado em lugar nenhum e mandava
+// "url", que o Waspeed não aceita. Áudio sai por sendMidiaBase64 ou por sendFile.)
 
 // Mídia em base64 (data URI), como a API do Waspeed pede: /api/enviar-video e /api/enviar-audio.
 // (O envio por URL em /api/enviar-arquivo não existe no Waspeed: respondia 404. Revisão de 10/12.)
@@ -270,22 +257,88 @@ export async function sendMidiaBase64(phone: string, tipo: 'audio' | 'video', da
   return 'enviado';
 }
 
-export async function sendFile(phone: string, fileUrl: string, caption?: string): Promise<void> {
+// ── Envio de arquivo por link (botão "Enviar documento" do painel) ──
+// Revisão de 10/12: ia para /api/enviar-arquivo, que não existe no Waspeed (404), e por URL.
+// Agora a Iara baixa o arquivo e manda em base64 pelo endpoint do tipo certo:
+// imagem → /api/enviar-imagem, vídeo → /api/enviar-video (convertido para MP4 com som AAC),
+// áudio → /api/enviar-audio (convertido para MP3), o resto → /api/enviar-documento.
+export const LIMITE_ARQUIVO_MB = 190;
+/** Link de compartilhamento do Google Drive / Dropbox → link de download direto. */
+export function linkDeDownload(url: string): string {
+  const u = String(url || '').trim();
+  const drive = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:[^#]*&)?id=)([\w-]{10,})/);
+  if (drive) return `https://drive.usercontent.google.com/download?id=${drive[1]}&export=download&confirm=t`;
+  if (/dropbox\.com\//.test(u)) return u.replace(/([?&])dl=0/, '$1dl=1') + (/[?&]dl=1/.test(u) || /[?&]dl=0/.test(u) ? '' : (u.includes('?') ? '&dl=1' : '?dl=1'));
+  return u;
+}
+const MIME_EXT: Record<string, string> = { pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', mp4: 'video/mp4', mov: 'video/quicktime', '3gp': 'video/3gpp', webm: 'video/webm', mkv: 'video/x-matroska', avi: 'video/x-msvideo', m4v: 'video/mp4', wmv: 'video/x-ms-wmv', mp3: 'audio/mpeg', ogg: 'audio/ogg', opus: 'audio/ogg', m4a: 'audio/mp4', wav: 'audio/wav', aac: 'audio/aac', amr: 'audio/amr', flac: 'audio/flac' };
+function nomeDoArquivo(url: string, disposicao?: string): string {
+  const d = String(disposicao || '');
+  const m = d.match(/filename\*=UTF-8''([^;]+)/i) || d.match(/filename="?([^";]+)"?/i);
+  if (m) { try { return decodeURIComponent(m[1]).trim(); } catch { return m[1].trim(); } }
+  try { const p = new URL(url).pathname.split('/').filter(Boolean).pop() || ''; if (/\.\w{2,5}$/.test(p)) return decodeURIComponent(p); } catch { /* nada */ }
+  return 'documento';
+}
+export interface ResultadoArquivo { status: 'enviado' | 'bloqueado' | 'calibragem'; tipo?: 'imagem' | 'video' | 'audio' | 'documento'; nome?: string; aviso?: string }
+export async function sendFile(phone: string, fileUrl: string, caption?: string): Promise<ResultadoArquivo> {
   if (sistemaPausado()) {
     console.log(`[send] BLOQUEADO (sistema pausado) — arquivo NÃO enviado para ${phone}`);
-    return;
+    return { status: 'bloqueado' };
   }
-  if (interceptadoParaCalibragem(phone, `[arquivo] ${fileUrl}${caption ? ' — ' + caption : ''}`, 'arquivo')) return;
+  if (interceptadoParaCalibragem(phone, `[arquivo] ${fileUrl}${caption ? ' — ' + caption : ''}`, 'arquivo')) return { status: 'calibragem' };
+  const fs = await import('fs'); const os = await import('os'); const path = await import('path');
+  // 1. Baixa o arquivo
+  let resp;
   try {
-    await axios.post(`${API_URL()}/api/enviar-arquivo/${tokenWaspeed(phone)}`, {
-      phone,
-      url: fileUrl,
-      caption: caption || '',
-    });
+    resp = await axios.get(linkDeDownload(fileUrl), { responseType: 'arraybuffer', timeout: 180000, maxRedirects: 10, maxContentLength: LIMITE_ARQUIVO_MB * 1024 * 1024 });
+  } catch (err: any) {
+    if (/maxContentLength/i.test(String(err?.message))) throw new Error(`O arquivo passa de ${LIMITE_ARQUIVO_MB} MB.`);
+    throw new Error(`Não consegui baixar o arquivo do link (${descreverErro(err)}). Confira se o link está compartilhado como "qualquer pessoa com o link".`);
+  }
+  const buf = Buffer.from(resp.data);
+  let mime = String(resp.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+  const nome = nomeDoArquivo(fileUrl, resp.headers['content-disposition']).slice(0, 120);
+  const ext = (nome.split('.').pop() || '').toLowerCase();
+  if (!mime || mime === 'application/octet-stream' || mime === 'binary/octet-stream') mime = MIME_EXT[ext] || 'application/octet-stream';
+  if (mime === 'text/html') throw new Error('O link abre uma página, não o arquivo. No Google Drive, compartilhe como "qualquer pessoa com o link" (arquivos muito grandes o Drive não deixa baixar direto).');
+  if (!buf.length) throw new Error('O arquivo do link veio vazio.');
+  const tipo: ResultadoArquivo['tipo'] = /^image\//.test(mime) ? 'imagem' : /^video\//.test(mime) ? 'video' : /^audio\//.test(mime) ? 'audio' : 'documento';
+  const opcoes = { timeout: 180000, maxBodyLength: Infinity, maxContentLength: Infinity };
+  const url = (rota: string) => `${API_URL()}/api/${rota}/${tokenWaspeed(phone)}`;
+  let aviso: string | undefined;
+  try {
+    if (tipo === 'video' || tipo === 'audio') {
+      // 2. Áudio e vídeo: converte para o formato que o WhatsApp toca com som (mesma conversão do aviso de golpe)
+      const { converterParaWhatsapp } = await import('../aviso/golpe');
+      const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'envio-'));
+      const entrada = path.join(pasta, 'entrada.' + (ext.replace(/[^a-z0-9]/g, '').slice(0, 5) || 'bin'));
+      const saida = path.join(pasta, tipo === 'video' ? 'saida.mp4' : 'saida.mp3');
+      fs.writeFileSync(entrada, buf);
+      try {
+        const c = await converterParaWhatsapp(entrada, saida, tipo);
+        let dados = buf, mimeFinal = mime;
+        if (c.ok) { dados = fs.readFileSync(saida); mimeFinal = tipo === 'video' ? 'video/mp4' : 'audio/mpeg'; }
+        else console.error('[send] conversão do arquivo falhou, vai o original:', c.erro);
+        if (tipo === 'video' && c.semSom) aviso = 'O vídeo do link não tem som.';
+        const base64 = `data:${mimeFinal};base64,` + dados.toString('base64');
+        if (tipo === 'video') await axios.post(url('enviar-video'), { phone, base64, ...(caption ? { message: caption } : {}) }, opcoes);
+        else await axios.post(url('enviar-audio'), { phone, base64 }, opcoes);
+      } finally { try { fs.rmSync(pasta, { recursive: true, force: true }); } catch { /* nada */ } }
+    } else if (tipo === 'imagem') {
+      await axios.post(url('enviar-imagem'), { phone, base64: `data:${mime};base64,` + buf.toString('base64'), ...(caption ? { message: caption } : {}) }, opcoes);
+    } else {
+      await axios.post(url('enviar-documento'), { phone, base64: `data:${mime};base64,` + buf.toString('base64'), name: nome }, opcoes);
+    }
+    // O endpoint de áudio e o de documento não levam legenda: ela vai logo depois, como texto
+    if (caption && (tipo === 'audio' || tipo === 'documento')) {
+      registrarEnvioProprio(phone, caption);
+      await postarTexto(phone, caption);
+    }
   } catch (err: any) {
     console.error('[send] erro ao enviar arquivo:', err?.response?.data || err.message);
-    throw err;
+    throw new Error(`O WhatsApp recusou o arquivo (${descreverErro(err)}).`);
   }
+  return { status: 'enviado', tipo, nome, aviso };
 }
 
 export async function createNote(phone: string, note: string): Promise<void> {

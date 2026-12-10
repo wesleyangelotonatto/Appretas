@@ -144,16 +144,20 @@ async function temFaixaDeSom(caminho: string): Promise<boolean | null> {
   if (!/Stream #/.test(r.saida)) return null;
   return /Stream #[^\n]*Audio:/.test(r.saida);
 }
-async function converter(entrada: string, tipo: 'audio' | 'video'): Promise<{ arquivo?: string; semSom?: boolean; erro?: string }> {
-  const nome = 'aviso-' + crypto.randomBytes(12).toString('hex') + (tipo === 'video' ? '.mp4' : '.mp3');
-  const saida = path.join(pastaMidia(), nome);
+/** Converte qualquer áudio/vídeo para o formato que o WhatsApp toca com som (usado também no envio de arquivo pelo painel). */
+export async function converterParaWhatsapp(entrada: string, saida: string, tipo: 'audio' | 'video'): Promise<{ ok: boolean; semSom?: boolean; erro?: string }> {
   const som = await temFaixaDeSom(entrada);
   const args = tipo === 'video'
     ? ['-y', '-i', entrada, '-map', '0:v:0', '-map', '0:a:0?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '27', '-profile:v', 'main', '-level', '3.1', '-pix_fmt', 'yuv420p', '-vf', "scale='min(960,iw)':-2", '-r', '30', '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '44100', '-movflags', '+faststart', saida]
     : ['-y', '-i', entrada, '-vn', '-c:a', 'libmp3lame', '-b:a', '96k', '-ac', '1', '-ar', '44100', saida];
   const r = await rodarFfmpeg(args);
-  if (!r.ok || !fs.existsSync(saida)) { try { fs.unlinkSync(saida); } catch { /* nada */ } return { erro: r.saida.split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 200) }; }
-  return { arquivo: nome, semSom: som === false };
+  if (!r.ok || !fs.existsSync(saida)) { try { fs.unlinkSync(saida); } catch { /* nada */ } return { ok: false, erro: r.saida.split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 200) }; }
+  return { ok: true, semSom: som === false };
+}
+async function converter(entrada: string, tipo: 'audio' | 'video'): Promise<{ arquivo?: string; semSom?: boolean; erro?: string }> {
+  const nome = 'aviso-' + crypto.randomBytes(12).toString('hex') + (tipo === 'video' ? '.mp4' : '.mp3');
+  const c = await converterParaWhatsapp(entrada, path.join(pastaMidia(), nome), tipo);
+  return c.ok ? { arquivo: nome, semSom: c.semSom } : { erro: c.erro };
 }
 /** Converte a mídia atual se ainda não foi convertida (vale para o arquivo enviado antes desta revisão). */
 let convertendo: Promise<void> | null = null;

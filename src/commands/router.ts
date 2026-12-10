@@ -467,16 +467,19 @@ commandRouter.post('/send-document', async (req: Request, res: Response) => {
   if (!phone || !url) return res.status(400).json({ error: 'Informe phone e url' });
 
   try {
-    await sendFile(phone, url, caption || '');
-    saveMessage(phone, 'iara', `[Documento enviado] ${caption || url}`);
+    const r = await sendFile(phone, url, caption || '');
+    if (r.status === 'bloqueado') return res.json({ ok: false, error: 'O sistema está pausado: o arquivo não foi enviado.' });
+    if (r.status === 'calibragem') return res.json({ ok: true, aviso: 'Modo calibragem: nada foi enviado ao cliente.' });
+    const rotulo = r.tipo === 'video' ? 'Vídeo' : r.tipo === 'audio' ? 'Áudio' : r.tipo === 'imagem' ? 'Imagem' : 'Documento';
+    saveMessage(phone, 'iara', `[${rotulo} enviado] ${caption || r.nome || url}`);
     req.app.locals.io?.emit('message', {
       phone, role: 'iara',
-      body: `📎 Documento: ${caption || url}`,
+      body: `📎 ${rotulo}: ${caption || r.nome || url}`,
       timestamp: Date.now()
     });
-    res.json({ ok: true });
+    res.json({ ok: true, tipo: r.tipo, aviso: r.aviso });
   } catch (err) {
-    res.status(500).json({ error: String(err) });
+    res.status(500).json({ error: (err as Error).message || String(err) });
   }
 });
 

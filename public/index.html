@@ -318,7 +318,7 @@
 <div class="modal-overlay" id="modal-doc">
   <div class="modal">
     <h3>Enviar Documento</h3>
-    <label>URL do documento (Google Drive, Dropbox, etc.)</label>
+    <label>Link do arquivo: documento, imagem, áudio ou vídeo (Google Drive, Dropbox, etc.)</label>
     <input type="url" id="doc-url" placeholder="https://drive.google.com/..." />
     <label>Legenda (opcional)</label>
     <input type="text" id="doc-caption" placeholder="Ex: Contrato de honorários" />
@@ -913,12 +913,18 @@
     const url = document.getElementById('doc-url').value.trim();
     const caption = document.getElementById('doc-caption').value.trim();
     if (!url || !activePhone) return;
-    const res = await fetch('/command/send-document', {
-      method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ phone: activePhone, url, caption })
-    });
-    const data = await res.json();
-    if (data.ok) closeDocModal();
+    const botao = document.querySelector('#modal-doc .btn-primary');
+    botao.disabled = true; botao.textContent = 'Enviando…';
+    try {
+      const res = await fetch('/command/send-document', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ phone: activePhone, url, caption })
+      });
+      const data = await res.json().catch(() => ({ error: 'Resposta inválida do servidor (HTTP ' + res.status + ')' }));
+      if (data.ok) { closeDocModal(); if (data.aviso) alert(data.aviso); }
+      else alert(data.error || 'O arquivo não foi enviado.');
+    } catch (e) { alert('O arquivo não foi enviado: ' + e.message); }
+    finally { botao.disabled = false; botao.textContent = 'Enviar'; }
   }
 
   // ── Modal Follow-up ──────────────────────────────────────────────────────────
