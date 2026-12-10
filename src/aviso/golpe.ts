@@ -133,7 +133,6 @@ export function guardarMidia(nome: string, mime: string, base64: string, legenda
   const avisos: string[] = [];
   if (tipo === 'video' && buf.length > 16 * 1024 * 1024) avisos.push('O vídeo tem mais de 16 MB. O WhatsApp pode recusar ou demorar para entregar; se não chegar no teste, use um vídeo mais curto.');
   if (tipo === 'audio' && buf.length > 16 * 1024 * 1024) avisos.push('O áudio tem mais de 16 MB. O WhatsApp pode recusar; se não chegar no teste, grave um mais curto.');
-  if (!urlPublica()) avisos.push('O endereço público do sistema não está configurado (variável URL_PUBLICA). Sem ele o WhatsApp não consegue buscar o arquivo.');
   const ext = EXT[mime] || (nome.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'bin';
   const arquivo = 'aviso-' + crypto.randomBytes(12).toString('hex') + '.' + ext;
   fs.writeFileSync(path.join(pastaMidia(), arquivo), buf);
@@ -178,18 +177,24 @@ export async function montarTexto(cfg: ConfigAviso, nome?: string | null, indice
 }
 
 // ── Envio de um aviso (texto + mídia na ordem escolhida) ──
+const MIME: Record<string, string> = { ogg: 'audio/ogg', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', mp4: 'video/mp4', mov: 'video/quicktime', '3gp': 'video/3gpp', webm: 'video/webm' };
 async function enviarMidia(phone: string, m: MidiaAviso) {
   if (!m.tipo || !m.arquivo) return;
-  const { sendAudio, sendFile } = await import('../responder/send');
-  const url = urlDaMidia(m.arquivo);
-  if (m.tipo === 'audio') await sendAudio(phone, url);
-  else await sendFile(phone, url, m.legenda || '').catch(e => console.error('[aviso-golpe] vídeo para', phone, (e as Error).message));
+  const caminho = path.join(pastaMidia(), m.arquivo);
+  if (!fs.existsSync(caminho)) { console.error(`[aviso-golpe] arquivo de mídia sumiu (${m.arquivo}): envie de novo na tela`); return; }
+  const ext = m.arquivo.split('.').pop() || '';
+  const mime = MIME[ext] || (m.tipo === 'audio' ? 'audio/mpeg' : 'video/mp4');
+  const dataUri = `data:${mime};base64,` + fs.readFileSync(caminho).toString('base64');
+  const { sendMidiaBase64 } = await import('../responder/send');
+  try { const r = await sendMidiaBase64(phone, m.tipo, dataUri, m.tipo === 'video' ? m.legenda : ''); console.log(`[aviso-golpe] ${m.tipo} para ${phone}: ${r}`); }
+  catch (e: any) { console.error(`[aviso-golpe] ${m.tipo} para ${phone} falhou:`, e?.response?.status || '', String(e?.response?.data?.error || e?.response?.data?.message || e?.message || '').slice(0, 200)); }
 }
 async function envioCompleto(phone: string, texto: string, m: MidiaAviso, opts: { interno?: boolean } = {}) {
   const { sendMessage } = await import('../responder/send');
   const temMidia = !!(m.tipo && m.arquivo);
   if (temMidia && m.ordem === 'antes') { await enviarMidia(phone, m); if (texto) await new Promise(r => setTimeout(r, 4000)); }
-  const r = texto ? await sendMessage(phone, texto, { rotulo: 'aviso de golpe', interno: opts.interno }) : { status: 'enviado' as const, corpo: '' };
+  // Sem a assinatura da Iara (pedido de 10/12): o aviso sai como mensagem do escritório
+  const r = texto ? await sendMessage(phone, texto, { rotulo: 'aviso de golpe', interno: opts.interno, assinar: false }) : { status: 'enviado' as const, corpo: '' };
   if (temMidia && m.ordem === 'depois' && (r.status === 'enviado' || r.status === 'na_fila')) { if (texto) await new Promise(r2 => setTimeout(r2, 4000)); await enviarMidia(phone, m); }
   return r;
 }
@@ -295,7 +300,6 @@ export async function alertas(cfg: ConfigAviso): Promise<string[]> {
   if (cfg.modoTexto === 'fixo' && !cfg.permitirRepetido && cfg.limiteDia > cfg.textos.length && (cfg.etiquetas.length || cfg.numeros.length))
     a.push(`A proteção do número não deixa sair o mesmo texto para dois contatos no mesmo dia. Com ${cfg.textos.length} versão(ões) fixa(s), saem no máximo ${cfg.textos.length} por dia, mesmo com o limite em ${cfg.limiteDia}. Para chegar ao limite: escreva mais versões, deixe a Iara reescrever cada mensagem, ou marque "Permitir o mesmo texto no mesmo dia" (aumenta o risco de bloqueio do WhatsApp).`);
   if (cfg.permitirRepetido) a.push('O mesmo texto pode sair para vários contatos no mesmo dia. Envio em massa de texto igual aumenta o risco de o WhatsApp bloquear o número.');
-  if (cfg.midia.tipo && !urlPublica()) a.push('Falta o endereço público do sistema (variável URL_PUBLICA): o WhatsApp não vai conseguir buscar o áudio ou o vídeo.');
   if (cfg.linha === 'iara') { try { const l = await import('../config/linhas'); if (l.regrasDeLinhaLigadas() && !l.linhaIaraAtiva()) a.push('O número de saída escolhido é o da Iara, que ainda não está ligado: nada sai enquanto isso.'); } catch { /* sem regras */ } }
   try {
     const { consumoHoje } = await import('../vendas/disparo');
