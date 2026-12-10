@@ -78,7 +78,7 @@ export function soltarFreio() { setSetting('disparo_freio', 'null'); setSetting(
 
 export interface ResultadoDisparo { status: string; motivo?: string }
 
-export async function enviarProativo(phone: string, texto: string, o: { prioridade: Prioridade; tipo: string; retomada?: boolean; grupo?: string | null; linha?: string | null }): Promise<ResultadoDisparo> {
+export async function enviarProativo(phone: string, texto: string, o: { prioridade: Prioridade; tipo: string; retomada?: boolean; grupo?: string | null; linha?: string | null; permitirRepetido?: boolean; enviar?: () => Promise<ResultadoEnvio> }): Promise<ResultadoDisparo> {
   tabela();
   const db = getDb(), d = hoje();
   if (descadastrado(phone)) return { status: 'descadastrado' };
@@ -97,7 +97,8 @@ export async function enviarProativo(phone: string, texto: string, o: { priorida
   if (Date.now() < prox) return { status: 'aguardando_intervalo' };
   // Item 4: nada idêntico ou quase idêntico para dois contatos no mesmo dia
   const doDia = db.prepare("SELECT phone, texto FROM disparos WHERE dia = ? AND status IN ('enviado','na_fila')").all(d) as any[];
-  if (doDia.some(x => x.phone !== phone && parecida(x.texto || '', texto))) return { status: 'duplicado_no_dia' };
+  // (o Dr. Wesley pode liberar na tela do aviso de golpe, com o alerta do risco: regra de 08/12)
+  if (!o.permitirRepetido && doDia.some(x => x.phone !== phone && parecida(x.texto || '', texto))) return { status: 'duplicado_no_dia' };
   // Item 6: sem link na primeira mensagem de retomada
   if (o.retomada && /https?:\/\/|www\./i.test(texto)) return { status: 'link_na_retomada' };
   // Item 3: proativo só em dias úteis 08h–21h para não-leads; leads 08h–21h todo dia (sem madrugada)
@@ -106,7 +107,7 @@ export async function enviarProativo(phone: string, texto: string, o: { priorida
   if (h < c.config.inicio || h >= c.config.fim) return { status: 'fora_da_janela' };
   if (o.prioridade !== 'lead_ativo' && (ds === 0 || ds === 6)) return { status: 'fora_da_janela' };
 
-  const r: ResultadoEnvio = await sendMessage(phone, texto);
+  const r: ResultadoEnvio = o.enviar ? await o.enviar() : await sendMessage(phone, texto);
   db.prepare('INSERT INTO disparos (phone, dia, prioridade, tipo, texto, status) VALUES (?, ?, ?, ?, ?, ?)').run(phone, d, o.prioridade, o.tipo, texto.slice(0, 2000), r.status);
   setSetting('disparo_proximo_em', String(Date.now() + (c.config.intervaloMin + Math.random() * (c.config.intervaloMax - c.config.intervaloMin)) * 60000));
   // Item 8: freio automático após 3 falhas seguidas

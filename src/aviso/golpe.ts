@@ -1,0 +1,346 @@
+// Aviso de golpe e convite ao grupo de clientes (tela "Aviso de golpe", pedido do Dr. Wesley em 10/12).
+// Antes era texto fixo no código, só para quem perguntava do andamento. Agora tudo fica no painel:
+// o texto (com versões), quem recebe (quem pergunta do andamento, etiquetas/etapas e números avulsos),
+// a periodicidade, o limite por dia, o número de saída e um áudio ou vídeo que vai junto.
+// Regra de 08/12: o painel nunca proíbe; avisa do risco e faz o que o Dr. Wesley mandar.
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
+import { getDb, getSetting, setSetting, saveMessage } from '../memory/db';
+import { links } from '../followup/motor';
+
+export interface MidiaAviso { tipo: '' | 'audio' | 'video'; arquivo: string; nome: string; legenda: string; ordem: 'antes' | 'depois'; bytes: number }
+export interface ConfigAviso {
+  ativo: boolean;
+  textos: string[];            // versões; {link} = link do grupo, {nome} = primeiro nome do contato
+  modoTexto: 'fixo' | 'iara';  // fixo: sorteia uma versão; iara: reescreve a versão com as palavras dela
+  gatilhoAndamento: boolean;   // quem pergunta do andamento do processo
+  esperaMin: number;           // minutos depois da pergunta
+  etiquetas: string[];         // contatos com QUALQUER destas etiquetas ou etapas ("et:11")
+  numeros: string[];           // números avulsos
+  periodicidade: number;       // 0 = uma vez por contato; senão, dias entre um envio e outro
+  limiteDia: number;
+  permitirRepetido: boolean;   // mesmo texto para vários contatos no mesmo dia
+  linha: 'principal' | 'iara';
+  midia: MidiaAviso;
+}
+
+const TEXTOS_INICIAIS = [
+  'Aproveitando o contato, um aviso importante: estamos vendo muitos casos do golpe do falso advogado, em que alguém se passa pelo escritório para pedir dinheiro ou dados. Por isso criamos um grupo no WhatsApp só para avisar os clientes quando se tratar de golpe. Seria importante entrar:\n\n{link}',
+  'Mais uma coisa, por segurança: tem havido muito golpe do falso advogado, com pessoas usando o nome do escritório para pedir pagamentos. Mantemos um grupo no WhatsApp onde avisamos os clientes sempre que aparece um golpe desses. Peço que entre por este link:\n\n{link}',
+  'Um cuidado que estamos pedindo a todos os clientes: por causa do golpe do falso advogado, que anda muito frequente, temos um grupo no WhatsApp em que o escritório avisa quando uma mensagem é golpe. É importante participar. O link é este:\n\n{link}',
+];
+export const PERIODICIDADES: Array<[number, string]> = [[0, 'Uma vez só por contato'], [30, 'A cada 1 mês'], [60, 'A cada 2 meses'], [90, 'A cada 3 meses'], [180, 'A cada 6 meses'], [365, 'A cada 1 ano']];
+const MIDIA_VAZIA: MidiaAviso = { tipo: '', arquivo: '', nome: '', legenda: '', ordem: 'depois', bytes: 0 };
+// O que o sistema fazia até 10/12: ligado, só para quem pergunta do andamento, uma vez, 1h15 depois
+const PADRAO: ConfigAviso = { ativo: true, textos: TEXTOS_INICIAIS, modoTexto: 'fixo', gatilhoAndamento: true, esperaMin: 75, etiquetas: [], numeros: [], periodicidade: 0, limiteDia: 10, permitirRepetido: false, linha: 'principal', midia: MIDIA_VAZIA };
+
+const dig = (p: string) => String(p || '').replace(/\D/g, '');
+function variantes(tel: string): string[] { const t = dig(tel), v = [t]; if (t.length === 13) v.push(t.slice(0, 4) + t.slice(5)); if (t.length === 12) v.push(t.slice(0, 4) + '9' + t.slice(4)); return v; }
+const hojeSP = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+const inicioDoDia = () => Math.floor(Date.parse(hojeSP() + 'T00:00:00-03:00') / 1000);
+
+function limpar(c: any): ConfigAviso {
+  const n = (v: any, min: number, max: number, pad: number) => { const x = Math.round(Number(v)); return isFinite(x) && x >= min && x <= max ? x : pad; };
+  const m = c?.midia || {};
+  const textos = (Array.isArray(c?.textos) ? c.textos : PADRAO.textos).map((t: any) => String(t || '').trim().slice(0, 2000)).filter(Boolean).slice(0, 6);
+  return {
+    ativo: c?.ativo !== false,
+    textos,
+    modoTexto: c?.modoTexto === 'iara' ? 'iara' : 'fixo',
+    gatilhoAndamento: c?.gatilhoAndamento !== false,
+    esperaMin: n(c?.esperaMin, 0, 24 * 60, PADRAO.esperaMin),
+    etiquetas: (Array.isArray(c?.etiquetas) ? c.etiquetas : []).map((e: any) => String(e).slice(0, 80)).filter(Boolean).slice(0, 10),
+    numeros: [...new Set((Array.isArray(c?.numeros) ? c.numeros : []).map(dig).filter((x: string) => x.length >= 10 && x.length <= 13))].slice(0, 500) as string[],
+    periodicidade: n(c?.periodicidade, 0, 3650, 0),
+    limiteDia: n(c?.limiteDia, 1, 500, PADRAO.limiteDia),
+    permitirRepetido: c?.permitirRepetido === true,
+    linha: c?.linha === 'iara' ? 'iara' : 'principal',
+    midia: { tipo: m.tipo === 'audio' || m.tipo === 'video' ? m.tipo : '', arquivo: /^[a-z0-9.-]+$/i.test(String(m.arquivo || '')) ? String(m.arquivo) : '', nome: String(m.nome || '').slice(0, 120), legenda: String(m.legenda || '').slice(0, 1000), ordem: m.ordem === 'antes' ? 'antes' : 'depois', bytes: Number(m.bytes) || 0 },
+  };
+}
+export function config(): ConfigAviso {
+  const s = getSetting('aviso_golpe');
+  if (!s) return { ...PADRAO, midia: { ...MIDIA_VAZIA } };
+  try { return limpar(JSON.parse(s)); } catch { return { ...PADRAO, midia: { ...MIDIA_VAZIA } }; }
+}
+export function salvarConfig(parcial: Partial<ConfigAviso>): ConfigAviso {
+  const atual = config();
+  const novo = limpar({ ...atual, ...parcial, midia: parcial.midia ? { ...atual.midia, ...parcial.midia } : atual.midia });
+  setSetting('aviso_golpe', JSON.stringify(novo));
+  return novo;
+}
+
+// ── Banco ──
+let pronto = false;
+function db() {
+  const d = getDb();
+  if (!pronto) {
+    d.exec(`CREATE TABLE IF NOT EXISTS aviso_golpe_fila (phone TEXT PRIMARY KEY, devido_em INTEGER NOT NULL, origem TEXT, criado_em INTEGER DEFAULT (unixepoch()));
+      CREATE TABLE IF NOT EXISTS aviso_golpe_envios (id INTEGER PRIMARY KEY AUTOINCREMENT, phone TEXT NOT NULL, origem TEXT, status TEXT, texto TEXT, midia TEXT, enviado_em INTEGER DEFAULT (unixepoch()));
+      CREATE INDEX IF NOT EXISTS aviso_golpe_envios_phone ON aviso_golpe_envios(phone);`);
+    pronto = true;
+  }
+  return d;
+}
+
+/** Último envio do aviso a este contato (em segundos), contando o que saiu antes desta tela. */
+export function ultimoEnvio(phone: string): number | null {
+  const v = variantes(phone), q = v.map(() => '?').join(',');
+  const a = db().prepare(`SELECT MAX(enviado_em) m FROM aviso_golpe_envios WHERE status IN ('enviado','na_fila','manual') AND phone IN (${q})`).get(...v) as any;
+  const b = db().prepare(`SELECT MAX(created_at) m FROM tipos_enviados WHERE tipo = 'convite_grupo_golpe' AND phone IN (${q})`).get(...v) as any;
+  let m = Math.max(a?.m || 0, b?.m || 0);
+  // Recebeu o link do grupo em qualquer mensagem (follow-up de pós-fechamento ou enviado à mão)
+  const link = links().grupo.replace(/^https:\/\//, '');
+  if (!m && link) { const c = db().prepare(`SELECT MAX(created_at) m FROM messages WHERE role != 'client' AND body LIKE ? AND phone IN (${q})`).get('%' + link + '%', ...v) as any; m = c?.m || 0; }
+  return m || null;
+}
+function devido(phone: string, cfg: ConfigAviso, agora = Math.floor(Date.now() / 1000)): { devido: boolean; ultimo: number | null; proximo: number | null } {
+  const ultimo = ultimoEnvio(phone);
+  if (!ultimo) return { devido: true, ultimo, proximo: null };
+  if (!cfg.periodicidade) return { devido: false, ultimo, proximo: null };
+  const proximo = ultimo + cfg.periodicidade * 86400;
+  return { devido: agora >= proximo, ultimo, proximo };
+}
+
+// ── Gatilho: quem perguntou do andamento entra na fila ──
+export function agendarPorAndamento(phone: string): string {
+  const cfg = config();
+  if (!cfg.ativo || !cfg.gatilhoAndamento) return 'desligado';
+  const p = dig(phone);
+  if (!devido(p, cfg).devido) return 'ja_recebeu';
+  db().prepare('INSERT OR IGNORE INTO aviso_golpe_fila (phone, devido_em, origem) VALUES (?, ?, ?)').run(p, Math.floor(Date.now() / 1000) + cfg.esperaMin * 60, 'andamento');
+  return 'agendado';
+}
+
+// ── Mídia: guardada junto do banco e servida num endereço público com nome sorteado ──
+export function pastaMidia(): string {
+  const dir = path.join(path.dirname(process.env.DATABASE_URL || './data/iara.db'), 'midia');
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+export function urlPublica(): string {
+  const u = process.env.URL_PUBLICA || (process.env.RAILWAY_PUBLIC_DOMAIN ? 'https://' + process.env.RAILWAY_PUBLIC_DOMAIN : '');
+  return u.replace(/\/$/, '');
+}
+export function urlDaMidia(arquivo: string): string { return urlPublica() + '/midia/' + arquivo; }
+const EXT: Record<string, string> = { 'audio/ogg': 'ogg', 'audio/opus': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/webm': 'webm', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/3gpp': '3gp', 'video/webm': 'webm' };
+export function guardarMidia(nome: string, mime: string, base64: string, legenda?: string, ordem?: string): { ok?: boolean; erro?: string; avisos: string[]; midia?: MidiaAviso } {
+  const tipo = /^audio\//.test(mime) ? 'audio' : /^video\//.test(mime) ? 'video' : '';
+  if (!tipo) return { erro: 'Escolha um arquivo de áudio ou de vídeo.', avisos: [] };
+  const buf = Buffer.from(String(base64 || '').replace(/^data:[^,]*,/, ''), 'base64');
+  if (!buf.length) return { erro: 'O arquivo chegou vazio. Tente de novo.', avisos: [] };
+  const avisos: string[] = [];
+  if (tipo === 'video' && buf.length > 16 * 1024 * 1024) avisos.push('O vídeo tem mais de 16 MB. O WhatsApp pode recusar ou demorar para entregar; se não chegar no teste, use um vídeo mais curto.');
+  if (tipo === 'audio' && buf.length > 16 * 1024 * 1024) avisos.push('O áudio tem mais de 16 MB. O WhatsApp pode recusar; se não chegar no teste, grave um mais curto.');
+  if (!urlPublica()) avisos.push('O endereço público do sistema não está configurado (variável URL_PUBLICA). Sem ele o WhatsApp não consegue buscar o arquivo.');
+  const ext = EXT[mime] || (nome.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'bin';
+  const arquivo = 'aviso-' + crypto.randomBytes(12).toString('hex') + '.' + ext;
+  fs.writeFileSync(path.join(pastaMidia(), arquivo), buf);
+  const antigo = config().midia.arquivo;
+  const cfg = salvarConfig({ midia: { tipo, arquivo, nome: String(nome || arquivo).slice(0, 120), legenda: legenda != null ? String(legenda) : config().midia.legenda, ordem: ordem === 'antes' ? 'antes' : (ordem === 'depois' ? 'depois' : config().midia.ordem), bytes: buf.length } as MidiaAviso });
+  if (antigo && antigo !== arquivo) { try { fs.unlinkSync(path.join(pastaMidia(), antigo)); } catch { /* já não existia */ } }
+  return { ok: true, avisos, midia: cfg.midia };
+}
+export function removerMidia() {
+  const antigo = config().midia.arquivo;
+  salvarConfig({ midia: { ...MIDIA_VAZIA } });
+  if (antigo) { try { fs.unlinkSync(path.join(pastaMidia(), antigo)); } catch { /* já não existia */ } }
+  return { ok: true };
+}
+/** Caminho do arquivo pedido pelo endereço público, só se for a mídia atual (ou uma que ainda exista). */
+export function arquivoPublico(nome: string): string | null {
+  if (!/^aviso-[a-f0-9]{24}\.[a-z0-9]{1,5}$/.test(nome)) return null;
+  const p = path.join(pastaMidia(), nome);
+  return fs.existsSync(p) ? p : null;
+}
+
+// ── Texto para um contato ──
+const primeiroNome = (n?: string | null) => { const p = String(n || '').trim().split(/\s+/)[0] || ''; return /^[A-Za-zÀ-ÿ]{2,}$/.test(p) ? p[0].toUpperCase() + p.slice(1).toLowerCase() : ''; };
+async function linkDoGrupo(): Promise<string> { return links().grupo; }
+export async function montarTexto(cfg: ConfigAviso, nome?: string | null, indice?: number): Promise<{ texto: string; falta?: string }> {
+  if (!cfg.textos.length) return { texto: '' };
+  const base = cfg.textos[indice != null ? Math.max(0, Math.min(indice, cfg.textos.length - 1)) : Math.floor(Math.random() * cfg.textos.length)];
+  const link = await linkDoGrupo();
+  if (/\{link\}/i.test(base) && !link) return { texto: '', falta: 'o link do grupo não está cadastrado (tela Follow-up → Links)' };
+  const pn = primeiroNome(nome);
+  let corpo = base.replace(/\{link\}/gi, '').replace(/\{nome\}/gi, pn).replace(/ ,/g, ',').replace(/\n{3,}/g, '\n\n').trim();
+  if (cfg.modoTexto === 'iara') {
+    try {
+      const { criarMensagem } = await import('../ia');
+      const r = await criarMensagem('rapido', { max_tokens: 500, essencial: false, messages: [{ role: 'user', content:
+        `Reescreva esta mensagem de WhatsApp do escritório do Dr. Wesley Veiga com outras palavras, mantendo exatamente o mesmo sentido, o mesmo tamanho aproximado e o mesmo tom. Não acrescente informação, link, promessa nem saudação comprida. Português simples do interior do Paraná.${pn ? ' Pode chamar a pessoa pelo nome: ' + pn + '.' : ' Não use nome.'}\n\nMensagem:\n${corpo}\n\nResponda SOMENTE com o texto reescrito.` }] });
+      const b = r.content[0]; const t = b && b.type === 'text' ? b.text.trim().replace(/^"|"$/g, '') : '';
+      if (t) corpo = t;
+    } catch (e) { console.error('[aviso-golpe] reescrita:', (e as Error).message); }
+  }
+  return { texto: /\{link\}/i.test(base) ? corpo + '\n\n' + link : corpo };
+}
+
+// ── Envio de um aviso (texto + mídia na ordem escolhida) ──
+async function enviarMidia(phone: string, m: MidiaAviso) {
+  if (!m.tipo || !m.arquivo) return;
+  const { sendAudio, sendFile } = await import('../responder/send');
+  const url = urlDaMidia(m.arquivo);
+  if (m.tipo === 'audio') await sendAudio(phone, url);
+  else await sendFile(phone, url, m.legenda || '').catch(e => console.error('[aviso-golpe] vídeo para', phone, (e as Error).message));
+}
+async function envioCompleto(phone: string, texto: string, m: MidiaAviso, opts: { interno?: boolean } = {}) {
+  const { sendMessage } = await import('../responder/send');
+  const temMidia = !!(m.tipo && m.arquivo);
+  if (temMidia && m.ordem === 'antes') { await enviarMidia(phone, m); if (texto) await new Promise(r => setTimeout(r, 4000)); }
+  const r = texto ? await sendMessage(phone, texto, { rotulo: 'aviso de golpe', interno: opts.interno }) : { status: 'enviado' as const, corpo: '' };
+  if (temMidia && m.ordem === 'depois' && (r.status === 'enviado' || r.status === 'na_fila')) { if (texto) await new Promise(r2 => setTimeout(r2, 4000)); await enviarMidia(phone, m); }
+  return r;
+}
+const descMidia = (m: MidiaAviso) => m.tipo && m.arquivo ? (m.tipo === 'audio' ? '[áudio do aviso de golpe]' : '[vídeo do aviso de golpe]') : '';
+function registrar(phone: string, origem: string, status: string, texto: string, m: MidiaAviso) {
+  db().prepare('INSERT INTO aviso_golpe_envios (phone, origem, status, texto, midia) VALUES (?, ?, ?, ?, ?)').run(dig(phone), origem, status, texto.slice(0, 2000), m.tipo && m.arquivo ? m.tipo : null);
+}
+function aposEnvio(phone: string, texto: string, m: MidiaAviso) {
+  const corpo = [texto, descMidia(m)].filter(Boolean).join('\n');
+  if (corpo) saveMessage(phone, 'iara', corpo);
+  import('../integrations/crm').then(({ registrarNaFicha }) => registrarNaFicha(phone, { tipo: 'relacionamento', dados: { grupo: 'Aviso de golpe', texto: corpo } })).catch(() => {});
+}
+
+// ── Quem recebe ──
+async function contatosDoPublico(cfg: ConfigAviso): Promise<Array<{ tel: string; nome: string | null; origem: string }>> {
+  if (!cfg.etiquetas.length) return [];
+  const pub = await (await import('../followup/motor')).publico();
+  const tem = (c: any, e: string) => e.startsWith('et:') ? c.etapa === e.slice(3) : ((c.etiquetas || []).includes(e) || (/Clientes Processos/i.test(e) && c.clienteAtivo));
+  return pub.contatos.filter((c: any) => !c.descadastro && !c.naoIncomodar && cfg.etiquetas.some(e => tem(c, e))).map((c: any) => ({ tel: dig(c.tel), nome: c.nome, origem: 'etiqueta' }));
+}
+async function nomeDe(phone: string): Promise<string | null> {
+  try { const pub = await (await import('../followup/motor')).publico(); const v = variantes(phone); const c = pub.contatos.find((x: any) => v.includes(dig(x.tel))); return c?.nome || null; } catch { return null; }
+}
+
+export function enviadosHoje(): number {
+  return (db().prepare("SELECT COUNT(*) n FROM aviso_golpe_envios WHERE status IN ('enviado','na_fila') AND enviado_em >= ?").get(inicioDoDia()) as any).n;
+}
+
+// ── Rodada automática: um envio por vez (o intervalo de 3–10 min vale entre todos os proativos) ──
+export async function rodarAvisoGolpe(): Promise<{ status: string; phone?: string }> {
+  const cfg = config();
+  if (!cfg.ativo) return { status: 'desligado' };
+  const { sistemaPausado } = await import('../responder/send');
+  if (sistemaPausado()) return { status: 'pausado' };
+  if (!cfg.textos.length && !(cfg.midia.tipo && cfg.midia.arquivo)) return { status: 'sem_texto' };
+  if (enviadosHoje() >= cfg.limiteDia) return { status: 'teto_diario' };
+  const agora = Math.floor(Date.now() / 1000);
+  const { descadastrado, enviarProativo } = await import('../vendas/disparo');
+  const fila: Array<{ tel: string; nome: string | null; origem: string }> = [];
+  for (const f of db().prepare('SELECT phone, origem FROM aviso_golpe_fila WHERE devido_em <= ? ORDER BY devido_em').all(agora) as any[]) fila.push({ tel: f.phone, nome: null, origem: f.origem || 'andamento' });
+  for (const n of cfg.numeros) fila.push({ tel: n, nome: null, origem: 'numero' });
+  for (const c of await contatosDoPublico(cfg)) fila.push(c);
+  const vistos = new Set<string>();
+  for (const f of fila) {
+    const chave = dig(f.tel).slice(-8); if (vistos.has(chave)) continue; vistos.add(chave);
+    const tirarDaFila = () => db().prepare('DELETE FROM aviso_golpe_fila WHERE phone = ?').run(f.tel);
+    try {
+      if (descadastrado(f.tel)) { tirarDaFila(); continue; }
+      if (!devido(f.tel, cfg, agora).devido) { tirarDaFila(); continue; }
+      const nome = f.nome || await nomeDe(f.tel);
+      const { texto, falta } = await montarTexto(cfg, nome);
+      if (falta) { console.log(`[aviso-golpe] não enviado: ${falta}`); return { status: 'sem_link' }; }
+      const registroTexto = [texto, descMidia(cfg.midia)].filter(Boolean).join('\n') || '[aviso de golpe]';
+      const r = await enviarProativo(f.tel, registroTexto, {
+        prioridade: 'posvenda', tipo: 'aviso_golpe', grupo: 'cliente_ativo', linha: cfg.linha, permitirRepetido: cfg.permitirRepetido,
+        enviar: () => envioCompleto(f.tel, texto, cfg.midia),
+      });
+      if (r.status === 'enviado' || r.status === 'na_fila') {
+        registrar(f.tel, f.origem, r.status, texto, cfg.midia); aposEnvio(f.tel, texto, cfg.midia); tirarDaFila();
+        console.log(`[aviso-golpe] enviado para ${f.tel} (${f.origem})`);
+        return { status: r.status, phone: f.tel };
+      }
+      if (['freio', 'limite', 'aguardando_intervalo', 'fora_da_janela'].includes(r.status)) return { status: r.status };
+      if (r.status === 'linha') { console.log(`[aviso-golpe] ${f.tel}: ${r.motivo}`); continue; }
+      // duplicado_no_dia e outros: tenta o próximo contato (outra versão pode sair)
+    } catch (e) { console.error('[aviso-golpe]', f.tel, (e as Error).message); }
+  }
+  return { status: 'nada' };
+}
+
+// ── Para a tela ──
+export async function situacaoGeral() {
+  const cfg = config();
+  const agora = Math.floor(Date.now() / 1000);
+  const fila = db().prepare('SELECT phone, devido_em, origem FROM aviso_golpe_fila ORDER BY devido_em').all() as any[];
+  const pub = await contatosDoPublico(cfg).catch(() => []);
+  const lista: Array<{ tel: string; nome: string | null; origem: string; situacao: string; quando: number | null }> = [];
+  const vistos = new Set<string>();
+  const add = (tel: string, nome: string | null, origem: string, devidoEm?: number) => {
+    const ch = dig(tel).slice(-8); if (vistos.has(ch)) return; vistos.add(ch);
+    const d = devido(tel, cfg, agora);
+    const situacao = d.devido ? (devidoEm && devidoEm > agora ? 'agendado' : 'na vez de receber') : cfg.periodicidade ? 'recebe de novo depois' : 'já recebeu';
+    lista.push({ tel: dig(tel), nome, origem, situacao, quando: d.devido ? (devidoEm ? devidoEm * 1000 : null) : d.proximo ? d.proximo * 1000 : d.ultimo ? d.ultimo * 1000 : null });
+  };
+  for (const f of fila) add(f.phone, null, f.origem || 'andamento', f.devido_em);
+  for (const n of cfg.numeros) add(n, null, 'numero');
+  for (const c of pub) add(c.tel, c.nome, 'etiqueta');
+  const ultimos = db().prepare('SELECT phone, origem, status, texto, midia, enviado_em FROM aviso_golpe_envios ORDER BY id DESC LIMIT 30').all();
+  const totalEnviados = (db().prepare("SELECT COUNT(DISTINCT phone) n FROM aviso_golpe_envios WHERE status IN ('enviado','na_fila','manual')").get() as any).n
+    + (db().prepare("SELECT COUNT(DISTINCT phone) n FROM tipos_enviados WHERE tipo = 'convite_grupo_golpe' AND phone NOT IN (SELECT phone FROM aviso_golpe_envios)").get() as any).n;
+  const naVez = lista.filter(l => l.situacao === 'na vez de receber').length;
+  return { lista: lista.slice(0, 400), total: lista.length, naVez, ultimos, totalEnviados, enviadosHoje: enviadosHoje() };
+}
+
+/** Avisos que a tela mostra (nunca impedem nada). */
+export async function alertas(cfg: ConfigAviso): Promise<string[]> {
+  const a: string[] = [];
+  const link = await linkDoGrupo();
+  if (cfg.textos.some(t => /\{link\}/i.test(t)) && !link) a.push('O texto usa {link}, mas o link do grupo não está cadastrado (tela Follow-up → Links). Enquanto isso, nada sai.');
+  if (cfg.textos.length && link && !cfg.textos.some(t => /\{link\}/i.test(t) || t.includes(link.replace(/^https:\/\//, '')))) a.push('Nenhuma versão do texto tem {link}: a mensagem vai sem o link do grupo.');
+  if (!cfg.textos.length && !(cfg.midia.tipo && cfg.midia.arquivo)) a.push('Não há texto nem mídia: nada será enviado.');
+  if (!cfg.gatilhoAndamento && !cfg.etiquetas.length && !cfg.numeros.length) a.push('Nenhum público escolhido: só sai o que o senhor mandar pelo botão "Enviar agora".');
+  if (cfg.modoTexto === 'fixo' && !cfg.permitirRepetido && cfg.limiteDia > cfg.textos.length && (cfg.etiquetas.length || cfg.numeros.length))
+    a.push(`A proteção do número não deixa sair o mesmo texto para dois contatos no mesmo dia. Com ${cfg.textos.length} versão(ões) fixa(s), saem no máximo ${cfg.textos.length} por dia, mesmo com o limite em ${cfg.limiteDia}. Para chegar ao limite: escreva mais versões, deixe a Iara reescrever cada mensagem, ou marque "Permitir o mesmo texto no mesmo dia" (aumenta o risco de bloqueio do WhatsApp).`);
+  if (cfg.permitirRepetido) a.push('O mesmo texto pode sair para vários contatos no mesmo dia. Envio em massa de texto igual aumenta o risco de o WhatsApp bloquear o número.');
+  if (cfg.midia.tipo && !urlPublica()) a.push('Falta o endereço público do sistema (variável URL_PUBLICA): o WhatsApp não vai conseguir buscar o áudio ou o vídeo.');
+  if (cfg.linha === 'iara') { try { const l = await import('../config/linhas'); if (l.regrasDeLinhaLigadas() && !l.linhaIaraAtiva()) a.push('O número de saída escolhido é o da Iara, que ainda não está ligado: nada sai enquanto isso.'); } catch { /* sem regras */ } }
+  try {
+    const { consumoHoje } = await import('../vendas/disparo');
+    const c = consumoHoje();
+    if (cfg.limiteDia > c.limite) a.push(`O limite geral de envios automáticos do dia é ${c.limite} (tela Follow-up → Proteção do número), somando follow-ups e avisos. O aviso de golpe não passa disso.`);
+    if (c.freio) a.push('O freio de proteção está acionado (tela Follow-up): nenhum envio automático sai até ser solto.');
+  } catch { /* sem dados */ }
+  const { sistemaPausado, modoCalibragem } = await import('../responder/send');
+  if (sistemaPausado()) a.push('O Atendimento está Pausado: nada é enviado.');
+  else if (modoCalibragem()) a.push('O Atendimento está em Só treino: os envios ficam retidos para calibragem.');
+  return a;
+}
+
+/** Botão "Enviar agora": ordem do Dr. Wesley. Fura o limite do dia e a periodicidade; só avisa antes. */
+export async function enviarAgora(phone: string, forcar: boolean, quem: string): Promise<{ ok?: boolean; confirmar?: string; erro?: string; status?: string }> {
+  const p = dig(phone);
+  if (p.length < 10) return { erro: 'Número inválido.' };
+  const cfg = config();
+  if (!forcar) {
+    const avisos: string[] = [];
+    const ult = ultimoEnvio(p);
+    if (ult) avisos.push('este contato já recebeu o aviso em ' + new Date(ult * 1000).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }));
+    if ((await import('../vendas/disparo')).descadastrado(p)) avisos.push('ele pediu para não receber mensagens automáticas');
+    if (avisos.length) return { confirmar: 'Atenção: ' + avisos.join('; ') + '. Enviar mesmo assim?' };
+  }
+  const { sistemaPausado } = await import('../responder/send');
+  if (sistemaPausado()) return { erro: 'O Atendimento está Pausado: o WhatsApp não envia nada enquanto isso. Tire da pausa e tente de novo.' };
+  const { texto, falta } = await montarTexto(cfg, await nomeDe(p));
+  if (falta) return { erro: 'Não enviado: ' + falta + '.' };
+  if (!texto && !(cfg.midia.tipo && cfg.midia.arquivo)) return { erro: 'Não há texto nem mídia para enviar.' };
+  if (cfg.linha) { try { await (await import('../config/linhas')).bloqueioDeLinha(p, 'aviso_golpe', 'cliente_ativo', cfg.linha); } catch { /* segue */ } }
+  const r = await envioCompleto(p, texto, cfg.midia);
+  if (r.status === 'enviado' || r.status === 'na_fila') { registrar(p, 'manual:' + quem, 'manual', texto, cfg.midia); aposEnvio(p, texto, cfg.midia); db().prepare('DELETE FROM aviso_golpe_fila WHERE phone = ?').run(p); return { ok: true, status: r.status }; }
+  return { erro: r.status === 'calibragem' ? 'O Atendimento está em Só treino: a mensagem ficou retida para calibragem.' : 'Não saiu (' + r.status + ').' };
+}
+
+/** Botão "Mandar um teste para mim": vai para o número do Dr. Wesley, não conta para ninguém. */
+export async function testeParaMim(indice?: number): Promise<{ ok?: boolean; erro?: string; texto?: string }> {
+  const cfg = config();
+  const PH = (await import('../config/ajustes')).numero('wesley');
+  if (!PH) return { erro: 'O número do Dr. Wesley não está cadastrado em Ajustes.' };
+  const { texto, falta } = await montarTexto(cfg, 'Wesley', indice);
+  if (falta) return { erro: 'Não enviado: ' + falta + '.' };
+  const r = await envioCompleto(PH, texto ? '🧪 TESTE do aviso de golpe (só o senhor recebe):\n\n' + texto : '', cfg.midia, { interno: true });
+  if (r.status === 'enviado' || r.status === 'na_fila') return { ok: true, texto };
+  return { erro: 'Não saiu (' + r.status + ').' };
+}
+
