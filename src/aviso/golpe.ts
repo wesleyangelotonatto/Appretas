@@ -149,7 +149,7 @@ async function converter(entrada: string, tipo: 'audio' | 'video'): Promise<{ ar
   const saida = path.join(pastaMidia(), nome);
   const som = await temFaixaDeSom(entrada);
   const args = tipo === 'video'
-    ? ['-y', '-i', entrada, '-map', '0:v:0', '-map', '0:a:0?', '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'main', '-level', '3.1', '-pix_fmt', 'yuv420p', '-vf', "scale='min(1280,iw)':-2", '-r', '30', '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '44100', '-movflags', '+faststart', saida]
+    ? ['-y', '-i', entrada, '-map', '0:v:0', '-map', '0:a:0?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '27', '-profile:v', 'main', '-level', '3.1', '-pix_fmt', 'yuv420p', '-vf', "scale='min(960,iw)':-2", '-r', '30', '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '44100', '-movflags', '+faststart', saida]
     : ['-y', '-i', entrada, '-vn', '-c:a', 'libmp3lame', '-b:a', '96k', '-ac', '1', '-ar', '44100', saida];
   const r = await rodarFfmpeg(args);
   if (!r.ok || !fs.existsSync(saida)) { try { fs.unlinkSync(saida); } catch { /* nada */ } return { erro: r.saida.split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 200) }; }
@@ -158,14 +158,18 @@ async function converter(entrada: string, tipo: 'audio' | 'video'): Promise<{ ar
 /** Converte a mídia atual se ainda não foi convertida (vale para o arquivo enviado antes desta revisão). */
 let convertendo: Promise<void> | null = null;
 export async function prepararMidia(): Promise<MidiaAviso> {
+  while (convertendo) await convertendo; // outra conversão em andamento (talvez de um arquivo já trocado)
   const m = config().midia;
   if (!m.tipo || !m.arquivo || m.convertido) return m;
-  if (!convertendo) convertendo = (async () => {
+  convertendo = (async () => {
     const antigo = path.join(pastaMidia(), m.arquivo);
     if (!fs.existsSync(antigo)) return;
     const c = await converter(antigo, m.tipo as 'audio' | 'video');
     if (!c.arquivo) { console.error('[aviso-golpe] conversão da mídia falhou:', c.erro); return; }
-    salvarConfig({ midia: { ...m, arquivo: c.arquivo, convertido: true, semSom: m.tipo === 'video' ? !!c.semSom : false, bytes: fs.statSync(path.join(pastaMidia(), c.arquivo)).size } });
+    const agora = config().midia;
+    if (agora.arquivo !== m.arquivo) { try { fs.unlinkSync(path.join(pastaMidia(), c.arquivo)); } catch { /* nada */ } return; } // trocaram o arquivo no meio
+    if (m.tipo === 'video' && c.semSom) console.log('[aviso-golpe] o vídeo enviado não tem faixa de som');
+    salvarConfig({ midia: { ...agora, arquivo: c.arquivo, convertido: true, semSom: m.tipo === 'video' ? !!c.semSom : false, bytes: fs.statSync(path.join(pastaMidia(), c.arquivo)).size } });
     try { fs.unlinkSync(antigo); } catch { /* nada */ }
     console.log(`[aviso-golpe] mídia convertida para o formato do WhatsApp: ${c.arquivo}${c.semSom ? ' (o arquivo original não tem som)' : ''}`);
   })().finally(() => { convertendo = null; });
@@ -173,25 +177,24 @@ export async function prepararMidia(): Promise<MidiaAviso> {
   return config().midia;
 }
 
-export async function guardarMidia(nome: string, mime: string, base64: string, legenda?: string, ordem?: string): Promise<{ ok?: boolean; erro?: string; avisos: string[]; midia?: MidiaAviso }> {
+export async function guardarMidia(nome: string, mime: string, base64: string | Buffer, legenda?: string, ordem?: string): Promise<{ ok?: boolean; erro?: string; avisos: string[]; midia?: MidiaAviso }> {
   const tipo = /^audio\//.test(mime) ? 'audio' : /^video\//.test(mime) ? 'video' : '';
   if (!tipo) return { erro: 'Escolha um arquivo de áudio ou de vídeo.', avisos: [] };
-  const buf = Buffer.from(String(base64 || '').replace(/^data:[^,]*,/, ''), 'base64');
+  const buf = Buffer.isBuffer(base64) ? base64 : Buffer.from(String(base64 || '').replace(/^data:[^,]*,/, ''), 'base64');
   if (!buf.length) return { erro: 'O arquivo chegou vazio. Tente de novo.', avisos: [] };
   const avisos: string[] = [];
   const ext = EXT[mime] || (nome.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'bin';
-  const bruto = path.join(pastaMidia(), 'original-' + crypto.randomBytes(8).toString('hex') + '.' + ext);
-  fs.writeFileSync(bruto, buf);
-  const c = await converter(bruto, tipo);
-  let arquivo: string, convertido = false, semSom = false;
-  if (c.arquivo) { arquivo = c.arquivo; convertido = true; semSom = tipo === 'video' && !!c.semSom; try { fs.unlinkSync(bruto); } catch { /* nada */ } }
-  else { arquivo = 'aviso-' + crypto.randomBytes(12).toString('hex') + '.' + ext; fs.renameSync(bruto, path.join(pastaMidia(), arquivo)); avisos.push('Não consegui converter o arquivo para o formato do WhatsApp (' + (c.erro || 'erro') + '). Ele vai como está; confira com "Mandar um teste para mim".'); }
-  if (semSom) avisos.push('Atenção: este vídeo não tem som (o arquivo não tem faixa de áudio). Ele vai chegar mudo. Grave ou exporte de novo com som.');
-  const bytes = fs.statSync(path.join(pastaMidia(), arquivo)).size;
-  if (bytes > 16 * 1024 * 1024) avisos.push('O arquivo tem mais de 16 MB mesmo depois de convertido. O WhatsApp pode recusar; se não chegar no teste, use um mais curto.');
+  // Guarda o arquivo como veio e responde logo; a conversão para o formato do WhatsApp roda em seguida,
+  // em segundo plano (vídeo grande demora e o painel único corta pedidos de mais de 2 minutos)
+  const arquivo = 'aviso-' + crypto.randomBytes(12).toString('hex') + '.' + ext;
+  fs.writeFileSync(path.join(pastaMidia(), arquivo), buf);
+  const convertido = false, semSom = false;
+  const bytes = buf.length;
+  avisos.push('Arquivo recebido. A Iara está convertendo para o formato do WhatsApp; em um ou dois minutos recarregue a tela para ver se ficou tudo certo.');
   const antigo = config().midia.arquivo;
   const cfg = salvarConfig({ midia: { tipo, arquivo, nome: String(nome || arquivo).slice(0, 120), legenda: legenda != null ? String(legenda) : config().midia.legenda, ordem: ordem === 'antes' ? 'antes' : (ordem === 'depois' ? 'depois' : config().midia.ordem), bytes, convertido, semSom } as MidiaAviso });
   if (antigo && antigo !== arquivo) { try { fs.unlinkSync(path.join(pastaMidia(), antigo)); } catch { /* já não existia */ } }
+  prepararMidia().catch(e => console.error('[aviso-golpe] conversão:', (e as Error).message));
   return { ok: true, avisos, midia: cfg.midia };
 }
 export function removerMidia() {
