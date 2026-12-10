@@ -139,15 +139,19 @@ function addEtq(s){if(s.value&&C.etiquetas.indexOf(s.value)<0){C.etiquetas.push(
 function midia(){var m=C.midia,el=document.getElementById("midiaAtual");
   if(!m.tipo||!m.arquivo){el.textContent="Nenhum arquivo.";document.getElementById("btRemover").style.display="none";return;}
   var url="/midia/"+m.arquivo;
-  el.innerHTML='<b>'+(m.tipo==="audio"?"Áudio":"Vídeo")+':</b> '+esc(m.nome)+' <span class="mut">('+(m.bytes/1048576).toFixed(1)+' MB)</span><div style="margin-top:6px">'+(m.tipo==="audio"?'<audio controls src="'+url+'" style="width:100%"></audio>':'<video controls src="'+url+'" style="max-width:100%;max-height:260px"></video>')+'</div>';
+  el.innerHTML='<b>'+(m.tipo==="audio"?"Áudio":"Vídeo")+':</b> '+esc(m.nome)+' <span class="mut">('+(m.bytes/1048576).toFixed(1)+' MB'+(m.convertido?', pronto para o WhatsApp':', convertendo para o formato do WhatsApp…')+')</span>'+(m.semSom?' <b style="color:var(--lj)">sem som</b>':'')+'<div style="margin-top:6px">'+(m.tipo==="audio"?'<audio controls src="'+url+'" style="width:100%"></audio>':'<video controls src="'+url+'" style="max-width:100%;max-height:260px"></video>')+'</div>';
   document.getElementById("btRemover").style.display="";}
-function subir(inp){var f=inp.files[0];if(!f)return;var msg=document.getElementById("midiaMsg");
+async function subir(inp){var f=inp.files[0];if(!f)return;var msg=document.getElementById("midiaMsg");
   if(!/^(audio|video)\//.test(f.type)){msg.textContent="Escolha um arquivo de áudio ou de vídeo.";return;}
-  if(f.size>100*1048576){msg.textContent="Arquivo acima de 100 MB: grave um mais curto.";return;}
-  msg.textContent="Enviando o arquivo…";var r=new FileReader();
-  r.onload=async function(){var j=await api("/command/aviso-golpe/midia",{nome:f.name,mime:f.type,base64:r.result,legenda:document.getElementById("legenda").value,ordem:document.getElementById("ordem").value});
-    inp.value="";if(j.erro){msg.textContent=j.erro;return;}C.midia=j.midia;midia();msg.textContent=(j.avisos||[]).join(" ")||"Arquivo salvo.";salvo();};
-  r.readAsDataURL(f);}
+  if(f.size>190*1048576){msg.textContent="Arquivo acima de 190 MB: grave um mais curto.";return;}
+  msg.textContent="Enviando o arquivo… ("+(f.size/1048576).toFixed(1)+" MB)";
+  var q="?nome="+encodeURIComponent(f.name)+"&mime="+encodeURIComponent(f.type)+"&legenda="+encodeURIComponent(document.getElementById("legenda").value)+"&ordem="+encodeURIComponent(document.getElementById("ordem").value);
+  try{var resp=await fetch("/command/aviso-golpe/midia-arquivo"+q,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:f});
+    if(resp.status===401){location.href="/login";return;}
+    var j={};try{j=await resp.json();}catch(e){}
+    inp.value="";if(!resp.ok||j.erro){msg.textContent=j.erro||("Não foi possível enviar o arquivo (erro "+resp.status+(resp.status===413?": arquivo grande demais":"")+").");return;}
+    C.midia=j.midia;midia();msg.textContent=(j.avisos||[]).join(" ")||"Arquivo salvo.";salvo();
+  }catch(e){msg.textContent="Falha ao enviar o arquivo: "+e.message;}}
 async function removerMidia(){await api("/command/aviso-golpe/midia/remover",{});C.midia={tipo:"",arquivo:"",nome:"",legenda:"",ordem:"depois",bytes:0};midia();salvo("Arquivo removido");}
 function coletar(){return{ativo:document.getElementById("ativo").checked,textos:C.textos.map(function(t){return String(t).trim();}).filter(Boolean),modoTexto:document.getElementById("modoTexto").value,
   gatilhoAndamento:document.getElementById("gatilho").checked,esperaMin:+document.getElementById("espera").value,etiquetas:C.etiquetas,

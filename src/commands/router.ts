@@ -1,5 +1,5 @@
 import { getDb } from '../memory/db';
-import { Router, Request, Response } from 'express';
+import express, { Router, Request, Response } from 'express';
 import { parseCommand } from '../responder/claude';
 import { sendMessage, sendFile, sistemaPausado, modoCalibragem, reenviarAgora } from '../responder/send';
 import {
@@ -880,7 +880,14 @@ commandRouter.post('/aviso-golpe', async (req, res) => {
 });
 commandRouter.post('/aviso-golpe/midia', async (req, res) => {
   const g = await import('../aviso/golpe'); const b = req.body || {};
-  const r = g.guardarMidia(String(b.nome || ''), String(b.mime || ''), String(b.base64 || ''), b.legenda, b.ordem);
+  const r = await g.guardarMidia(String(b.nome || ''), String(b.mime || ''), String(b.base64 || ''), b.legenda, b.ordem);
+  res.status(r.erro ? 400 : 200).json(r);
+});
+// Mesmo envio de arquivo, mas com o arquivo puro no corpo (sem base64 em JSON): passa pelo painel único
+// sem o limite de tamanho do JSON do CRM (vídeo de 40 MB dava erro 413 em 10/12)
+commandRouter.post('/aviso-golpe/midia-arquivo', express.raw({ type: () => true, limit: '200mb' }), async (req, res) => {
+  const g = await import('../aviso/golpe'); const q = req.query as any;
+  const r = await g.guardarMidia(String(q.nome || ''), String(q.mime || ''), Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), q.legenda != null ? String(q.legenda) : undefined, q.ordem != null ? String(q.ordem) : undefined);
   res.status(r.erro ? 400 : 200).json(r);
 });
 commandRouter.post('/aviso-golpe/midia/remover', async (_req, res) => res.json((await import('../aviso/golpe')).removerMidia()));

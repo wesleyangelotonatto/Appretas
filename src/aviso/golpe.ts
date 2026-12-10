@@ -9,7 +9,7 @@ import crypto from 'crypto';
 import { getDb, getSetting, setSetting, saveMessage } from '../memory/db';
 import { links } from '../followup/motor';
 
-export interface MidiaAviso { tipo: '' | 'audio' | 'video'; arquivo: string; nome: string; legenda: string; ordem: 'antes' | 'depois'; bytes: number }
+export interface MidiaAviso { tipo: '' | 'audio' | 'video'; arquivo: string; nome: string; legenda: string; ordem: 'antes' | 'depois'; bytes: number; convertido?: boolean; semSom?: boolean }
 export interface ConfigAviso {
   ativo: boolean;
   textos: string[];            // versões; {link} = link do grupo, {nome} = primeiro nome do contato
@@ -56,7 +56,7 @@ function limpar(c: any): ConfigAviso {
     limiteDia: n(c?.limiteDia, 1, 500, PADRAO.limiteDia),
     permitirRepetido: c?.permitirRepetido === true,
     linha: c?.linha === 'iara' ? 'iara' : 'principal',
-    midia: { tipo: m.tipo === 'audio' || m.tipo === 'video' ? m.tipo : '', arquivo: /^[a-z0-9.-]+$/i.test(String(m.arquivo || '')) ? String(m.arquivo) : '', nome: String(m.nome || '').slice(0, 120), legenda: String(m.legenda || '').slice(0, 1000), ordem: m.ordem === 'antes' ? 'antes' : 'depois', bytes: Number(m.bytes) || 0 },
+    midia: { tipo: m.tipo === 'audio' || m.tipo === 'video' ? m.tipo : '', arquivo: /^[a-z0-9.-]+$/i.test(String(m.arquivo || '')) ? String(m.arquivo) : '', nome: String(m.nome || '').slice(0, 120), legenda: String(m.legenda || '').slice(0, 1000), ordem: m.ordem === 'antes' ? 'antes' : 'depois', bytes: Number(m.bytes) || 0, convertido: m.convertido === true, semSom: m.semSom === true },
   };
 }
 export function config(): ConfigAviso {
@@ -125,20 +125,76 @@ export function urlPublica(): string {
 }
 export function urlDaMidia(arquivo: string): string { return urlPublica() + '/midia/' + arquivo; }
 const EXT: Record<string, string> = { 'audio/ogg': 'ogg', 'audio/opus': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/webm': 'webm', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/3gpp': '3gp', 'video/webm': 'webm' };
-export function guardarMidia(nome: string, mime: string, base64: string, legenda?: string, ordem?: string): { ok?: boolean; erro?: string; avisos: string[]; midia?: MidiaAviso } {
+// ── Conversão para o formato que o WhatsApp toca com som (revisão de 10/12: vídeo chegou mudo) ──
+// Vídeo: H.264 + áudio AAC em MP4 (o WhatsApp não toca outros codecs de áudio e entrega o vídeo sem som).
+// Áudio: MP3, o formato do exemplo da API do Waspeed.
+function ffmpeg(): string | null {
+  try { const f = require('ffmpeg-static'); if (f && fs.existsSync(f)) return f; } catch { /* sem pacote */ }
+  return null;
+}
+function rodarFfmpeg(args: string[]): Promise<{ ok: boolean; saida: string }> {
+  const bin = ffmpeg(); if (!bin) return Promise.resolve({ ok: false, saida: 'ffmpeg indisponível' });
+  return new Promise(res => {
+    const { execFile } = require('child_process');
+    execFile(bin, args, { timeout: 240000, maxBuffer: 20 * 1024 * 1024 }, (err: any, _out: string, errOut: string) => res({ ok: !err, saida: String(errOut || '') }));
+  });
+}
+async function temFaixaDeSom(caminho: string): Promise<boolean | null> {
+  const r = await rodarFfmpeg(['-hide_banner', '-i', caminho]); // sem saída: só lê o cabeçalho (sempre "falha")
+  if (!/Stream #/.test(r.saida)) return null;
+  return /Stream #[^\n]*Audio:/.test(r.saida);
+}
+async function converter(entrada: string, tipo: 'audio' | 'video'): Promise<{ arquivo?: string; semSom?: boolean; erro?: string }> {
+  const nome = 'aviso-' + crypto.randomBytes(12).toString('hex') + (tipo === 'video' ? '.mp4' : '.mp3');
+  const saida = path.join(pastaMidia(), nome);
+  const som = await temFaixaDeSom(entrada);
+  const args = tipo === 'video'
+    ? ['-y', '-i', entrada, '-map', '0:v:0', '-map', '0:a:0?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '27', '-profile:v', 'main', '-level', '3.1', '-pix_fmt', 'yuv420p', '-vf', "scale='min(960,iw)':-2", '-r', '30', '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '44100', '-movflags', '+faststart', saida]
+    : ['-y', '-i', entrada, '-vn', '-c:a', 'libmp3lame', '-b:a', '96k', '-ac', '1', '-ar', '44100', saida];
+  const r = await rodarFfmpeg(args);
+  if (!r.ok || !fs.existsSync(saida)) { try { fs.unlinkSync(saida); } catch { /* nada */ } return { erro: r.saida.split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 200) }; }
+  return { arquivo: nome, semSom: som === false };
+}
+/** Converte a mídia atual se ainda não foi convertida (vale para o arquivo enviado antes desta revisão). */
+let convertendo: Promise<void> | null = null;
+export async function prepararMidia(): Promise<MidiaAviso> {
+  while (convertendo) await convertendo; // outra conversão em andamento (talvez de um arquivo já trocado)
+  const m = config().midia;
+  if (!m.tipo || !m.arquivo || m.convertido) return m;
+  convertendo = (async () => {
+    const antigo = path.join(pastaMidia(), m.arquivo);
+    if (!fs.existsSync(antigo)) return;
+    const c = await converter(antigo, m.tipo as 'audio' | 'video');
+    if (!c.arquivo) { console.error('[aviso-golpe] conversão da mídia falhou:', c.erro); return; }
+    const agora = config().midia;
+    if (agora.arquivo !== m.arquivo) { try { fs.unlinkSync(path.join(pastaMidia(), c.arquivo)); } catch { /* nada */ } return; } // trocaram o arquivo no meio
+    if (m.tipo === 'video' && c.semSom) console.log('[aviso-golpe] o vídeo enviado não tem faixa de som');
+    salvarConfig({ midia: { ...agora, arquivo: c.arquivo, convertido: true, semSom: m.tipo === 'video' ? !!c.semSom : false, bytes: fs.statSync(path.join(pastaMidia(), c.arquivo)).size } });
+    try { fs.unlinkSync(antigo); } catch { /* nada */ }
+    console.log(`[aviso-golpe] mídia convertida para o formato do WhatsApp: ${c.arquivo}${c.semSom ? ' (o arquivo original não tem som)' : ''}`);
+  })().finally(() => { convertendo = null; });
+  await convertendo;
+  return config().midia;
+}
+
+export async function guardarMidia(nome: string, mime: string, base64: string | Buffer, legenda?: string, ordem?: string): Promise<{ ok?: boolean; erro?: string; avisos: string[]; midia?: MidiaAviso }> {
   const tipo = /^audio\//.test(mime) ? 'audio' : /^video\//.test(mime) ? 'video' : '';
   if (!tipo) return { erro: 'Escolha um arquivo de áudio ou de vídeo.', avisos: [] };
-  const buf = Buffer.from(String(base64 || '').replace(/^data:[^,]*,/, ''), 'base64');
+  const buf = Buffer.isBuffer(base64) ? base64 : Buffer.from(String(base64 || '').replace(/^data:[^,]*,/, ''), 'base64');
   if (!buf.length) return { erro: 'O arquivo chegou vazio. Tente de novo.', avisos: [] };
   const avisos: string[] = [];
-  if (tipo === 'video' && buf.length > 16 * 1024 * 1024) avisos.push('O vídeo tem mais de 16 MB. O WhatsApp pode recusar ou demorar para entregar; se não chegar no teste, use um vídeo mais curto.');
-  if (tipo === 'audio' && buf.length > 16 * 1024 * 1024) avisos.push('O áudio tem mais de 16 MB. O WhatsApp pode recusar; se não chegar no teste, grave um mais curto.');
   const ext = EXT[mime] || (nome.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5) || 'bin';
+  // Guarda o arquivo como veio e responde logo; a conversão para o formato do WhatsApp roda em seguida,
+  // em segundo plano (vídeo grande demora e o painel único corta pedidos de mais de 2 minutos)
   const arquivo = 'aviso-' + crypto.randomBytes(12).toString('hex') + '.' + ext;
   fs.writeFileSync(path.join(pastaMidia(), arquivo), buf);
+  const convertido = false, semSom = false;
+  const bytes = buf.length;
+  avisos.push('Arquivo recebido. A Iara está convertendo para o formato do WhatsApp; em um ou dois minutos recarregue a tela para ver se ficou tudo certo.');
   const antigo = config().midia.arquivo;
-  const cfg = salvarConfig({ midia: { tipo, arquivo, nome: String(nome || arquivo).slice(0, 120), legenda: legenda != null ? String(legenda) : config().midia.legenda, ordem: ordem === 'antes' ? 'antes' : (ordem === 'depois' ? 'depois' : config().midia.ordem), bytes: buf.length } as MidiaAviso });
+  const cfg = salvarConfig({ midia: { tipo, arquivo, nome: String(nome || arquivo).slice(0, 120), legenda: legenda != null ? String(legenda) : config().midia.legenda, ordem: ordem === 'antes' ? 'antes' : (ordem === 'depois' ? 'depois' : config().midia.ordem), bytes, convertido, semSom } as MidiaAviso });
   if (antigo && antigo !== arquivo) { try { fs.unlinkSync(path.join(pastaMidia(), antigo)); } catch { /* já não existia */ } }
+  prepararMidia().catch(e => console.error('[aviso-golpe] conversão:', (e as Error).message));
   return { ok: true, avisos, midia: cfg.midia };
 }
 export function removerMidia() {
@@ -178,7 +234,9 @@ export async function montarTexto(cfg: ConfigAviso, nome?: string | null, indice
 
 // ── Envio de um aviso (texto + mídia na ordem escolhida) ──
 const MIME: Record<string, string> = { ogg: 'audio/ogg', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', mp4: 'video/mp4', mov: 'video/quicktime', '3gp': 'video/3gpp', webm: 'video/webm' };
-async function enviarMidia(phone: string, m: MidiaAviso) {
+async function enviarMidia(phone: string, m0: MidiaAviso) {
+  if (!m0.tipo || !m0.arquivo) return;
+  const m = await prepararMidia();
   if (!m.tipo || !m.arquivo) return;
   const caminho = path.join(pastaMidia(), m.arquivo);
   if (!fs.existsSync(caminho)) { console.error(`[aviso-golpe] arquivo de mídia sumiu (${m.arquivo}): envie de novo na tela`); return; }
@@ -296,6 +354,7 @@ export async function alertas(cfg: ConfigAviso): Promise<string[]> {
   if (cfg.textos.some(t => /\{link\}/i.test(t)) && !link) a.push('O texto usa {link}, mas o link do grupo não está cadastrado (tela Follow-up → Links). Enquanto isso, nada sai.');
   if (cfg.textos.length && link && !cfg.textos.some(t => /\{link\}/i.test(t) || t.includes(link.replace(/^https:\/\//, '')))) a.push('Nenhuma versão do texto tem {link}: a mensagem vai sem o link do grupo.');
   if (!cfg.textos.length && !(cfg.midia.tipo && cfg.midia.arquivo)) a.push('Não há texto nem mídia: nada será enviado.');
+  if (cfg.midia.tipo === 'video' && cfg.midia.semSom) a.push('O vídeo salvo não tem som (o arquivo não tem faixa de áudio): ele chega mudo. Envie outro vídeo com som.');
   if (!cfg.gatilhoAndamento && !cfg.etiquetas.length && !cfg.numeros.length) a.push('Nenhum público escolhido: só sai o que o senhor mandar pelo botão "Enviar agora".');
   if (cfg.modoTexto === 'fixo' && !cfg.permitirRepetido && cfg.limiteDia > cfg.textos.length && (cfg.etiquetas.length || cfg.numeros.length))
     a.push(`A proteção do número não deixa sair o mesmo texto para dois contatos no mesmo dia. Com ${cfg.textos.length} versão(ões) fixa(s), saem no máximo ${cfg.textos.length} por dia, mesmo com o limite em ${cfg.limiteDia}. Para chegar ao limite: escreva mais versões, deixe a Iara reescrever cada mensagem, ou marque "Permitir o mesmo texto no mesmo dia" (aumenta o risco de bloqueio do WhatsApp).`);
