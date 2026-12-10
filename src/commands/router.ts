@@ -880,7 +880,7 @@ commandRouter.post('/aviso-golpe', async (req, res) => {
 });
 commandRouter.post('/aviso-golpe/midia', async (req, res) => {
   const g = await import('../aviso/golpe'); const b = req.body || {};
-  const r = g.guardarMidia(String(b.nome || ''), String(b.mime || ''), String(b.base64 || ''), b.legenda, b.ordem);
+  const r = await g.guardarMidia(String(b.nome || ''), String(b.mime || ''), String(b.base64 || ''), b.legenda, b.ordem);
   res.status(r.erro ? 400 : 200).json(r);
 });
 commandRouter.post('/aviso-golpe/midia/remover', async (_req, res) => res.json((await import('../aviso/golpe')).removerMidia()));
