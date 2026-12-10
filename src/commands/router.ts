@@ -864,6 +864,38 @@ commandRouter.post('/fu/links', async (req, res) => {
   for (const [k, d] of [['grupo', 'linkGrupo'], ['avaliacao', 'linkAvaliacao']]) if (typeof b[k] === 'string') { const v = b[k].trim(); if (v && !/^https:\/\//.test(v)) return res.status(400).json({ erro: 'O link deve começar com https://' }); c[d] = v; }
   salvarConfigRelac(c); res.json({ ok: true });
 });
+// ===== Aviso de golpe e convite ao grupo (tela própria, 10/12) =====
+commandRouter.get('/aviso-golpe', async (_req, res) => {
+  try {
+    const g = await import('../aviso/golpe'); const fu = await import('../followup/motor');
+    const cfg = g.config(); const pub = await fu.publico();
+    res.json({ config: cfg, periodicidades: g.PERIODICIDADES, etapas: pub.etapas, etiquetas: pub.etiquetas, linkGrupo: fu.links().grupo, urlMidia: cfg.midia.arquivo ? '/midia/' + cfg.midia.arquivo : '', alertas: await g.alertas(cfg), situacao: await g.situacaoGeral() });
+  } catch (e) { res.status(500).json({ erro: (e as Error).message }); }
+});
+commandRouter.post('/aviso-golpe', async (req, res) => {
+  const g = await import('../aviso/golpe'); const b = req.body || {}; const c: any = {};
+  for (const k of ['ativo', 'textos', 'modoTexto', 'gatilhoAndamento', 'esperaMin', 'etiquetas', 'numeros', 'periodicidade', 'limiteDia', 'permitirRepetido', 'linha']) if (k in b) c[k] = b[k];
+  if (b.midia && typeof b.midia === 'object') c.midia = { legenda: b.midia.legenda, ordem: b.midia.ordem };
+  const cfg = g.salvarConfig(c); res.json({ ok: true, config: cfg, alertas: await g.alertas(cfg) });
+});
+commandRouter.post('/aviso-golpe/midia', async (req, res) => {
+  const g = await import('../aviso/golpe'); const b = req.body || {};
+  const r = g.guardarMidia(String(b.nome || ''), String(b.mime || ''), String(b.base64 || ''), b.legenda, b.ordem);
+  res.status(r.erro ? 400 : 200).json(r);
+});
+commandRouter.post('/aviso-golpe/midia/remover', async (_req, res) => res.json((await import('../aviso/golpe')).removerMidia()));
+commandRouter.post('/aviso-golpe/enviar', async (req, res) => {
+  try { const r = await (await import('../aviso/golpe')).enviarAgora(String(req.body?.phone || ''), req.body?.forcar === true, (req as any).usuario?.login || 'painel'); res.status(r.erro ? 400 : 200).json(r); }
+  catch (e) { res.status(500).json({ erro: (e as Error).message }); }
+});
+commandRouter.post('/aviso-golpe/teste', async (req, res) => {
+  try { const r = await (await import('../aviso/golpe')).testeParaMim(req.body?.indice != null ? Number(req.body.indice) : undefined); res.status(r.erro ? 400 : 200).json(r); }
+  catch (e) { res.status(500).json({ erro: (e as Error).message }); }
+});
+commandRouter.post('/aviso-golpe/previa', async (req, res) => {
+  try { const g = await import('../aviso/golpe'); const cfg = { ...g.config(), ...(req.body?.config || {}) }; res.json(await g.montarTexto(cfg, 'João', req.body?.indice != null ? Number(req.body.indice) : undefined)); }
+  catch (e) { res.status(500).json({ erro: (e as Error).message }); }
+});
 // Incluir um contato à mão num follow-up (botão no cartão do contato)
 commandRouter.get('/fu/manual/:phone', async (req, res) => { const fu = await import('../followup/motor'); res.json({ ...fu.manualDe(String(req.params.phone)), tipos: fu.tipos().map(t => ({ id: t.id, nome: t.nome, mensagens: t.mensagens.length, ativo: t.ativo })) }); });
 commandRouter.post('/fu/manual', async (req, res) => { const r = (await import('../followup/motor')).incluirManual(String(req.body?.phone || ''), String(req.body?.tipo || ''), (req as any).usuario?.login || 'painel'); res.status((r as any).erro ? 400 : 200).json(r); });

@@ -1,0 +1,173 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aviso de golpe</title>
+<style>
+:root{--bg:#0f1419;--card:#1a2129;--card2:#141a21;--borda:#2d3748;--txt:#e6e6e6;--mut:#a0aec0;--az:#63b3ed;--vd:#48bb78;--vm:#fc8181;--lj:#f6ad55}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,sans-serif;font-size:14px}
+header{display:flex;gap:12px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--borda);flex-wrap:wrap}header h1{font-size:18px;margin:0}
+a{color:var(--az);text-decoration:none}.mut{color:var(--mut);font-size:12.5px;line-height:1.45}
+main{max-width:900px;margin:0 auto;padding:14px 16px 60px}
+.item{background:var(--card);border:1px solid var(--borda);border-radius:10px;margin-bottom:10px;padding:14px}
+.sec{font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);margin:18px 0 6px}
+.grade{display:grid;grid-template-columns:190px 1fr;gap:10px 12px;align-items:center}
+.sw{position:relative;flex:none;width:46px;height:26px;display:inline-block}.sw input{opacity:0;width:0;height:0}
+.sw span{position:absolute;inset:0;background:#4a5568;border-radius:26px;cursor:pointer;transition:.15s}
+.sw span:before{content:"";position:absolute;width:20px;height:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.15s}
+.sw input:checked+span{background:var(--vd)}.sw input:checked+span:before{transform:translateX(20px)}.sw input:focus-visible+span{outline:2px solid var(--az);outline-offset:2px}
+input[type=text],input[type=number],select,textarea{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--borda);border-radius:6px;padding:8px;font:inherit}
+textarea{min-height:96px;resize:vertical}select{cursor:pointer}
+button{font:inherit;cursor:pointer;border-radius:6px;border:0;padding:8px 12px}
+.pri{background:#3182ce;color:#fff}.neu{background:#4a5568;color:#fff}.per{background:none;border:1px solid var(--vm);color:var(--vm)}.lig{background:none;border:1px solid var(--borda);color:var(--az);padding:5px 9px;font-size:12.5px}
+.ver{background:var(--card2);border:1px solid var(--borda);border-radius:8px;padding:10px;margin-bottom:8px}
+.ver .topo{display:flex;gap:8px;align-items:center;margin-bottom:6px}.ver .topo b{flex:1}
+.chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--borda);border-radius:12px;padding:2px 9px;margin:0 6px 4px 0;font-size:12.5px}.chip a{color:var(--vm);cursor:pointer}
+.aviso{background:#33260f;border:1px solid var(--lj);border-radius:10px;padding:10px 14px;margin-bottom:10px;font-size:13px}
+.botoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+.previa{background:#15301f;border:1px solid var(--vd);border-radius:8px;padding:10px;margin-top:10px;white-space:pre-wrap}
+.check{display:flex;gap:10px;align-items:flex-start;margin:8px 0}.check input[type=checkbox]{margin-top:3px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:5px 6px;border-bottom:1px solid var(--borda)}
+#ok{position:fixed;right:16px;bottom:16px;background:#276749;color:#fff;padding:9px 14px;border-radius:8px;display:none;z-index:5}
+#barra{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--borda);padding:10px 0;margin-top:14px;display:flex;gap:10px;align-items:center}
+@media(max-width:620px){.grade{grid-template-columns:1fr}}
+</style></head><body>
+<header><a href="/">← Conversas</a><h1>Aviso de golpe e grupo</h1><span class="mut">o texto, o áudio ou vídeo, quem recebe e de quanto em quanto tempo</span></header>
+<main>
+<div id="alerta"></div>
+
+<div class="item" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+  <label class="sw"><input type="checkbox" id="ativo" onchange="mudou()"><span></span></label>
+  <div style="flex:1;min-width:220px"><b id="ativoTxt"></b><div class="mut">Desligado, nada sai sozinho. O botão "Enviar agora" lá embaixo continua funcionando.</div></div>
+  <div class="mut" id="resumo" style="text-align:right"></div>
+</div>
+
+<div class="sec">Texto da mensagem</div>
+<div class="item">
+  <div class="mut">Escreva uma ou mais versões. A cada envio é sorteada uma. Use <b>{link}</b> onde vai o link do grupo (ele fica numa linha separada no fim) e <b>{nome}</b> para o primeiro nome do contato. Link do grupo atual: <span id="linkAtual"></span> (muda na tela <a href="/followup.html">Follow-up</a> → Links).</div>
+  <div id="versoes" style="margin-top:10px"></div>
+  <button class="lig" onclick="addVersao()">+ Outra versão</button>
+  <div class="grade" style="margin-top:12px">
+    <label class="mut">Como o texto sai</label>
+    <select id="modoTexto" onchange="mudou()"><option value="fixo">Exatamente como escrito (sorteia uma versão)</option><option value="iara">A Iara reescreve com as palavras dela para cada pessoa, mantendo o sentido</option></select>
+  </div>
+  <div class="botoes"><button class="neu" onclick="previa()">Ver como fica</button><button class="neu" onclick="teste()">Mandar um teste para mim</button><span class="mut" id="testeMsg"></span></div>
+  <div id="previa"></div>
+</div>
+
+<div class="sec">Áudio ou vídeo (opcional)</div>
+<div class="item">
+  <div id="midiaAtual" class="mut">Nenhum arquivo.</div>
+  <div class="grade" style="margin-top:10px">
+    <label class="mut">Escolher arquivo</label><input type="file" id="arquivo" accept="audio/*,video/*" onchange="subir(this)">
+    <label class="mut">Ordem</label><select id="ordem" onchange="mudou()"><option value="depois">Depois do texto</option><option value="antes">Antes do texto</option></select>
+    <label class="mut">Legenda do vídeo</label><input type="text" id="legenda" placeholder="opcional; vale só para vídeo" oninput="mudou()">
+  </div>
+  <div class="mut" style="margin-top:8px">Pode deixar o texto em branco e mandar só o áudio ou o vídeo. Use "Mandar um teste para mim" para conferir se chegou certo.</div>
+  <div class="botoes"><button class="per" id="btRemover" onclick="removerMidia()" style="display:none">Remover arquivo</button><span class="mut" id="midiaMsg"></span></div>
+</div>
+
+<div class="sec">Quem recebe</div>
+<div class="item">
+  <label class="check"><input type="checkbox" id="gatilho" onchange="mudou()"><span>Quem pergunta do andamento do processo <span class="mut">(como era até agora). Sai <input type="number" id="espera" style="width:80px;padding:3px 6px" oninput="mudou()"> minutos depois da pergunta, para chegar após a resposta.</span></span></label>
+  <div class="grade" style="margin-top:10px">
+    <label class="mut">Contatos com a etiqueta ou etapa</label>
+    <div><div id="etqs"></div><select id="addEtq" onchange="addEtq(this)"></select><div class="mut" style="margin-top:4px">Recebe quem tiver qualquer uma das escolhidas. Ex.: "Clientes Processos ativos" inclui todos os da planilha de processos.</div></div>
+    <label class="mut">Números avulsos</label>
+    <div><textarea id="numeros" placeholder="Um número por linha, com DDD. Ex.: 44 99999-0000" oninput="mudou()" style="min-height:70px"></textarea></div>
+    <label class="mut">Sai pelo número</label>
+    <select id="linha" onchange="mudou()"><option value="principal">Do escritório (Dr. Wesley)</option><option value="iara">Da Iara</option></select>
+  </div>
+</div>
+
+<div class="sec">Periodicidade e limite</div>
+<div class="item">
+  <div class="grade">
+    <label class="mut">Cada contato recebe</label><select id="periodicidade" onchange="mudou()"></select>
+    <label class="mut">Máximo de avisos por dia</label><input type="number" id="limiteDia" min="1" oninput="mudou()">
+  </div>
+  <label class="check"><input type="checkbox" id="repetido" onchange="mudou()"><span>Permitir o mesmo texto para vários contatos no mesmo dia <span class="mut">(a proteção do número normalmente impede; liberar aumenta o risco de bloqueio do WhatsApp)</span></span></label>
+  <div class="mut">Os envios saem em dias úteis, no horário e com o intervalo definidos em <a href="/followup.html">Follow-up</a> → Proteção do número, e contam no limite geral de envios automáticos do dia. Quem pediu para não receber mensagens fica de fora.</div>
+</div>
+
+<div id="barra"><button class="pri" onclick="salvar()">Salvar</button><span class="mut" id="salvarMsg"></span></div>
+
+<div class="sec">Enviar agora para um contato</div>
+<div class="item">
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><input type="text" id="telAgora" placeholder="Número com DDD" style="max-width:240px"><button class="pri" onclick="enviarAgora(false)">Enviar agora</button></div>
+  <div class="mut" style="margin-top:6px">Sai na hora, com o texto e a mídia salvos, sem contar no limite do dia. Se o contato já recebeu, o sistema avisa e pergunta antes.</div>
+  <div id="agoraMsg"></div>
+</div>
+
+<div class="sec">Quem está na lista <span id="listaTot" style="text-transform:none;letter-spacing:0"></span></div>
+<div class="item"><div id="lista" class="mut">Carregando…</div></div>
+
+<div class="sec">Últimos envios</div>
+<div class="item"><div id="ultimos" class="mut"></div></div>
+</main>
+<div id="ok">Salvo</div>
+<script>
+var D=null,C=null,SUJO=false;
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+async function api(u,b){var r=await fetch(u,b?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}:{});if(r.status===401){location.href="/login";throw 0;}var j={};try{j=await r.json();}catch(e){}if(!r.ok&&!j.erro)j.erro="Erro "+r.status;return j;}
+function salvo(t){var e=document.getElementById("ok");e.textContent=t||"Salvo";e.style.display="block";clearTimeout(salvo.t);salvo.t=setTimeout(function(){e.style.display="none";},1800);}
+function data(ms){return ms?new Date(ms).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit"}):"";}
+function fone(t){t=String(t||"");return t.length>=12?"("+t.slice(2,4)+") "+t.slice(4,t.length-4)+"-"+t.slice(-4):t;}
+function nomeEtq(v){return v&&v.indexOf("et:")===0?(D.etapas[v.slice(3)]||v):v;}
+function mudou(){SUJO=true;document.getElementById("salvarMsg").textContent="Alterações não salvas";document.getElementById("ativoTxt").textContent="Aviso de golpe: "+(document.getElementById("ativo").checked?"LIGADO":"DESLIGADO");}
+window.addEventListener("beforeunload",function(e){if(SUJO){e.preventDefault();e.returnValue="";}});
+
+async function carregar(){
+  D=await api("/command/aviso-golpe");if(D.erro){document.getElementById("alerta").innerHTML='<div class="aviso">'+esc(D.erro)+'</div>';return;}
+  C=D.config;
+  document.getElementById("ativo").checked=C.ativo;
+  document.getElementById("linkAtual").innerHTML=D.linkGrupo?'<a href="'+esc(D.linkGrupo)+'" target="_blank" rel="noopener">'+esc(D.linkGrupo)+'</a>':'<b style="color:var(--lj)">não cadastrado</b>';
+  document.getElementById("modoTexto").value=C.modoTexto;
+  document.getElementById("gatilho").checked=C.gatilhoAndamento;document.getElementById("espera").value=C.esperaMin;
+  document.getElementById("numeros").value=C.numeros.join("\n");document.getElementById("linha").value=C.linha;
+  document.getElementById("periodicidade").innerHTML=D.periodicidades.map(function(p){return '<option value="'+p[0]+'"'+(C.periodicidade===p[0]?" selected":"")+'>'+esc(p[1])+'</option>';}).join("")+(D.periodicidades.some(function(p){return p[0]===C.periodicidade;})?"":'<option value="'+C.periodicidade+'" selected>A cada '+C.periodicidade+' dias</option>');
+  document.getElementById("limiteDia").value=C.limiteDia;document.getElementById("repetido").checked=C.permitirRepetido;
+  document.getElementById("ordem").value=C.midia.ordem;document.getElementById("legenda").value=C.midia.legenda||"";
+  versoes();etqs();midia();alertas(D.alertas);situacao();SUJO=false;mudou();SUJO=false;document.getElementById("salvarMsg").textContent="";
+}
+function alertas(a){document.getElementById("alerta").innerHTML=(a||[]).map(function(x){return '<div class="aviso">'+esc(x)+'</div>';}).join("");}
+function versoes(){document.getElementById("versoes").innerHTML=C.textos.map(function(t,i){return '<div class="ver"><div class="topo"><b>Versão '+(i+1)+'</b><button class="lig" onclick="previa('+i+')">ver</button><button class="lig" style="color:var(--vm)" onclick="tirarVersao('+i+')">remover</button></div><textarea data-i="'+i+'" oninput="C.textos[this.dataset.i]=this.value;mudou()">'+esc(t)+'</textarea></div>';}).join("")||'<div class="mut">Sem texto (só sai a mídia, se houver).</div>';}
+function addVersao(){C.textos.push("");versoes();mudou();}
+function tirarVersao(i){C.textos.splice(i,1);versoes();mudou();}
+function etqs(){document.getElementById("etqs").innerHTML=C.etiquetas.map(function(e,i){return '<span class="chip">'+esc(nomeEtq(e))+' <a onclick="C.etiquetas.splice('+i+',1);etqs();mudou()">×</a></span>';}).join("");
+  var h='<option value="">+ adicionar etiqueta ou etapa…</option><optgroup label="Etiquetas">'+D.etiquetas.map(function(n){return '<option value="'+esc(n)+'">'+esc(n)+'</option>';}).join("")+'</optgroup><optgroup label="Etapas do funil">'+Object.keys(D.etapas).sort().map(function(k){return '<option value="et:'+k+'">'+esc(D.etapas[k])+'</option>';}).join("")+'</optgroup>';
+  if(D.etiquetas.indexOf("Clientes Processos ativos")<0)h=h.replace('<optgroup label="Etiquetas">','<optgroup label="Etiquetas"><option value="Clientes Processos ativos">Clientes Processos ativos</option>');
+  document.getElementById("addEtq").innerHTML=h;}
+function addEtq(s){if(s.value&&C.etiquetas.indexOf(s.value)<0){C.etiquetas.push(s.value);etqs();mudou();}s.value="";}
+function midia(){var m=C.midia,el=document.getElementById("midiaAtual");
+  if(!m.tipo||!m.arquivo){el.textContent="Nenhum arquivo.";document.getElementById("btRemover").style.display="none";return;}
+  var url="/midia/"+m.arquivo;
+  el.innerHTML='<b>'+(m.tipo==="audio"?"Áudio":"Vídeo")+':</b> '+esc(m.nome)+' <span class="mut">('+(m.bytes/1048576).toFixed(1)+' MB)</span><div style="margin-top:6px">'+(m.tipo==="audio"?'<audio controls src="'+url+'" style="width:100%"></audio>':'<video controls src="'+url+'" style="max-width:100%;max-height:260px"></video>')+'</div>';
+  document.getElementById("btRemover").style.display="";}
+function subir(inp){var f=inp.files[0];if(!f)return;var msg=document.getElementById("midiaMsg");
+  if(!/^(audio|video)\//.test(f.type)){msg.textContent="Escolha um arquivo de áudio ou de vídeo.";return;}
+  if(f.size>100*1048576){msg.textContent="Arquivo acima de 100 MB: grave um mais curto.";return;}
+  msg.textContent="Enviando o arquivo…";var r=new FileReader();
+  r.onload=async function(){var j=await api("/command/aviso-golpe/midia",{nome:f.name,mime:f.type,base64:r.result,legenda:document.getElementById("legenda").value,ordem:document.getElementById("ordem").value});
+    inp.value="";if(j.erro){msg.textContent=j.erro;return;}C.midia=j.midia;midia();msg.textContent=(j.avisos||[]).join(" ")||"Arquivo salvo.";salvo();};
+  r.readAsDataURL(f);}
+async function removerMidia(){await api("/command/aviso-golpe/midia/remover",{});C.midia={tipo:"",arquivo:"",nome:"",legenda:"",ordem:"depois",bytes:0};midia();salvo("Arquivo removido");}
+function coletar(){return{ativo:document.getElementById("ativo").checked,textos:C.textos.map(function(t){return String(t).trim();}).filter(Boolean),modoTexto:document.getElementById("modoTexto").value,
+  gatilhoAndamento:document.getElementById("gatilho").checked,esperaMin:+document.getElementById("espera").value,etiquetas:C.etiquetas,
+  numeros:document.getElementById("numeros").value.split(/[\n,;]+/).map(function(x){var d=x.replace(/\D/g,"");if(d.length===10||d.length===11)d="55"+d;return d;}).filter(function(x){return x.length>=12;}),
+  linha:document.getElementById("linha").value,periodicidade:+document.getElementById("periodicidade").value,limiteDia:+document.getElementById("limiteDia").value,permitirRepetido:document.getElementById("repetido").checked,
+  midia:{legenda:document.getElementById("legenda").value,ordem:document.getElementById("ordem").value}};}
+async function salvar(){var j=await api("/command/aviso-golpe",coletar());if(j.erro){document.getElementById("salvarMsg").textContent=j.erro;return;}SUJO=false;await carregar();salvo();}
+async function previa(i){var cfg=coletar();var j=await api("/command/aviso-golpe/previa",{config:{textos:cfg.textos.length?cfg.textos:C.textos,modoTexto:cfg.modoTexto},indice:i});
+  document.getElementById("previa").innerHTML=j.erro||j.falta?'<div class="aviso">'+esc(j.erro||("Não sai: "+j.falta))+'</div>':'<div class="previa"><span class="mut">Exemplo para um contato chamado João:</span>\n\n'+esc(j.texto||"(sem texto)")+(C.midia.tipo?'\n\n<span class="mut">+ '+(C.midia.tipo==="audio"?"áudio":"vídeo")+' '+(C.midia.ordem==="antes"?"antes":"depois")+' do texto</span>':'')+'</div>';}
+async function teste(){var m=document.getElementById("testeMsg");if(SUJO){m.textContent="Salve antes: o teste usa o que está salvo.";return;}m.textContent="Enviando…";var j=await api("/command/aviso-golpe/teste",{});m.textContent=j.erro||"Enviado para o seu WhatsApp.";}
+async function enviarAgora(forcar){var tel=document.getElementById("telAgora").value,box=document.getElementById("agoraMsg");if(SUJO){box.innerHTML='<div class="aviso">Salve antes: o envio usa o texto e a mídia salvos.</div>';return;}
+  box.innerHTML='<div class="mut">Enviando…</div>';var j=await api("/command/aviso-golpe/enviar",{phone:tel,forcar:forcar});
+  if(j.confirmar){box.innerHTML='<div class="aviso">'+esc(j.confirmar)+' <button class="pri" onclick="enviarAgora(true)">Enviar mesmo assim</button> <button class="neu" onclick="document.getElementById(\'agoraMsg\').innerHTML=\'\'">Cancelar</button></div>';return;}
+  box.innerHTML=j.erro?'<div class="aviso">'+esc(j.erro)+'</div>':'<div class="previa">Enviado.</div>';if(!j.erro)carregar();}
+function situacao(){var s=D.situacao;
+  document.getElementById("resumo").innerHTML="Hoje: <b>"+s.enviadosHoje+"</b> de "+C.limiteDia+"<br>Já receberam: <b>"+s.totalEnviados+"</b>";
+  document.getElementById("listaTot").textContent="— "+s.total+" contato(s), "+s.naVez+" na vez de receber";
+  var org={andamento:"perguntou do andamento",numero:"número avulso",etiqueta:"etiqueta"};
+  document.getElementById("lista").innerHTML=s.lista.length?'<table><tr><th>Contato</th><th>Por quê</th><th>Situação</th></tr>'+s.lista.map(function(l){return '<tr><td>'+esc(l.nome||"")+' '+fone(l.tel)+'</td><td>'+esc(org[l.origem]||l.origem)+'</td><td>'+esc(l.situacao)+(l.quando?' <span class="mut">'+data(l.quando)+'</span>':'')+'</td></tr>';}).join("")+'</table>'+(s.total>s.lista.length?'<div class="mut">Mostrando os primeiros '+s.lista.length+'.</div>':''):'Ninguém na lista agora.';
+  document.getElementById("ultimos").innerHTML=s.ultimos.length?'<table><tr><th>Quando</th><th>Contato</th><th>Como</th><th>Mídia</th></tr>'+s.ultimos.map(function(u){return '<tr title="'+esc(u.texto)+'"><td>'+data(u.enviado_em*1000)+'</td><td>'+fone(u.phone)+'</td><td>'+esc(String(u.origem||"").indexOf("manual")===0?"enviado à mão":(org[u.origem]||u.origem))+'</td><td>'+(u.midia==="audio"?"áudio":u.midia==="video"?"vídeo":"")+'</td></tr>';}).join("")+'</table>':'Nenhum envio por esta tela ainda. Os convites anteriores contam como "já recebeu".';}
+carregar();
+</script>
+</body></html>

@@ -39,6 +39,12 @@ app.get('/', (req, res, next) => {
   if (unico && !req.headers['x-api-key'] && req.query.direto !== '1') return res.redirect(unico.replace(/\/$/, '') + '/iara');
   next();
 });
+// Áudio/vídeo do aviso de golpe: público (o WhatsApp busca por aqui), nome sorteado e impossível de adivinhar
+app.get('/midia/:arquivo', async (req, res) => {
+  const p = (await import('./aviso/golpe')).arquivoPublico(String(req.params.arquivo));
+  if (!p) return res.status(404).end();
+  res.sendFile(path.resolve(p));
+});
 app.use(exigirLogin);
 // O painel é um arquivo só, e o navegador o guardava em cache: toda mudança de
 // tela exigia Ctrl+F5 para aparecer, o que já causou confusão (botão novo
@@ -293,6 +299,7 @@ cron.schedule('*/5 8-20 * * *', () => {
     .then(() => import('./followup/motor')).then(({ rodarFollowups }) => rodarFollowups())
     .then(async r => { const pr = await (await import('./followup/prospeccao')).rodarProspeccao().catch(e => ({ status: 'erro: ' + e.message } as any)); if (!['desligado', 'nada', 'fora_da_janela', 'sem_numero', 'teto_diario'].includes(pr.status)) console.log(`[prospeccao] ${pr.status}${pr.phone ? ' — lista ' + pr.lista + ' para ' + pr.phone : ''}`); return r; })
     .then(r => { if (!['desligado', 'nada', 'fora_da_janela'].includes(r.status)) console.log(`[followup] ${r.status}${r.tipo ? ' — ' + r.tipo + ' para ' + r.phone : ''}`); })
+    .then(() => import('./aviso/golpe')).then(({ rodarAvisoGolpe }) => rodarAvisoGolpe()).then(ag => { if (!['desligado', 'nada', 'teto_diario', 'aguardando_intervalo', 'fora_da_janela', 'pausado'].includes(ag.status)) console.log(`[aviso-golpe] ${ag.status}${ag.phone ? ' — ' + ag.phone : ''}`); }).catch(err => console.error('[aviso-golpe] erro:', err))
     .catch(err => console.error('[followup] erro:', err)).finally(() => { fuRodando = false; });
 }, { timezone: 'America/Sao_Paulo' });
 
