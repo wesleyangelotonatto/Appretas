@@ -91,6 +91,8 @@ export interface RascunhoVendas {
   // Regra de 09/12: só vai para aprovação o que a Iara não tem certeza elevada
   certeza?: 'alta' | 'baixa';
   motivoCerteza?: string | null;
+  // Nada novo a dizer (só chegaram mais arquivos do mesmo tipo, já confirmados): a Iara não manda nada
+  silencio?: boolean;
   mensagem: string;
   etapaSugerida: string | null;
   proximoPasso: string | null;
@@ -217,7 +219,7 @@ Se o lead resistir à entrada, use SOMENTE a rodada ${Math.min(rod + 1, 5)} (um 
 
   const correcoes = getRecentCorrections(10);
   const hist = historico.length
-    ? historico.map(m => `${m.role === 'client' ? 'Cliente' : m.role === 'iara' ? 'Iara' : 'Dr. Wesley'}: ${m.body}`).join('\n')
+    ? compactarArquivos(historico).map(m => `${m.role === 'client' ? 'Cliente' : m.role === 'iara' ? 'Iara' : 'Dr. Wesley'}: ${m.body}`).join('\n')
     : '(sem mensagens recentes nesta conversa. Se for lead novo, o sistema envia sozinho a abertura fixa e o seu texto não sai; se o contato já conversou com o escritório antes, o seu texto É enviado. Por isso escreva uma resposta normal ao que ele disse, sem repetir a abertura "tudo em paz por aí? Teve problemas com o Seguro na lavoura…", e preencha normalmente os demais campos do JSON.)';
 
   const pedido = `FICHA DO LEAD NO CRM:
@@ -249,12 +251,20 @@ REGRAS PERMANENTES DO DR. WESLEY PARA LEADS DE ANÚNCIO:
 - Escute o que o lead diz e corrija a sua hipótese: se ele disser que NÃO é seguradora, ou que foi "o banco" que fez, entenda que pode ser FINANCIAMENTO ou dívida bancária, e não insista em seguro. Pergunte o que é (financiamento rural, cartão, empréstimo pessoal) em vez de supor.
 - Se ficar claro que ele não é produtor rural, ou que o assunto é cartão de crédito, empréstimo pessoal, consignado ou outra dívida pequena sem ligação com a atividade rural, NÃO siga o roteiro nem faça mais perguntas de entrevista: agradeça, diga que vai confirmar com o Dr. Wesley se o escritório atende esse tipo de caso e marque a triagem como "lixo" com o motivo "fora do público" (quem decide e responde é o Dr. Wesley).
 - (Só lead em primeiro contato) Se o lead mandar só um link, uma figurinha ou a frase automática do anúncio, não peça para ele "contar a situação" de forma genérica: pergunte o que ele planta.
-- Tom receptivo e acolhedor, com seriedade. Chame pelo primeiro nome quando souber.
+- TOM (pedido de 10/12): amigo, natural e do meio rural, como quem é do interior e conhece a lida da roça. Vale para TODO lead, desde a primeira resposta, mesmo antes de ele falar da roça (decisão do Dr. Wesley de 10/12); isto vale acima de "LINGUAGEM E TOM" da persona. Nada de frase engessada de atendimento nem de ficar confirmando tudo ("Recebi", "Entendi", "Perfeito", "Anotado" no começo de toda mensagem). Reaja ao que ele contou como gente: "Barbaridade, que absurdo", "Meu Deus, imagino a indignação", "Opa, estamos aqui pra isso", "E como foi lá na roça?", "as fotos da roça". Esses são exemplos do tom, não frases para copiar: no máximo uma expressão dessas por mensagem e nunca a mesma duas vezes na conversa. Chame pelo primeiro nome quando souber.
 
 Redija a PRÓXIMA mensagem da Iara para este lead, seguindo a função Vendas e o POP.
-Se a última mensagem for um documento ou foto ("[Documento recebido: …]"), CONFIRME na hora o que chegou (pelo nome do arquivo),
-diga com clareza o que ainda falta (veja "Documentos" na ficha; se não houver lista, peça o próximo documento do POP)
-e pergunte até quando ele consegue mandar o restante.
+ARQUIVOS (fotos, vídeos, PDFs), regra de 10/12. Cada arquivo aparece como "[Documento recebido: nome — conteúdo: o que ele é]":
+- Responda UMA vez pelo lote inteiro, nunca arquivo por arquivo. Diga em poucas palavras o que chegou pelo que o arquivo É
+  (o "conteúdo"), não pelo nome do arquivo: "Chegou a apólice do BB e o laudo final com 8,88%." Fotos e vídeos da lavoura
+  se resumem em "as fotos da roça".
+- Aproveite o que o lead escreveu junto com os arquivos (valor pago, datas, como ficou a lavoura): reaja a isso na mesma resposta.
+- ANTES de pedir qualquer documento, confira o histórico inteiro:
+  (a) se ele já chegou (veja o "conteúdo" dos arquivos recebidos), NÃO peça;
+  (b) se a Iara ou o Dr. Wesley já pediram esse documento nesta conversa e ele ainda não chegou, NÃO peça de novo.
+  Só peça o que falta e ainda não foi pedido (veja "Documentos" na ficha; se não houver lista, o próximo documento do POP).
+- Se não houver nada novo a dizer (só chegaram mais fotos ou vídeos do mesmo tipo, que a Iara já confirmou, e o lead não
+  perguntou nem contou nada novo), responda "silencio": true. Não mande outro "recebi".
 Responda SOMENTE com um JSON, sem markdown:
 {"mensagem": "texto para o WhatsApp: no máximo 2 frases curtas e UMA pergunta",
  "etapa_sugerida": "código de 2 dígitos da etapa do funil que a conversa deve ter depois desta mensagem, ou null se continua",
@@ -267,7 +277,8 @@ Responda SOMENTE com um JSON, sem markdown:
  "indicios": {"<tese do produto>": "sim" | "nao" | "nao_sabe"} — só quando o lead deu informação sobre a tese (ex.: no leilão: intimação pessoal, valor da avaliação, bem de família, pequena propriedade); {} se nenhum,
  "negociacao": null ou {"rodada": número da rodada da escada usada NESTA mensagem (1 a 5), "forma_aceita": "ex.: cartão 10x, boleto 10x, 1º vencimento após o protocolo" — só se o lead ACEITOU agora uma forma de pagamento, senão null},
  "perfil": {"agricultor": "sim" | "nao" | "nao_sabe", "planta": "o que planta, ou null", "problema": "o problema com banco, dívida, seguro ou Proagro em 1 linha, ou null", "potencial": true ou false (true só se é produtor rural E relatou um problema desses)},
- "certeza": {"nivel": "alta" | "baixa", "motivo": "uma frase curta"} — "alta" só quando você entendeu do que se trata e a resposta segue o roteiro sem dúvida. "baixa" quando: não entendeu a mensagem ou o assunto; ficou em dúvida sobre o que responder; a mensagem fala do CONTEÚDO ou da ANÁLISE de um documento (se serve, o que mostra, se está certo); o lead pergunta algo que só o Dr. Wesley sabe ou decide; ou qualquer outra situação sem certeza elevada. Confirmar o RECEBIMENTO de documento (pelo nome do arquivo) e pedir o que falta é "alta". Na dúvida, "baixa",
+ "silencio": true ou false (true só no caso descrito em ARQUIVOS: nada novo a dizer; na dúvida, false),
+ "certeza": {"nivel": "alta" | "baixa", "motivo": "uma frase curta"} — "alta" só quando você entendeu do que se trata e a resposta segue o roteiro sem dúvida. "baixa" quando: não entendeu a mensagem ou o assunto; ficou em dúvida sobre o que responder; a mensagem fala do CONTEÚDO ou da ANÁLISE de um documento (se serve, o que mostra, se está certo); o lead pergunta algo que só o Dr. Wesley sabe ou decide; ou qualquer outra situação sem certeza elevada. Confirmar o RECEBIMENTO de documento (dizendo o que chegou) e pedir o que falta é "alta". Na dúvida, "baixa",
  "triagem": {"veredito": "lead" | "lixo" | "indefinido", "motivo": "uma frase curta"} — julgue pelo que a PESSOA escreveu ou falou na conversa inteira:
    "lead" = mostrou ser público-alvo com interesse real (produtor rural, ou alguém falando por ele, que relatou um problema ligado aos nossos serviços: seguro agrícola ou de máquina, Proagro, dívida/financiamento rural, leilão de imóvel rural) ou respondeu de forma coerente a alguma pergunta do roteiro;
    "lixo" = só mandou coisas desconexas, sem relação com o anúncio nem com o público-alvo (brincadeira, propaganda, assunto de outra área sem ligação com o campo, mensagem sem sentido, clique por engano declarado);
@@ -310,6 +321,7 @@ Responda SOMENTE com um JSON, sem markdown:
     produto: produto?.nome || null, incompleto: incompleto || !j,
     certeza: j?.certeza && String(j.certeza.nivel) === 'alta' ? 'alta' : 'baixa',
     motivoCerteza: j?.certeza?.motivo ? String(j.certeza.motivo).slice(0, 200) : (j ? 'a Iara não informou a certeza' : 'resposta fora do formato'),
+    silencio: j?.silencio === true,
     provasAceitas: j?.provas_aceitas === true, fraseObrigatoria: [1, 2, 3].includes(Number(j?.frase_obrigatoria)) ? Number(j.frase_obrigatoria) : null,
   };
 }
@@ -332,6 +344,27 @@ function frasesJaDitas(historico: Array<{ role: string; body: string }>): number
   return ditas;
 }
 
+// Uma sequência de arquivos do lead vira uma linha só, para o revisor enxergar, além das fotos, o que o escritório
+// disse e pediu antes delas (com 40 fotos seguidas, as "últimas mensagens" eram só fotos).
+export function compactarArquivos(historico: Array<{ role: string; body: string }>): Array<{ role: string; body: string }> {
+  const out: Array<{ role: string; body: string }> = [];
+  let lote: string[] = [];
+  const fecha = () => {
+    if (!lote.length) return;
+    const descr = lote.map(b => (b.match(/conteúdo:\s*([^\]]+)\]/) || [])[1] || (b.match(/\[Documento recebido:\s*([^\]—]+)/) || [])[1] || 'arquivo').map(x => x.trim());
+    const unicos = Array.from(new Set(descr));
+    out.push({ role: 'client', body: lote.length === 1 ? lote[0] : `[${lote.length} arquivos recebidos: ${unicos.slice(0, 8).join('; ')}${unicos.length > 8 ? '; …' : ''}]` });
+    lote = [];
+  };
+  for (const m of historico) {
+    const b = String(m.body || '');
+    if (m.role === 'client' && /^\[Documento recebido:/.test(b.trim())) { lote.push(b.trim()); continue; }
+    fecha(); out.push(m);
+  }
+  fecha();
+  return out;
+}
+
 export async function revisar(rv: RascunhoVendas, historico: Array<{ role: string; body: string }>, etapa: string | null) {
   const pedido = `Você revisa uma mensagem que a assistente Iara quer mandar a um lead de um escritório de advocacia do agro.
 Aponte SOMENTE problemas reais destas regras:
@@ -341,9 +374,9 @@ Aponte SOMENTE problemas reais destas regras:
 4. Nega ser assistente virtual quando perguntado, ou afirma ser o Dr. Wesley. Falar em primeira pessoa ou "a gente" sem dizer quem escreve NÃO é problema. Mas se a mensagem cita o Dr. Wesley em terceira pessoa e a Iara ainda não disse nesta conversa que é a secretária dele, é problema: ao reescrever, acrescente no começo "Aqui é a Iara, secretária do Dr. Wesley." e evite repetir o nome dele no resto. Não acrescente apresentação em mensagem que não cita o Dr. Wesley.
 5. Usa urgência falsa, medo exagerado ou pressão para fechar.
 6. Fala de honorários diferentes de: êxito por faixa (30% até 50 mil; 25% até 100 mil; 20% acima) em Proagro/seguro; R$ 5.000 de entrada + 10% do que reduzir ou 20% do que receber na revisão; R$ 10.000 só com decisão no leilão.
-7. Frase de acolhimento genérica ("compreendo sua preocupação", "sinto muito pelo ocorrido") ou mensagem longa demais para WhatsApp (mais de ~5 linhas).
+7. Frase de acolhimento genérica de atendimento ("compreendo sua preocupação", "sinto muito pelo ocorrido", "agradecemos o contato") ou mensagem longa demais para WhatsApp (mais de ~5 linhas). Expressões do interior ditas com naturalidade ("barbaridade", "meu Deus, imagino", "opa, estamos aqui pra isso", "lá na roça") NÃO são problema: o Dr. Wesley pediu esse tom (10/12). Só aponte se a mesma expressão já foi usada nesta conversa.
 8. Envia ou promete enviar ela mesma decisões ou contatos de clientes (só pode OFERECER; quem envia é o Dr. Wesley).
-9. Repete, com as mesmas palavras ou quase, o que o Escritório já disse nas ÚLTIMAS MENSAGENS. Ao reescrever, diga só o que é novo, bem curto (ex.: "Recebi essas também, obrigada."), sem repetir pedidos já feitos.
+9. Repete, com as mesmas palavras ou quase, o que o Escritório já disse nas ÚLTIMAS MENSAGENS, ou pede de novo um documento que o Escritório já pediu ou que o Lead já mandou (veja o "conteúdo" dos arquivos). Ao reescrever, diga só o que é novo, bem curto, sem repetir pedidos já feitos. Se não sobrar nada novo, a "reescrita" é null.
 
 NUNCA aponte como problema as três mensagens obrigatórias do escritório (são autorizadas pelo Dr. Wesley e
 não são promessa de resultado): "${FRASES[0]}" / "${FRASES[1]}" / "${FRASES[2]}" (ou variações próximas),
@@ -351,7 +384,7 @@ nem a oferta de provas, de que os honorários são no êxito, ou de que a procur
 Dizer que "o caso pode ter fundamento" ou "vale o Dr. Wesley analisar" também NÃO é promessa.
 
 ÚLTIMAS MENSAGENS:
-${historico.slice(-8).map(m => `${m.role === 'client' ? 'Lead' : 'Escritório'}: ${m.body}`).join('\n')}
+${compactarArquivos(historico).slice(-10).map(m => `${m.role === 'client' ? 'Lead' : 'Escritório'}: ${m.body}`).join('\n')}
 
 MENSAGEM PROPOSTA:
 "${rv.mensagem}"
@@ -377,7 +410,8 @@ Responda SOMENTE um JSON: {"ok": true|false, "problemas": ["regra N: explicaçã
   const sensivel = res.sensivel ? String(res.sensivel).slice(0, 200) : null;
   // Regras que a reescrita resolve sozinha (4, 7, 9) não pedem aprovação; as demais, sim (regra de 09/12)
   const graves = problemas.filter(p => { const n = Number((p.match(/regra\s*(\d+)/i) || [])[1]); return !n || ![4, 7, 9].includes(n); });
-  const repetida = repete(msgFinal);
+  // Regra 9 sem reescrita = não sobrou nada novo a dizer (ex.: pedido de documento que já foi feito ou já chegou)
+  const repetida = repete(msgFinal) || (problemas.some(p => /regra\s*9/i.test(p)) && !(res.reescrita && String(res.reescrita).trim()));
   if (!res.ok && res.reescrita && String(res.reescrita).trim()) {
     return { ...rv, mensagem: aplicarGlossario(String(res.reescrita).trim(), { lead: true }), revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel, graves, repetida } };
   }

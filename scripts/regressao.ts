@@ -347,6 +347,36 @@ async function main() {
     db.getDb().prepare('DELETE FROM pending_approvals WHERE phone = ?').run(outro);
   }
 
+  console.log('Arquivos do cliente: uma resposta pelo lote, lidos pelo conteúdo (10/12)');
+  {
+    const tel = '5549900001124';
+    const { textoDoAnexo, podeLer } = await import('../src/flow/leitorDeArquivo');
+    const laudo = textoDoAnexo('imagem_2026-12-10_19h50.jpg', 'Laudo final da BB Seguros (cebola, granizo), prejuízo 8,88%');
+    confere('anexo lido leva o nome e o que ele é', laudo === '[Documento recebido: imagem_2026-12-10_19h50.jpg — conteúdo: Laudo final da BB Seguros (cebola, granizo), prejuízo 8,88%]', laudo);
+    const fwd = textoDoAnexo('pdf seguro.pdf', 'Apólice do BB', '[Mensagem encaminhada pelo contato, escrita por outra pessoa] pdf seguro.pdf');
+    confere('PDF encaminhado com legenda mantém a marca de documento recebido', /\n\[Documento recebido: pdf seguro\.pdf — conteúdo: Apólice do BB\]$/.test(fwd), fwd);
+    confere('lê foto e PDF, não lê vídeo', podeLer('image', 'image/jpeg') === 'imagem' && podeLer('document', 'application/pdf') === 'pdf' && podeLer('video', 'video/mp4') === null);
+    const { compactarArquivos } = await import('../src/vendas/vendas');
+    const hist = [{ role: 'iara', body: 'Se tiver a apólice, pode mandar?' }]
+      .concat(Array.from({ length: 12 }, () => ({ role: 'client', body: textoDoAnexo('imagem.jpg', 'Foto da lavoura com dano de granizo') })))
+      .concat([{ role: 'client', body: laudo }, { role: 'client', body: 'Ela não cresceu.' }]);
+    const c = compactarArquivos(hist);
+    confere('sequência de arquivos vira uma linha e o pedido anterior da Iara continua visível', c.length === 3 && c[0].role === 'iara' && /13 arquivos recebidos: Foto da lavoura com dano de granizo; Laudo final/.test(c[1].body), c);
+    // Janela: lead espera 6 s; arquivo estende para 90 s; texto depois não encurta
+    db.acumularNaJanela(tel, 'Paga 13600 de seguro', 'Teste', 0.1);
+    const mins = () => Number((db.getDb().prepare('SELECT minutos_espera FROM janelas_resposta WHERE phone = ?').get(tel) as any)?.minutos_espera);
+    confere('lead com texto: 6 s', Math.abs(mins() - 0.1) < 0.001, mins());
+    db.acumularNaJanela(tel, laudo, 'Teste', 0.1, 1.5);
+    db.acumularNaJanela(tel, 'Ela não cresceu.', 'Teste', 0.1);
+    confere('chegou arquivo: espera 90 s e texto seguinte não encurta', Math.abs(mins() - 1.5) < 0.001, mins());
+    db.removerJanela(tel);
+    confere('sem mensagem nova durante a redação: responde normalmente', db.devolverParaJanela(tel, 'bloco anterior') === false);
+    db.acumularNaJanela(tel, 'Ela não cresceu.', 'Teste', 0.1);
+    confere('mensagem nova durante a redação: bloco anterior volta para a janela, à frente', db.devolverParaJanela(tel, 'bloco anterior') === true
+      && (db.getDb().prepare('SELECT textos FROM janelas_resposta WHERE phone = ?').get(tel) as any).textos === 'bloco anterior\nEla não cresceu.');
+    db.removerJanela(tel);
+  }
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });

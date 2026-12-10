@@ -587,11 +587,13 @@ export function listarContatosProcesso(): any[] {
 // ─── Janela de agrupamento, em banco para sobreviver a reinícios ──────────────
 
 // Guarda a mensagem e reinicia a contagem: enquanto o cliente fala, não responde
-export function acumularNaJanela(phone: string, texto: string, waName?: string, minutosEspera?: number) {
+export function acumularNaJanela(phone: string, texto: string, waName?: string, minutosEspera?: number, minimoArquivo = 0) {
   const t = String(texto || '').trim();
-  const mins = minutosEspera ?? 30;
+  const mins = Math.max(minutosEspera ?? 30, minimoArquivo);
   // minutos_espera é definido pela PRIMEIRA mensagem da janela e não muda enquanto ela está aberta.
   // Novas mensagens do mesmo cliente apenas acumulam texto e atualizam ultima_at.
+  // Exceção (caso de 10/12): arquivo (foto, vídeo, documento) passa o silêncio esperado para pelo menos
+  // minimoArquivo, porque quem manda arquivo costuma mandar vários, com intervalos maiores que os 6 s do lead.
   getDb().prepare(`
     INSERT INTO janelas_resposta (phone, textos, wa_name, ultima_at, minutos_espera)
     VALUES (?, ?, ?, unixepoch(), ?)
@@ -599,8 +601,18 @@ export function acumularNaJanela(phone: string, texto: string, waName?: string, 
       textos = CASE WHEN ? = '' THEN janelas_resposta.textos
                     ELSE TRIM(COALESCE(janelas_resposta.textos, '') || char(10) || ?) END,
       wa_name = COALESCE(NULLIF(excluded.wa_name, ''), janelas_resposta.wa_name),
+      minutos_espera = MAX(COALESCE(janelas_resposta.minutos_espera, 0), ?),
       ultima_at = unixepoch()
-  `).run(phone, t, waName || '', mins, t, t);
+  `).run(phone, t, waName || '', mins, t, t, minimoArquivo);
+}
+
+// O cliente escreveu de novo enquanto a Iara redigia a resposta do bloco anterior: em vez de responder em
+// duas partes (e perder o que chegou no meio, caso de 10/12 "Ela não cresceu"), o bloco anterior volta para
+// a janela nova, à frente, e sai uma resposta só para tudo. Devolve false se não há janela nova.
+export function devolverParaJanela(phone: string, textosAnteriores: string): boolean {
+  const t = String(textosAnteriores || '').trim();
+  if (!t) return !!getDb().prepare('SELECT 1 FROM janelas_resposta WHERE phone = ?').get(phone);
+  return getDb().prepare(`UPDATE janelas_resposta SET textos = TRIM(? || char(10) || COALESCE(textos, '')) WHERE phone = ?`).run(t, phone).changes > 0;
 }
 
 // Janelas em que o cliente já parou de falar há tempo suficiente.
