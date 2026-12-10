@@ -204,7 +204,7 @@ ${ficha?.perfil ? 'Perfil: ' + String(ficha.perfil).slice(0, 1200) : ''}
 Conversa (mais recente no fim):
 ${msgs.slice(-25).map(x => (x.role === 'client' ? 'Contato' : 'Escritório') + ': ' + String(x.body || '').slice(0, 300)).join('\n') || '(sem conversa registrada)'}
 Responda SOMENTE com o texto da mensagem.`;
-  const r = await criarMensagem('resposta', { max_tokens: 400, essencial: false, messages: [{ role: 'user', content: pedido }] });
+  const r = await criarMensagem('rapido', { max_tokens: 400, essencial: false, messages: [{ role: 'user', content: pedido }] });
   const b = r.content[0]; const txt = b && b.type === 'text' ? b.text.trim().replace(/^"|"$/g, '') : '';
   if (!txt) return null;
   const l = links(), sufixo = m.link === 'grupo' ? l.grupo : m.link === 'avaliacao' ? l.avaliacao : '';

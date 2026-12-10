@@ -40,7 +40,7 @@ Nome: ${d.nome || 'desconhecido (cumprimente sem nome)'}
 Últimas mensagens (mais recente no fim):
 ${msgs.slice(-10).map(x => (x.role === 'client' ? 'Cliente' : 'Escritório') + ': ' + String(x.body || '').slice(0, 250)).join('\n') || '(sem conversa registrada)'}
 Responda SOMENTE com o texto da mensagem.`;
-  const r = await criarMensagem('resposta', { max_tokens: 400, essencial: false, messages: [{ role: 'user', content: pedido }] });
+  const r = await criarMensagem('rapido', { max_tokens: 400, essencial: false, messages: [{ role: 'user', content: pedido }] });
   const b = r.content[0]; const t = b && b.type === 'text' ? b.text.trim().replace(/^"+|"+$/g, '') : '';
   return t ? t + (d.link ? '\n\n' + d.link : '') : null;
 }

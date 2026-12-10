@@ -110,7 +110,7 @@ async function gerarResumo(name: string, phone: string, rotuloDia: string, mensa
     ? `${audiosCliente.length} áudio(s) — transcrições incluídas na conversa acima`
     : 'Nenhum';
 
-  const response = await criarMensagem('resposta', {
+  const response = await criarMensagem('rapido', {
     max_tokens: 800,
     messages: [{
       role: 'user',
