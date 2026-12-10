@@ -67,6 +67,7 @@ export function consumoHoje() {
   return { dia: d, enviados, recebidas, limite: cf.limite, limiteLeads: cf.limiteLeads, freio, config: cf };
 }
 
+export const textoIgual = (a: string, b: string) => norm(a) === norm(b);
 export function parecida(a: string, b: string): boolean {
   const tri = (s: string) => { const w = norm(s).split(' '), r = new Set<string>(); for (let i = 0; i + 2 < w.length; i++) r.add(w.slice(i, i + 3).join(' ')); return r; };
   const x = tri(a), y = tri(b); if (!x.size || !y.size) return norm(a) === norm(b);
@@ -78,7 +79,7 @@ export function soltarFreio() { setSetting('disparo_freio', 'null'); setSetting(
 
 export interface ResultadoDisparo { status: string; motivo?: string }
 
-export async function enviarProativo(phone: string, texto: string, o: { prioridade: Prioridade; tipo: string; retomada?: boolean; grupo?: string | null; linha?: string | null; permitirRepetido?: boolean; enviar?: () => Promise<ResultadoEnvio> }): Promise<ResultadoDisparo> {
+export async function enviarProativo(phone: string, texto: string, o: { prioridade: Prioridade; tipo: string; retomada?: boolean; grupo?: string | null; linha?: string | null; permitirRepetido?: boolean; soIdentico?: boolean; enviar?: () => Promise<ResultadoEnvio> }): Promise<ResultadoDisparo> {
   tabela();
   const db = getDb(), d = hoje();
   if (descadastrado(phone)) return { status: 'descadastrado' };
@@ -98,7 +99,8 @@ export async function enviarProativo(phone: string, texto: string, o: { priorida
   // Item 4: nada idêntico ou quase idêntico para dois contatos no mesmo dia
   const doDia = db.prepare("SELECT phone, texto FROM disparos WHERE dia = ? AND status IN ('enviado','na_fila')").all(d) as any[];
   // (o Dr. Wesley pode liberar na tela do aviso de golpe, com o alerta do risco: regra de 08/12)
-  if (!o.permitirRepetido && doDia.some(x => x.phone !== phone && parecida(x.texto || '', texto))) return { status: 'duplicado_no_dia' };
+  // soIdentico (aviso de golpe, pedido de 10/12): parecido pode sair; só o texto igual é barrado
+  if (!o.permitirRepetido && doDia.some(x => x.phone !== phone && (o.soIdentico ? norm(x.texto || '') === norm(texto) : parecida(x.texto || '', texto)))) return { status: 'duplicado_no_dia' };
   // Item 6: sem link na primeira mensagem de retomada
   if (o.retomada && /https?:\/\/|www\./i.test(texto)) return { status: 'link_na_retomada' };
   // Item 3: proativo só em dias úteis 08h–21h para não-leads; leads 08h–21h todo dia (sem madrugada)

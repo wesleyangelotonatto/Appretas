@@ -260,6 +260,7 @@ async function envioCompleto(phone: string, texto: string, m: MidiaAviso, opts: 
   if (temMidia && m.ordem === 'depois' && (r.status === 'enviado' || r.status === 'na_fila')) { if (texto) await new Promise(r2 => setTimeout(r2, 4000)); await enviarMidia(phone, m); }
   return r;
 }
+const temLink = (t: string) => { const l = links().grupo; return !!l && String(t || '').includes(l); };
 const descMidia = (m: MidiaAviso) => m.tipo && m.arquivo ? (m.tipo === 'audio' ? '[áudio do aviso de golpe]' : '[vídeo do aviso de golpe]') : '';
 function registrar(phone: string, origem: string, status: string, texto: string, m: MidiaAviso) {
   db().prepare('INSERT INTO aviso_golpe_envios (phone, origem, status, texto, midia) VALUES (?, ?, ?, ?, ?)').run(dig(phone), origem, status, texto.slice(0, 2000), m.tipo && m.arquivo ? m.tipo : null);
@@ -293,7 +294,8 @@ const MOTIVOS: Record<string, string> = {
   sem_texto: 'não há texto nem mídia',
   teto_diario: 'o limite de avisos do dia foi atingido',
   sem_link: 'o link do grupo não está cadastrado',
-  versoes_esgotadas: 'todas as versões do texto já foram usadas hoje (a proteção do número não repete texto no mesmo dia); volta amanhã às 8h, ou escreva mais versões, ou deixe a Iara reescrever, ou libere o texto repetido',
+  versoes_esgotadas: 'todas as versões do texto já saíram hoje exatamente iguais; volta amanhã às 8h, ou escreva mais versões, ou deixe a Iara reescrever, ou libere o texto repetido',
+  aguardando_10min: 'aguardando 10 minutos desde o último aviso',
   freio: 'o freio de proteção do número está acionado (tela Follow-up)',
   limite: 'o limite geral de envios automáticos do dia foi atingido (tela Follow-up → Proteção do número)',
   aguardando_intervalo: 'aguardando o intervalo de 3 a 10 minutos entre envios automáticos',
@@ -312,7 +314,7 @@ export function ultimaRodada(): { em: number; status: string; motivo: string; de
 async function versoesLivres(cfg: ConfigAviso): Promise<number[]> {
   if (!cfg.textos.length) return [];
   if (cfg.permitirRepetido || cfg.modoTexto === 'iara') return cfg.textos.map((_, i) => i);
-  const { parecida } = await import('../vendas/disparo');
+  const { textoIgual } = await import('../vendas/disparo');
   const dia = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
   let hoje: string[] = [];
   try { hoje = (getDb().prepare("SELECT texto FROM disparos WHERE dia = ? AND status IN ('enviado','na_fila')").all(dia) as any[]).map(x => String(x.texto || '')); } catch { /* sem tabela */ }
@@ -320,7 +322,7 @@ async function versoesLivres(cfg: ConfigAviso): Promise<number[]> {
   for (let i = 0; i < cfg.textos.length; i++) {
     const { texto } = await montarTexto({ ...cfg, modoTexto: 'fixo' }, null, i);
     const registro = [texto, descMidia(cfg.midia)].filter(Boolean).join('\n');
-    if (!hoje.some(h => parecida(h, registro))) livres.push(i);
+    if (!hoje.some(h => textoIgual(h, registro))) livres.push(i); // parecido pode; igual não (pedido de 10/12)
   }
   return livres;
 }
@@ -338,6 +340,9 @@ async function rodada(): Promise<{ status: string; phone?: string; detalhe?: str
   if (sistemaPausado()) return { status: 'pausado' };
   if (!cfg.textos.length && !(cfg.midia.tipo && cfg.midia.arquivo)) return { status: 'sem_texto' };
   if (enviadosHoje() >= cfg.limiteDia) return { status: 'teto_diario', detalhe: enviadosHoje() + ' de ' + cfg.limiteDia };
+  // Pelo menos 10 minutos entre um aviso e outro (pedido de 10/12, junto com a proteção relativizada)
+  const ult = (db().prepare("SELECT MAX(enviado_em) m FROM aviso_golpe_envios WHERE status IN ('enviado','na_fila')").get() as any)?.m || 0;
+  if (ult && Math.floor(Date.now() / 1000) - ult < 600) return { status: 'aguardando_10min' };
   const livres = await versoesLivres(cfg);
   if (cfg.textos.length && !livres.length) return { status: 'versoes_esgotadas', detalhe: cfg.textos.length + ' versão(ões)' };
   const agora = Math.floor(Date.now() / 1000);
@@ -362,12 +367,12 @@ async function rodada(): Promise<{ status: string; phone?: string; detalhe?: str
       if (falta) return { status: 'sem_link' };
       const registroTexto = [texto, descMidia(cfg.midia)].filter(Boolean).join('\n') || '[aviso de golpe]';
       const r = await enviarProativo(f.tel, registroTexto, {
-        prioridade: 'posvenda', tipo: 'aviso_golpe', grupo: 'cliente_ativo', linha: cfg.linha, permitirRepetido: cfg.permitirRepetido,
+        prioridade: 'posvenda', tipo: 'aviso_golpe', grupo: 'cliente_ativo', linha: cfg.linha, permitirRepetido: cfg.permitirRepetido, soIdentico: true,
         enviar: () => envioCompleto(f.tel, texto, cfg.midia),
       });
       if (r.status === 'enviado' || r.status === 'na_fila') {
         registrar(f.tel, f.origem, r.status, texto, cfg.midia); aposEnvio(f.tel, texto, cfg.midia); tirarDaFila();
-        console.log(`[aviso-golpe] enviado para ${f.tel} (${f.origem})`);
+        console.log(`[aviso-golpe] enviado para ${f.tel} (${f.origem}) — ${temLink(texto) ? 'com o link do grupo' : 'SEM o link do grupo'}`);
         return { status: r.status, phone: f.tel };
       }
       if (['freio', 'limite', 'aguardando_intervalo', 'fora_da_janela'].includes(r.status)) return { status: r.status, detalhe: r.motivo };
@@ -397,7 +402,7 @@ export async function situacaoGeral() {
   for (const f of fila) add(f.phone, null, f.origem || 'andamento', f.devido_em);
   for (const n of cfg.numeros) add(n, null, 'numero');
   for (const c of pub) add(c.tel, c.nome, 'etiqueta');
-  const ultimos = db().prepare('SELECT phone, origem, status, texto, midia, enviado_em FROM aviso_golpe_envios ORDER BY id DESC LIMIT 30').all();
+  const ultimos = (db().prepare('SELECT phone, origem, status, texto, midia, enviado_em FROM aviso_golpe_envios ORDER BY id DESC LIMIT 30').all() as any[]).map(u => ({ ...u, link: temLink(u.texto) }));
   const totalEnviados = (db().prepare("SELECT COUNT(DISTINCT phone) n FROM aviso_golpe_envios WHERE status IN ('enviado','na_fila','manual')").get() as any).n
     + (db().prepare("SELECT COUNT(DISTINCT phone) n FROM tipos_enviados WHERE tipo = 'convite_grupo_golpe' AND phone NOT IN (SELECT phone FROM aviso_golpe_envios)").get() as any).n;
   const naVez = lista.filter(l => l.situacao === 'na vez de receber').length;
@@ -414,7 +419,7 @@ export async function alertas(cfg: ConfigAviso): Promise<string[]> {
   if (cfg.midia.tipo === 'video' && cfg.midia.semSom) a.push('O vídeo salvo não tem som (o arquivo não tem faixa de áudio): ele chega mudo. Envie outro vídeo com som.');
   if (!cfg.gatilhoAndamento && !cfg.etiquetas.length && !cfg.numeros.length) a.push('Nenhum público escolhido: só sai o que o senhor mandar pelo botão "Enviar agora".');
   if (cfg.modoTexto === 'fixo' && !cfg.permitirRepetido && cfg.limiteDia > cfg.textos.length && (cfg.etiquetas.length || cfg.numeros.length))
-    a.push(`A proteção do número não deixa sair o mesmo texto para dois contatos no mesmo dia. Com ${cfg.textos.length} versão(ões) fixa(s), saem no máximo ${cfg.textos.length} por dia, mesmo com o limite em ${cfg.limiteDia}. Para chegar ao limite: escreva mais versões, deixe a Iara reescrever cada mensagem, ou marque "Permitir o mesmo texto no mesmo dia" (aumenta o risco de bloqueio do WhatsApp).`);
+    a.push(`O mesmo texto exato não sai para dois contatos no mesmo dia (texto parecido pode). Se o texto não usa {nome}, com ${cfg.textos.length} versão(ões) saem no máximo ${cfg.textos.length} por dia. Use {nome} ou mais versões para chegar ao limite de ${cfg.limiteDia}.`);
   if (cfg.permitirRepetido) a.push('O mesmo texto pode sair para vários contatos no mesmo dia. Envio em massa de texto igual aumenta o risco de o WhatsApp bloquear o número.');
   if (cfg.linha === 'iara') { try { const l = await import('../config/linhas'); if (l.regrasDeLinhaLigadas() && !l.linhaIaraAtiva()) a.push('O número de saída escolhido é o da Iara, que ainda não está ligado: nada sai enquanto isso.'); } catch { /* sem regras */ } }
   try {
