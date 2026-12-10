@@ -1,6 +1,6 @@
 import { criarMensagem } from '../ia';
 import { io as getIo } from '../server';
-import { acumularNaJanela, janelasVencidas, removerJanela, getSession, upsertSession, saveMessage, isBlacklisted, getContactInstruction, cancelFollowUpsOnReply, getSetting, setSetting, getHistory, jaEnviouTipo, registrarTipoEnviado, getAusenciaNotice, marcarAusenciaPendente, reivindicarAusencia, liberarAusencia, houveRespostaDeWesley, wesleyFoiOUltimoAResponder, temHistoricoAnterior } from '../memory/db';
+import { acumularNaJanela, devolverParaJanela, janelasVencidas, removerJanela, getSession, upsertSession, saveMessage, isBlacklisted, getContactInstruction, cancelFollowUpsOnReply, getSetting, setSetting, getHistory, jaEnviouTipo, registrarTipoEnviado, getAusenciaNotice, marcarAusenciaPendente, reivindicarAusencia, liberarAusencia, houveRespostaDeWesley, wesleyFoiOUltimoAResponder, temHistoricoAnterior } from '../memory/db';
 import { classifyContact, ClassificationType } from '../classifier/groq';
 import { lookupSheets } from '../lookup/sheets';
 import { lookupTrello } from '../lookup/trello';
@@ -21,6 +21,7 @@ import { detectAppointment } from './appointmentDetector';
 import { texto, MSG_ASSISTENTE_VIRTUAL_PADRAO } from '../textos/textos';
 import { contemDaLista } from '../config/ajustes';
 import { pedidoDeDescadastro, descadastrar, descadastrado } from '../vendas/disparo';
+import { lerArquivo, textoDoAnexo } from './leitorDeArquivo';
 import { posicaoVendas, posicaoParaLead, secretariaLigada, ehDaFuncaoVendas, redigirVendas, revisar, atualizarPerfilENota } from '../vendas/vendas';
 import { fichaDoCRM, registrarNaFicha , enviarTranscricaoAoCRM } from '../integrations/crm';
 
@@ -320,17 +321,21 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
       if (base64 && !(await guardaNoDrive(phone, messageType))) {
         textBody = body || `[${messageType === 'video' ? 'Vídeo' : 'Imagem'} recebida — não guardada no Drive: contato fora do funil]`;
       } else if (base64) {
+        // A Iara LÊ a foto ou o PDF enquanto ele sobe ao Drive (caso de 10/12: o laudo veio em foto e ela pediu o
+        // laudo de novo, porque só via o nome "imagem_….jpg"). A marca "[Documento recebido: …]" vai sempre,
+        // mesmo com legenda ou com a tag de encaminhada, para a conversa saber que chegou um arquivo.
+        const leitura = lerArquivo(messageType, base64, mimetype, nomeArquivo);
         try {
           const buffer = Buffer.from(base64, 'base64');
           const nomeCliente = getSession(phone)?.name || waName || phone;
           const driveLink = await saveDocument(phone, nomeCliente, nomeArquivo, buffer, mimetype || 'application/octet-stream');
           mediaUrl = driveLink || mediaUrl;
-          textBody = body || `[Documento recebido: ${nomeArquivo}]`;
+          textBody = textoDoAnexo(nomeArquivo, await leitura, body);
           if (driveLink) console.log(`[orchestrator] documento salvo no Drive para ${phone}: ${nomeArquivo} -> ${driveLink}`);
           else console.warn(`[orchestrator] documento NÃO subiu ao Drive para ${phone}: ${nomeArquivo} — guardado para reenvio`);
         } catch (err) {
           console.error('[orchestrator] erro ao salvar documento no Drive:', err);
-          textBody = body || `[Documento recebido: ${nomeArquivo} — falha ao salvar no Drive]`;
+          textBody = textoDoAnexo(nomeArquivo, await leitura, body, 'falha ao salvar no Drive');
         }
       } else {
         textBody = body || `[Documento recebido: ${nomeArquivo} — sem conteúdo]`;
@@ -410,7 +415,10 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     // seguidos. Responder cada uma vira uma enxurrada de mensagens iguais e um
     // atendimento robotico. Aqui a mensagem so e registrada; a resposta sai uma
     // vez so, depois de alguns minutos de silencio dele, lendo o bloco inteiro.
-    agendarResposta(phone, textBody, io, waName, minutosEsperaJanela);
+    // Arquivo (foto, vídeo, documento): espera pelo menos SEGUNDOS_ARQUIVO de silêncio, para responder uma vez
+    // pelo lote inteiro (caso de 10/12: com 6 s saíram "Recebi tudo", "Recebi esse vídeo", "Recebi essas também").
+    const ehArquivo = ['document', 'image', 'video'].includes(String(messageType));
+    agendarResposta(phone, textBody, io, waName, minutosEsperaJanela, ehArquivo ? JANELA_MIN_ARQUIVO : 0);
 
   } catch (err) {
     console.error('[orchestrator] erro ao processar mensagem:', err);
@@ -428,11 +436,15 @@ const SEGUNDOS_LEAD = parseInt(process.env.SEGUNDOS_AGRUPAMENTO_LEAD || '') || 6
 const JANELA_MIN_ANUNCIO = SEGUNDOS_LEAD / 60;
 const JANELA_MIN_LEAD = SEGUNDOS_LEAD / 60;
 const JANELA_MIN_EM_ANDAMENTO  = parseInt(process.env.MINUTOS_AGRUPAMENTO_ATIVO || '') || 60;
+// Arquivos (decisão de 10/12): o cliente costuma mandar fotos, vídeos e PDFs em sequência, com intervalos de 10 a
+// 60 s. A Iara espera 90 s sem nenhum arquivo novo e responde uma vez só pelo lote.
+const SEGUNDOS_ARQUIVO = parseInt(process.env.SEGUNDOS_AGRUPAMENTO_ARQUIVO || '') || 90;
+const JANELA_MIN_ARQUIVO = SEGUNDOS_ARQUIVO / 60;
 
-function agendarResposta(phone: string, texto: string, _io: any, waName?: string, minutosEspera?: number) {
-  const mins = minutosEspera ?? JANELA_MIN_PRIMEIRO_HOJE;
-  acumularNaJanela(phone, texto, waName, mins);
-  console.log(`[orchestrator] mensagem de ${phone} guardada; resposta apos ${mins < 1 ? Math.round(mins * 60) + ' s' : mins + ' min'} de silencio`);
+function agendarResposta(phone: string, texto: string, _io: any, waName?: string, minutosEspera?: number, minimoArquivo = 0) {
+  const mins = Math.max(minutosEspera ?? JANELA_MIN_PRIMEIRO_HOJE, minimoArquivo);
+  acumularNaJanela(phone, texto, waName, minutosEspera ?? JANELA_MIN_PRIMEIRO_HOJE, minimoArquivo);
+  console.log(`[orchestrator] mensagem de ${phone} guardada; resposta apos ${mins < 2 ? Math.round(mins * 60) + ' s' : mins + ' min'} de silencio`);
 }
 
 // Verificacao periodica: responde as conversas em que o cliente ja parou de
@@ -524,7 +536,7 @@ export async function encurtarJanelasDeLeads(): Promise<number> {
   let n = 0;
   try {
     const { getDb } = await import('../memory/db');
-    const abertas = getDb().prepare('SELECT phone FROM janelas_resposta WHERE minutos_espera > ?').all(1) as any[];
+    const abertas = getDb().prepare('SELECT phone FROM janelas_resposta WHERE minutos_espera > ?').all(5) as any[];
     for (const j of abertas) {
       if (String(j.phone).includes('@')) continue;
       if (ehDaFuncaoVendas(await fichaDoCRM(j.phone).catch(() => null))) { getDb().prepare('UPDATE janelas_resposta SET minutos_espera = ? WHERE phone = ?').run(JANELA_MIN_LEAD, j.phone); n++; }
@@ -932,8 +944,16 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
             ? recLead.recepcaoLead(generoFinal, displayName, rv.produto || ficha?.origem || null)
             : recLead.comAberturaDoDia(phone, rv.mensagem, displayName, { lead: true });
           // A abertura de lead é texto fixo: não depende do revisor (só vai para aprovação em treino)
-          if (aberturaJaEnviada) {
+          if (!aberturaJaEnviada && !primeiraAoLead && devolverParaJanela(phone, textBody)) {
+            // Chegou mensagem nova enquanto a Iara redigia: nada sai agora; o bloco volta para a janela e a
+            // resposta única sai quando ele parar, levando tudo em conta (caso de 10/12)
+            console.log(`[vendas] ${phone} escreveu de novo durante a redação — resposta adiada para juntar tudo`);
+          } else if (aberturaJaEnviada) {
             console.log(`[vendas] abertura de lead já enviada a ${phone}; ficha atualizada`);
+          } else if (!primeiraAoLead && rv.silencio) {
+            // Só chegaram mais arquivos do mesmo tipo, já confirmados, sem pergunta nem dado novo: não manda
+            // outro "recebi" e não vira rascunho (regra de 09/12: texto que só repete não sai nem fica na fila)
+            console.log(`[vendas] ${phone}: nada novo a dizer (${rv.motivoCerteza || 'mais arquivos já confirmados'}) — nada enviado, sem rascunho`);
           } else if (posVendas !== 'treino' && !primeiraAoLead && rv.revisao?.repetida) {
             // Só repetiria o que já foi dito: não envia e não vira rascunho (caso Roberto, 09/12)
             console.log(`[vendas] ${phone}: resposta repetiria mensagem já enviada — nada enviado, sem rascunho`);
@@ -1126,6 +1146,10 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
       // Re-checa Wesley logo antes de enviar: ele pode ter respondido enquanto a IA processava
       if (!modoCalibragem() && !ordemDeResponder && (wesleyFoiOUltimoAResponder(phone) || houveRespostaDeWesley(MINUTOS_ATIVIDADE_WESLEY, phone))) {
         console.log(`[orchestrator] rascunho pronto mas Wesley respondeu durante o processamento — descartando para ${phone}`);
+        return;
+      }
+      if (devolverParaJanela(phone, textBody)) {
+        console.log(`[orchestrator] ${phone} escreveu de novo durante a redação — resposta adiada para juntar tudo`);
         return;
       }
       await deliverOrQueue(phone, draft, context, io, contact?.name || session?.name);

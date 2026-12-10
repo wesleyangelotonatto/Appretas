@@ -62,7 +62,7 @@ function horaStr(epoch: number): string {
 // Extrai nome do arquivo do body "[Documento recebido: nome.pdf]" ou da media_url
 function nomeArquivo(body: string, mediaUrl: string | null): string {
   const match = body.match(/\[Documento recebido:\s*([^\]]+)\]/i);
-  if (match) return match[1].trim();
+  if (match) return match[1].split(' — ')[0].trim();
   if (mediaUrl) return mediaUrl.split('/').pop()?.split('?')[0] || mediaUrl;
   return 'arquivo';
 }
