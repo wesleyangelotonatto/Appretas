@@ -37,6 +37,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
   <label class="sw"><input type="checkbox" id="ativo" onchange="mudou()"><span></span></label>
   <div style="flex:1;min-width:220px"><b id="ativoTxt"></b><div class="mut">Desligado, nada sai sozinho. O botão "Enviar agora" lá embaixo continua funcionando.</div></div>
   <div class="mut" id="resumo" style="text-align:right"></div>
+  <div class="mut" id="rodada" style="flex-basis:100%"></div>
 </div>
 
 <div class="sec">Texto da mensagem</div>
@@ -125,7 +126,7 @@ async function carregar(){
   document.getElementById("periodicidade").innerHTML=D.periodicidades.map(function(p){return '<option value="'+p[0]+'"'+(C.periodicidade===p[0]?" selected":"")+'>'+esc(p[1])+'</option>';}).join("")+(D.periodicidades.some(function(p){return p[0]===C.periodicidade;})?"":'<option value="'+C.periodicidade+'" selected>A cada '+C.periodicidade+' dias</option>');
   document.getElementById("limiteDia").value=C.limiteDia;document.getElementById("repetido").checked=C.permitirRepetido;
   document.getElementById("ordem").value=C.midia.ordem;document.getElementById("legenda").value=C.midia.legenda||"";
-  versoes();etqs();midia();alertas(D.alertas);situacao();SUJO=false;mudou();SUJO=false;document.getElementById("salvarMsg").textContent="";
+  versoes();etqs();midia();alertas(D.alertas);situacao();var rd=D.rodada;document.getElementById("rodada").innerHTML=rd?"Última verificação automática: <b>"+new Date(rd.em).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+"</b> — "+esc(rd.motivo)+(rd.detalhe?" ("+esc(rd.detalhe)+")":""):"";SUJO=false;mudou();SUJO=false;document.getElementById("salvarMsg").textContent="";
 }
 function alertas(a){document.getElementById("alerta").innerHTML=(a||[]).map(function(x){return '<div class="aviso">'+esc(x)+'</div>';}).join("");}
 function versoes(){document.getElementById("versoes").innerHTML=C.textos.map(function(t,i){return '<div class="ver"><div class="topo"><b>Versão '+(i+1)+'</b><button class="lig" onclick="previa('+i+')">ver</button><button class="lig" style="color:var(--vm)" onclick="tirarVersao('+i+')">remover</button></div><textarea data-i="'+i+'" oninput="C.textos[this.dataset.i]=this.value;mudou()">'+esc(t)+'</textarea></div>';}).join("")||'<div class="mut">Sem texto (só sai a mídia, se houver).</div>';}

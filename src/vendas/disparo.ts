@@ -67,7 +67,7 @@ export function consumoHoje() {
   return { dia: d, enviados, recebidas, limite: cf.limite, limiteLeads: cf.limiteLeads, freio, config: cf };
 }
 
-function parecida(a: string, b: string): boolean {
+export function parecida(a: string, b: string): boolean {
   const tri = (s: string) => { const w = norm(s).split(' '), r = new Set<string>(); for (let i = 0; i + 2 < w.length; i++) r.add(w.slice(i, i + 3).join(' ')); return r; };
   const x = tri(a), y = tri(b); if (!x.size || !y.size) return norm(a) === norm(b);
   let c = 0; x.forEach(t => { if (y.has(t)) c++; });

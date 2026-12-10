@@ -286,13 +286,60 @@ export function enviadosHoje(): number {
 }
 
 // ── Rodada automática: um envio por vez (o intervalo de 3–10 min vale entre todos os proativos) ──
+// Últimas rodadas ficam registradas para a tela dizer por que nada saiu (pedido de 10/12: "estão parados")
+const MOTIVOS: Record<string, string> = {
+  desligado: 'a chave do aviso está desligada',
+  pausado: 'o Atendimento está Pausado',
+  sem_texto: 'não há texto nem mídia',
+  teto_diario: 'o limite de avisos do dia foi atingido',
+  sem_link: 'o link do grupo não está cadastrado',
+  versoes_esgotadas: 'todas as versões do texto já foram usadas hoje (a proteção do número não repete texto no mesmo dia); volta amanhã às 8h, ou escreva mais versões, ou deixe a Iara reescrever, ou libere o texto repetido',
+  freio: 'o freio de proteção do número está acionado (tela Follow-up)',
+  limite: 'o limite geral de envios automáticos do dia foi atingido (tela Follow-up → Proteção do número)',
+  aguardando_intervalo: 'aguardando o intervalo de 3 a 10 minutos entre envios automáticos',
+  fora_da_janela: 'fora do horário de envio (dias úteis, 8h às 20h)',
+  nada: 'ninguém na vez de receber agora',
+  enviado: 'aviso enviado', na_fila: 'aviso enviado (WhatsApp instável, ficou na fila de reenvio)',
+};
+function anotarRodada(r: { status: string; phone?: string; detalhe?: string }) {
+  const ant = (() => { try { return JSON.parse(getSetting('aviso_golpe_rodada') || 'null'); } catch { return null; } })();
+  setSetting('aviso_golpe_rodada', JSON.stringify({ em: Date.now(), status: r.status, motivo: MOTIVOS[r.status] || r.status, detalhe: r.detalhe || '', phone: r.phone || '' }));
+  if (!ant || ant.status !== r.status) console.log(`[aviso-golpe] rodada: ${MOTIVOS[r.status] || r.status}${r.detalhe ? ' (' + r.detalhe + ')' : ''}`);
+}
+export function ultimaRodada(): { em: number; status: string; motivo: string; detalhe: string } | null { try { return JSON.parse(getSetting('aviso_golpe_rodada') || 'null'); } catch { return null; } }
+
+/** Versões ainda não usadas hoje (texto igual ou muito parecido com um já enviado hoje não sai de novo). */
+async function versoesLivres(cfg: ConfigAviso): Promise<number[]> {
+  if (!cfg.textos.length) return [];
+  if (cfg.permitirRepetido || cfg.modoTexto === 'iara') return cfg.textos.map((_, i) => i);
+  const { parecida } = await import('../vendas/disparo');
+  const dia = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  let hoje: string[] = [];
+  try { hoje = (getDb().prepare("SELECT texto FROM disparos WHERE dia = ? AND status IN ('enviado','na_fila')").all(dia) as any[]).map(x => String(x.texto || '')); } catch { /* sem tabela */ }
+  const livres: number[] = [];
+  for (let i = 0; i < cfg.textos.length; i++) {
+    const { texto } = await montarTexto({ ...cfg, modoTexto: 'fixo' }, null, i);
+    const registro = [texto, descMidia(cfg.midia)].filter(Boolean).join('\n');
+    if (!hoje.some(h => parecida(h, registro))) livres.push(i);
+  }
+  return livres;
+}
+
+// ── Rodada automática: um envio por vez (o intervalo de 3–10 min vale entre todos os proativos) ──
 export async function rodarAvisoGolpe(): Promise<{ status: string; phone?: string }> {
+  const r = await rodada();
+  anotarRodada(r);
+  return r;
+}
+async function rodada(): Promise<{ status: string; phone?: string; detalhe?: string }> {
   const cfg = config();
   if (!cfg.ativo) return { status: 'desligado' };
   const { sistemaPausado } = await import('../responder/send');
   if (sistemaPausado()) return { status: 'pausado' };
   if (!cfg.textos.length && !(cfg.midia.tipo && cfg.midia.arquivo)) return { status: 'sem_texto' };
-  if (enviadosHoje() >= cfg.limiteDia) return { status: 'teto_diario' };
+  if (enviadosHoje() >= cfg.limiteDia) return { status: 'teto_diario', detalhe: enviadosHoje() + ' de ' + cfg.limiteDia };
+  const livres = await versoesLivres(cfg);
+  if (cfg.textos.length && !livres.length) return { status: 'versoes_esgotadas', detalhe: cfg.textos.length + ' versão(ões)' };
   const agora = Math.floor(Date.now() / 1000);
   const { descadastrado, enviarProativo } = await import('../vendas/disparo');
   const fila: Array<{ tel: string; nome: string | null; origem: string }> = [];
@@ -300,15 +347,19 @@ export async function rodarAvisoGolpe(): Promise<{ status: string; phone?: strin
   for (const n of cfg.numeros) fila.push({ tel: n, nome: null, origem: 'numero' });
   for (const c of await contatosDoPublico(cfg)) fila.push(c);
   const vistos = new Set<string>();
+  let tentativas = 0, naVez = 0;
   for (const f of fila) {
     const chave = dig(f.tel).slice(-8); if (vistos.has(chave)) continue; vistos.add(chave);
     const tirarDaFila = () => db().prepare('DELETE FROM aviso_golpe_fila WHERE phone = ?').run(f.tel);
     try {
       if (descadastrado(f.tel)) { tirarDaFila(); continue; }
       if (!devido(f.tel, cfg, agora).devido) { tirarDaFila(); continue; }
+      naVez++;
+      if (++tentativas > 5) break; // nunca gasta a rodada inteira tentando (cada tentativa pode custar IA)
       const nome = f.nome || await nomeDe(f.tel);
-      const { texto, falta } = await montarTexto(cfg, nome);
-      if (falta) { console.log(`[aviso-golpe] não enviado: ${falta}`); return { status: 'sem_link' }; }
+      const indice = livres.length ? livres[Math.floor(Math.random() * livres.length)] : undefined;
+      const { texto, falta } = await montarTexto(cfg, nome, indice);
+      if (falta) return { status: 'sem_link' };
       const registroTexto = [texto, descMidia(cfg.midia)].filter(Boolean).join('\n') || '[aviso de golpe]';
       const r = await enviarProativo(f.tel, registroTexto, {
         prioridade: 'posvenda', tipo: 'aviso_golpe', grupo: 'cliente_ativo', linha: cfg.linha, permitirRepetido: cfg.permitirRepetido,
@@ -319,12 +370,14 @@ export async function rodarAvisoGolpe(): Promise<{ status: string; phone?: strin
         console.log(`[aviso-golpe] enviado para ${f.tel} (${f.origem})`);
         return { status: r.status, phone: f.tel };
       }
-      if (['freio', 'limite', 'aguardando_intervalo', 'fora_da_janela'].includes(r.status)) return { status: r.status };
+      if (['freio', 'limite', 'aguardando_intervalo', 'fora_da_janela'].includes(r.status)) return { status: r.status, detalhe: r.motivo };
       if (r.status === 'linha') { console.log(`[aviso-golpe] ${f.tel}: ${r.motivo}`); continue; }
-      // duplicado_no_dia e outros: tenta o próximo contato (outra versão pode sair)
+      if (r.status === 'duplicado_no_dia') return { status: 'versoes_esgotadas' };
+      if (r.status === 'descadastrado') { tirarDaFila(); continue; }
+      return { status: r.status, detalhe: r.motivo };
     } catch (e) { console.error('[aviso-golpe]', f.tel, (e as Error).message); }
   }
-  return { status: 'nada' };
+  return { status: 'nada', detalhe: naVez ? naVez + ' na vez, sem conseguir enviar' : '' };
 }
 
 // ── Para a tela ──
