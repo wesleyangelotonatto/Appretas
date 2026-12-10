@@ -259,6 +259,17 @@ export async function sendAudio(phone: string, audioUrl: string): Promise<void> 
   }
 }
 
+// Mídia em base64 (data URI), como a API do Waspeed pede: /api/enviar-video e /api/enviar-audio.
+// (O envio por URL em /api/enviar-arquivo não existe no Waspeed: respondia 404. Revisão de 10/12.)
+export async function sendMidiaBase64(phone: string, tipo: 'audio' | 'video', dataUri: string, legenda?: string): Promise<'enviado' | 'bloqueado' | 'calibragem'> {
+  if (sistemaPausado()) { console.log(`[send] BLOQUEADO (sistema pausado) — ${tipo} NÃO enviado para ${phone}`); return 'bloqueado'; }
+  if (interceptadoParaCalibragem(phone, `[${tipo}]${legenda ? ' — ' + legenda : ''}`, tipo === 'audio' ? 'áudio' : 'vídeo')) return 'calibragem';
+  const corpo: any = { phone, base64: dataUri };
+  if (tipo === 'video' && legenda) corpo.message = legenda;
+  await axios.post(`${API_URL()}/api/enviar-${tipo}/${tokenWaspeed(phone)}`, corpo, { timeout: 180000, maxBodyLength: Infinity, maxContentLength: Infinity });
+  return 'enviado';
+}
+
 export async function sendFile(phone: string, fileUrl: string, caption?: string): Promise<void> {
   if (sistemaPausado()) {
     console.log(`[send] BLOQUEADO (sistema pausado) — arquivo NÃO enviado para ${phone}`);
