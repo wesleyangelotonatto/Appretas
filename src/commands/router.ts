@@ -872,7 +872,7 @@ commandRouter.get('/aviso-golpe', async (_req, res) => {
   try {
     const g = await import('../aviso/golpe'); const fu = await import('../followup/motor');
     const cfg = g.config(); const pub = await fu.publico();
-    res.json({ config: cfg, periodicidades: g.PERIODICIDADES, etapas: pub.etapas, etiquetas: pub.etiquetas, linkGrupo: fu.links().grupo, urlMidia: cfg.midia.arquivo ? '/midia/' + cfg.midia.arquivo : '', alertas: await g.alertas(cfg), situacao: await g.situacaoGeral() });
+    res.json({ config: cfg, periodicidades: g.PERIODICIDADES, etapas: pub.etapas, etiquetas: pub.etiquetas, linkGrupo: fu.links().grupo, urlMidia: cfg.midia.arquivo ? '/midia/' + cfg.midia.arquivo : '', alertas: await g.alertas(cfg), situacao: await g.situacaoGeral(), rodada: g.ultimaRodada() });
   } catch (e) { res.status(500).json({ erro: (e as Error).message }); }
 });
 commandRouter.post('/aviso-golpe', async (req, res) => {
