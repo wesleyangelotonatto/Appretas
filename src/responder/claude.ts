@@ -1,5 +1,6 @@
 import { criarMensagem } from '../ia';
 import { formatarHistorico } from './historico';
+import { ajustarEspanto } from './expressoes';
 import { buildSystemPrompt, aplicarGlossario, type Genero } from '../persona';
 import { getRecentCorrections } from '../memory/db';
 import type { ClassificationType } from '../classifier/groq';
@@ -96,6 +97,8 @@ FORMATO OBRIGATÓRIO: UM parágrafo curto, no máximo 4 frases. Receptivo e acol
       draft = sem.join(' ').trim() + (/(acompanh|como (informei|comentei|adiantei))/i.test(sem.join(' ')) ? '' : ' ' + remissao);
     }
   }
+  // Expressão de espanto repetida ("barbaridade" de novo, ou logo depois de outra): sai (regra de 11/12)
+  if (draft) draft = ajustarEspanto(draft, historico).mensagem;
   // Resposta cortada pelo limite de tamanho ou recusada pelo modelo não pode ir
   // direto ao cliente: marca para o orquestrador mandar para aprovação
   if (draft && response.stop_reason !== 'end_turn' && response.stop_reason !== 'stop_sequence') {
