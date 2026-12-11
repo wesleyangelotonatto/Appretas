@@ -1,4 +1,5 @@
 import { criarMensagem } from '../ia';
+import { formatarHistorico } from './historico';
 import { buildSystemPrompt, aplicarGlossario, type Genero } from '../persona';
 import { getRecentCorrections } from '../memory/db';
 import type { ClassificationType } from '../classifier/groq';
@@ -24,7 +25,7 @@ export async function draftResponse(
   const typeInstruction = TYPE_INSTRUCTIONS[type] || TYPE_INSTRUCTIONS['DESCONHECIDO'];
 
   const historicoFormatado = historico.length > 0
-    ? historico.map(m => `${m.role === 'client' ? 'Cliente' : m.role === 'iara' ? 'Iara' : 'Dr. Wesley'}: ${m.body}`).join('\n')
+    ? formatarHistorico(historico)
     : '(nenhuma mensagem anterior nesta conversa)';
 
   // O que a Iara JÁ disse nas últimas falas dela: não pode repetir, só fazer remissão ("como informei há pouco")

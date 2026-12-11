@@ -4,6 +4,7 @@
 // o POP e a regra usada. Sem efeitos colaterais (não muda etiqueta, não dispara
 // follow-up, não anota no Trello): ela só SUGERE etapa e próximo passo.
 import { criarMensagem } from '../ia';
+import { formatarHistorico } from '../responder/historico';
 import { buildSystemPrompt, aplicarGlossario } from '../persona';
 import { getSetting, setSetting, getRecentCorrections, getDb } from '../memory/db';
 import { fichaDoCRM, configDoCRM, FichaCRM, registrarNaFicha } from '../integrations/crm';
@@ -219,7 +220,7 @@ Se o lead resistir à entrada, use SOMENTE a rodada ${Math.min(rod + 1, 5)} (um 
 
   const correcoes = getRecentCorrections(10);
   const hist = historico.length
-    ? compactarArquivos(historico).map(m => `${m.role === 'client' ? 'Cliente' : m.role === 'iara' ? 'Iara' : 'Dr. Wesley'}: ${m.body}`).join('\n')
+    ? formatarHistorico(compactarArquivos(historico))
     : '(sem mensagens recentes nesta conversa. Se for lead novo, o sistema envia sozinho a abertura fixa e o seu texto não sai; se o contato já conversou com o escritório antes, o seu texto É enviado. Por isso escreva uma resposta normal ao que ele disse, sem repetir a abertura "tudo em paz por aí? Teve problemas com o Seguro na lavoura…", e preencha normalmente os demais campos do JSON.)';
 
   const pedido = `FICHA DO LEAD NO CRM:

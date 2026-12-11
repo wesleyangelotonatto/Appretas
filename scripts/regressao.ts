@@ -377,6 +377,19 @@ async function main() {
     db.removerJanela(tel);
   }
 
+  console.log('Histórico menor nas respostas (11/12)');
+  {
+    const { formatarHistorico } = await import('../src/responder/historico');
+    const longo = 'x'.repeat(500);
+    const hist = Array.from({ length: 30 }, (_, i) => ({ role: i % 2 ? 'iara' : 'client', body: `msg ${i} ` + longo }));
+    const t = formatarHistorico(hist);
+    const linhas = t.split('\n');
+    confere('30 mensagens: 15 antigas encurtadas e 15 completas', /Resumo das 15 mensagens anteriores/.test(t) && linhas.filter(l => l.length > 400).length === 15 && linhas.filter(l => /…$/.test(l)).length === 15, linhas.length);
+    confere('a mais recente vai inteira', t.endsWith('Iara: msg 29 ' + longo));
+    const curto = formatarHistorico([{ role: 'client', body: 'Oi' }, { role: 'wesley', body: 'Bom dia' }]);
+    confere('conversa curta não ganha cabeçalho de resumo', curto === 'Cliente: Oi\nDr. Wesley: Bom dia', curto);
+  }
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });
