@@ -106,7 +106,7 @@ Regras:
 - Curta (3 a 5 linhas). Português simples do interior do Paraná.
 Pessoa: nome ${nome || 'desconhecido (cumprimente sem nome)'}${Object.keys(dados).length ? '; ' + Object.entries(dados).slice(0, 8).map(([k, v]) => k + ': ' + v).join('; ') : ''}
 Responda SOMENTE com o texto da mensagem.`;
-  const r = await criarMensagem('resposta', { max_tokens: 400, essencial: false, messages: [{ role: 'user', content: pedido }] });
+  const r = await criarMensagem('rapido', { max_tokens: 400, essencial: false, messages: [{ role: 'user', content: pedido }] });
   const b = r.content[0]; const t = b && b.type === 'text' ? b.text.trim().replace(/^"+|"+$/g, '') : '';
   return t || null;
 }

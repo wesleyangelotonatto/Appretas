@@ -49,6 +49,18 @@ interface Pedido {
   // false = função não essencial (subagentes, resumos extras): não roda com o teto
   // diário de gasto estourado. O atendimento ao cliente é sempre essencial.
   essencial?: boolean;
+  // Nome da tarefa no relatório de gasto. Sem ele, vale o arquivo que chamou (ex.: "responder/claude").
+  tarefa?: string;
+}
+
+// De onde veio a chamada (pasta/arquivo), para o gasto por tarefa sem etiquetar cada chamada à mão
+function origemDaChamada(): string {
+  const linhas = (new Error().stack || '').split('\n').slice(1);
+  for (const l of linhas) {
+    const m = l.match(/[\/\\](?:src|dist)[\/\\](.+?)\.(?:ts|js):\d+/);
+    if (m && !/^ia$/.test(m[1])) return m[1].replace(/\\/g, '/');
+  }
+  return 'desconhecida';
 }
 
 // Teto diário de gasto (Iara + CRM somados), calculado pelo CRM. Consultado no
@@ -76,6 +88,7 @@ function sanear<T>(x: T): T {
 }
 
 export async function criarMensagem(funcao: FuncaoIA, pedido: Pedido): Promise<Anthropic.Message> {
+  const tarefa = pedido.tarefa || origemDaChamada();
   pedido = { ...pedido, system: sanear(pedido.system), messages: sanear(pedido.messages) };
   if (pedido.essencial === false && await tetoEstourado()) {
     throw new Error('Teto diário de IA atingido: função não essencial desligada até amanhã');
@@ -114,16 +127,16 @@ export async function criarMensagem(funcao: FuncaoIA, pedido: Pedido): Promise<A
     console.warn(`[ia] ${modeloUsado} recusou a solicitação (${funcao})`);
   }
 
-  registrarUso(funcao, modeloUsado, resposta.usage);
+  registrarUso(funcao, modeloUsado, resposta.usage, tarefa);
 
   // Os chamadores leem content[0] como texto: deixa só os blocos de texto
   return { ...resposta, content: resposta.content.filter(b => b.type === 'text') };
 }
 
-function registrarUso(funcao: string, modelo: string, u: Anthropic.Usage) {
+function registrarUso(funcao: string, modelo: string, u: Anthropic.Usage, tarefa: string) {
   import('./memory/db').then(({ registrarUsoIA }) => registrarUsoIA(
     funcao, modelo, u.input_tokens || 0, u.output_tokens || 0,
-    u.cache_read_input_tokens || 0, u.cache_creation_input_tokens || 0,
+    u.cache_read_input_tokens || 0, u.cache_creation_input_tokens || 0, tarefa,
   )).catch(err => console.error('[ia] falha ao registrar uso:', err));
 }
 

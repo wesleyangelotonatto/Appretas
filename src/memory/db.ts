@@ -270,6 +270,7 @@ export async function initDb(): Promise<void> {
   // A recriação da tabela vem PRIMEIRO: ela reconstrói o esquema inteiro, então
   // acrescentar colunas antes fazia a coluna nova ser descartada na recriação
   migrarAvisosParaMomento();
+  garantirColuna('uso_ia', 'tarefa', 'TEXT');
   garantirColuna('avisos_pendentes', 'cadastrado', 'INTEGER DEFAULT 1');
   garantirColuna('avisos_pendentes', 'partes', 'TEXT');
   garantirColuna('avisos_pendentes', 'juizo', 'TEXT');
@@ -1119,18 +1120,18 @@ export function listarConfirmacoes(status: string[], limite = 100): ConfirmacaoE
   `).all(...status, limite) as ConfirmacaoEnvio[];
 }
 
-export function registrarUsoIA(funcao: string, modelo: string, entrada: number, saida: number, cacheLeitura: number, cacheEscrita: number) {
-  getDb().prepare('INSERT INTO uso_ia (funcao, modelo, entrada, saida, cache_leitura, cache_escrita) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(funcao, modelo, entrada, saida, cacheLeitura, cacheEscrita);
+export function registrarUsoIA(funcao: string, modelo: string, entrada: number, saida: number, cacheLeitura: number, cacheEscrita: number, tarefa?: string) {
+  getDb().prepare('INSERT INTO uso_ia (funcao, modelo, entrada, saida, cache_leitura, cache_escrita, tarefa) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(funcao, modelo, entrada, saida, cacheLeitura, cacheEscrita, tarefa || null);
 }
 
-export interface UsoIADia { dia: string; funcao: string; modelo: string; chamadas: number; entrada: number; saida: number; cache_leitura: number; cache_escrita: number; }
+export interface UsoIADia { dia: string; funcao: string; tarefa: string | null; modelo: string; chamadas: number; entrada: number; saida: number; cache_leitura: number; cache_escrita: number; }
 
 export function usoIAPorDia(dias = 30): UsoIADia[] {
   return getDb().prepare(`
-    SELECT date(em, 'unixepoch', '-3 hours') AS dia, funcao, modelo, COUNT(*) AS chamadas,
+    SELECT date(em, 'unixepoch', '-3 hours') AS dia, funcao, tarefa, modelo, COUNT(*) AS chamadas,
            SUM(entrada) AS entrada, SUM(saida) AS saida, SUM(cache_leitura) AS cache_leitura, SUM(cache_escrita) AS cache_escrita
     FROM uso_ia WHERE em >= unixepoch() - ? * 86400
-    GROUP BY dia, funcao, modelo ORDER BY dia DESC, funcao
+    GROUP BY dia, funcao, tarefa, modelo ORDER BY dia DESC, funcao, tarefa
   `).all(dias) as UsoIADia[];
 }

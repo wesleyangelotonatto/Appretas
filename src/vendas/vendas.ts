@@ -284,7 +284,7 @@ Responda SOMENTE com um JSON, sem markdown:
    "lixo" = só mandou coisas desconexas, sem relação com o anúncio nem com o público-alvo (brincadeira, propaganda, assunto de outra área sem ligação com o campo, mensagem sem sentido, clique por engano declarado);
    "indefinido" = só existe a frase automática do anúncio, só um cumprimento, ou ainda não dá para saber. Na dúvida, "indefinido"; nunca "lixo" por causa de erro de escrita, áudio mal transcrito ou resposta curta}`;
 
-  const r = await criarMensagem('resposta', { max_tokens: 1200, system, cacheSystem: true, messages: [{ role: 'user', content: pedido }] });
+  const r = await criarMensagem('resposta', { tarefa: 'resposta_vendas', max_tokens: 1200, system, cacheSystem: true, messages: [{ role: 'user', content: pedido }] });
   const bloco = r.content[0];
   const texto = bloco && bloco.type === 'text' ? bloco.text : '';
   const incompleto = r.stop_reason !== 'end_turn' && r.stop_reason !== 'stop_sequence';

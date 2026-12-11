@@ -77,6 +77,7 @@ FORMATO OBRIGATÓRIO: UM parágrafo curto, no máximo 4 frases. Receptivo e acol
     : '';
 
   const response = await criarMensagem('resposta', {
+    tarefa: 'resposta_cliente',
     max_tokens: 500,
     system: buildSystemPrompt(genero) + correctionsSection,
     cacheSystem: true,
@@ -138,6 +139,7 @@ Responda APENAS com o JSON puro, sem markdown, sem \`\`\`, sem texto antes ou de
 {"action": "nome_da_ação", "params": {...}, "response": "confirmação em português"}`;
 
   const response = await criarMensagem('resposta', {
+    tarefa: 'comando_wesley',
     max_tokens: 300,
     messages: [{ role: 'user', content: prompt }],
   });
