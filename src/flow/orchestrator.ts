@@ -520,8 +520,19 @@ export function mensagemIlegivel(phone: string, waName: string | undefined, io: 
         console.log(`[orchestrator] mensagem ilegível de LEAD DE ANÚNCIO (${phone}): abordagem de lead enviada`);
         return;
       }
-      // "Demais contatos (secretária)" desligado: quem não é lead fica só registrado (caso de 07/12, C6 Empresas)
-      if (!secretariaLigada()) { console.log(`[orchestrator] mensagem ilegível de ${phone}: secretária desligada, só registrada`); return; }
+      // "Demais contatos (secretária)" desligado: quem não é lead fica só registrado (caso de 07/12, C6 Empresas).
+      // Exceção (caso de 10/12, 21h40): número novo, sem nenhum histórico, com Vendas ligada ou em treino. A Iara
+      // não sabe se é lead porque não conseguiu ler; pela regra da fila (sem certeza = aprovação), a abordagem de
+      // lead vai como RASCUNHO para o Dr. Wesley aprovar. Nada sai sozinho.
+      if (!secretariaLigada()) {
+        if (posicaoVendas() !== 'desligada' && !temHistoricoAnterior(phone) && !rec.motivoSemAberturaDeLead(phone)) {
+          await deliverOrQueue(phone, rec.recepcaoLeadDeAnuncio(waName), JSON.stringify({ funcao: 'vendas', modo: 'treino', regra: 'possível lead: número novo, 1ª mensagem não abriu no WhatsApp Web (confira no celular antes de aprovar)' }), io, waName, true);
+          io?.emit('alert', { phone, type: 'ilegivel', message: `Número novo ${waName || phone}: a 1ª mensagem não abriu. Pode ser lead: a abordagem está na fila para o senhor aprovar.`, priority: 'high' });
+          console.log(`[orchestrator] mensagem ilegível de número novo (${phone}): possível lead, abordagem na fila de aprovação`);
+          return;
+        }
+        console.log(`[orchestrator] mensagem ilegível de ${phone}: secretária desligada, só registrada`); return;
+      }
       await deliverOrQueue(phone, rec.recepcaoGeral('N', false, waName), 'recepção (mensagem inicial ilegível)', io, waName);
       registrarTipoEnviado(phone, 'saudacao');
       console.log(`[orchestrator] mensagem ilegível de contato novo (${phone}): recepção enviada perguntando o assunto`);
