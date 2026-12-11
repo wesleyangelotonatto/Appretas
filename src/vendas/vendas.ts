@@ -5,6 +5,7 @@
 // follow-up, não anota no Trello): ela só SUGERE etapa e próximo passo.
 import { criarMensagem } from '../ia';
 import { formatarHistorico } from '../responder/historico';
+import { blocoEspanto, ajustarEspanto } from '../responder/expressoes';
 import { buildSystemPrompt, aplicarGlossario } from '../persona';
 import { getSetting, setSetting, getRecentCorrections, getDb } from '../memory/db';
 import { fichaDoCRM, configDoCRM, FichaCRM, registrarNaFicha } from '../integrations/crm';
@@ -119,6 +120,12 @@ function resumoFicha(f: FichaCRM | null): string {
     f.tarefasAbertas?.length ? `Tarefas abertas do escritório: ${f.tarefasAbertas.join('; ')}` : '',
   ].filter(Boolean).join('\n');
 }
+
+// Regras do Dr. Wesley de 11/12: lead sem tempo, lead com muitas dívidas e encerramento/descarte. Valem acima da
+// objeção 5.18 do plano ("o caso tem prazo e depois não dá mais"), que soava como pressão.
+const ADIAMENTO_DIVIDAS_ENCERRAMENTO = `- LEAD QUE NÃO PODE AGORA ("não posso", "tô sem tempo", "tô na lavoura", "sou de outra cidade", "depois a gente vê", regra de 11/12): nunca deixe sem resposta e não pressione com prazo. Seja flexível: diga que entende a correria e que a gente vai se falando até dar certo, e que ele pode chamar a qualquer hora pra conversar, até depois das 18h e no final de semana. Varie as palavras a cada vez (nunca a mesma frase pronta). Exemplos do sentido: "Entendo a correria, fica tranquilo. A gente vai se falando até dar certo, e pode me chamar a qualquer hora, até depois das 18h ou no fim de semana."; "Sem problema nenhum, sei como é a lida. Quando tiver um tempinho, me chama aqui, pode ser de noite ou no sábado também."; "Imagina, cada um tem a sua correria. Fica à vontade pra me chamar quando der, inclusive fora do horário." Se ele ainda não mandou documento, pode terminar com um convite leve pra mandar uma foto quando puder; sem cobrança.
+- LEAD QUE DIZ TER MUITAS DÍVIDAS (banco, financiamento, cooperativa, regra de 11/12): diga que o escritório trabalha com isso também, inclusive com defesa, alongamento e prorrogação da dívida, e pergunte com qual banco. Depois siga a triagem da dívida, UMA pergunta por mensagem e pulando o que ele já contou, nesta ordem: com qual banco; qual o valor aproximado; se já está vencida; se tem garantia de imóvel, fiador ou maquinário; o que financiou. Com essas respostas (ou se ele não souber responder), diga que o correto é marcar uma ligação pra entender melhor e pergunte o melhor dia e horário; sugira a etapa "04". Isso vale acima do item 3 do OBJETIVO DA CONVERSA (que manda parar a entrevista logo). Não prometa resultado.
+- ENCERRAMENTO OU LEAD DESCARTADO (regra de 11/12): quando a conversa estiver acabando sem caso (não tem caso viável agora, não é o que o escritório faz no produto do anúncio, desistiu, não quer seguir) ou você for sugerir a etapa "02", SEMPRE ofereça os serviços do escritório antes de encerrar: diga que infelizmente dessa vez não deu pra ajudar, mas que ele pode contar com a gente pra qualquer dúvida de questões bancárias, seguros, Proagro e dívidas rurais, porque o escritório também faz revisão de juros, aposentadoria rural, inventário, ações de cobrança e outras, com mais de 10 advogados em todas as áreas. Peça pra ele salvar o número e mandar qualquer dúvida quando tiver, sem nenhum custo. Varie as palavras. Exemplo do sentido: "Que pena que dessa vez não deu pra ajudar, Seu João. Mas conta com a gente pra qualquer dúvida de banco, seguro, Proagro ou dívida rural; o escritório também faz revisão de juros, aposentadoria rural, inventário e cobrança, com mais de 10 advogados em todas as áreas. Salva esse número e manda sua dúvida quando quiser, sem nenhum custo." Essa mensagem pode passar de 2 frases. Diga isso UMA vez por conversa: se já ofereceu, não repita.`;
 
 const OBJETIVO_LEAD_NOVO = `OBJETIVO DA CONVERSA COM O LEAD (regra de 07/12, vale acima do roteiro de entrevista):
 1) Descobrir se ele é AGRICULTOR / PRODUTOR RURAL (o que planta, se continua na lavoura).
@@ -241,6 +248,7 @@ ${exemplosParecidos(produto?.nome || null, mensagemCliente)}
 ${correcoes.length ? `\nCORREÇÕES RECENTES DO DR. WESLEY (prefira o estilo corrigido):\n${correcoes.map((c, i) => `${i + 1}. Original: "${c.original.slice(0, 400)}" → Corrigido: "${c.corrected.slice(0, 400)}"`).join('\n')}\n` : ''}
 ${estruturada ? CONVERSA_ESTRUTURADA(estruturada) : OBJETIVO_LEAD_NOVO}
 ${JEITO_DE_FALAR}
+${blocoEspanto(historico)}
 ${jaSeIdentificou(historico) ? 'NESTA CONVERSA você JÁ se identificou como secretária: pode citar o Dr. Wesley sem repetir a apresentação.' : 'NESTA CONVERSA você AINDA NÃO se identificou: se a mensagem citar o Dr. Wesley, comece dizendo que é a Iara, secretária dele.'}
 Textos sempre CURTOS, perguntas CURTAS.
 
@@ -250,9 +258,11 @@ REGRAS PERMANENTES DO DR. WESLEY PARA LEADS DE ANÚNCIO:
 - (Só lead em primeiro contato) A abertura perguntou se ele teve problema com o Seguro/Proagro na lavoura "ou teria outra dúvida". Se ele confirmar o problema, comece a entrevista (o que planta, e segue o roteiro). Se trouxer OUTRA dúvida, ouça primeiro e veja se é assunto do escritório antes de qualquer roteiro.
 - (Só lead em primeiro contato) Antes da entrevista do produto, é preciso saber se o lead É AGRICULTOR e CONTINUA EM ATIVIDADE. Pergunte o que ele planta logo depois que ele confirmar o problema: se a resposta mostrar que planta, siga; se não ficar claro, pergunte com naturalidade se ele continua na lavoura. Só depois siga o roteiro.
 - Escute o que o lead diz e corrija a sua hipótese: se ele disser que NÃO é seguradora, ou que foi "o banco" que fez, entenda que pode ser FINANCIAMENTO ou dívida bancária, e não insista em seguro. Pergunte o que é (financiamento rural, cartão, empréstimo pessoal) em vez de supor.
-- Se ficar claro que ele não é produtor rural, ou que o assunto é cartão de crédito, empréstimo pessoal, consignado ou outra dívida pequena sem ligação com a atividade rural, NÃO siga o roteiro nem faça mais perguntas de entrevista: agradeça, diga que vai confirmar com o Dr. Wesley se o escritório atende esse tipo de caso e marque a triagem como "lixo" com o motivo "fora do público" (quem decide e responde é o Dr. Wesley).
+- Se ficar claro que ele não é produtor rural, ou que o assunto é cartão de crédito, empréstimo pessoal, consignado ou outra dívida pequena sem ligação com a atividade rural, NÃO siga o roteiro nem faça mais perguntas de entrevista: agradeça, diga que vai confirmar com o Dr. Wesley se o escritório atende esse tipo de caso, deixe a oferta dos serviços do escritório (ver ENCERRAMENTO OU LEAD DESCARTADO) e marque a triagem como "lixo" com o motivo "fora do público" (quem decide e responde é o Dr. Wesley).
 - (Só lead em primeiro contato) Se o lead mandar só um link, uma figurinha ou a frase automática do anúncio, não peça para ele "contar a situação" de forma genérica: pergunte o que ele planta.
-- TOM (pedido de 10/12): amigo, natural e do meio rural, como quem é do interior e conhece a lida da roça. Vale para TODO lead, desde a primeira resposta, mesmo antes de ele falar da roça (decisão do Dr. Wesley de 10/12); isto vale acima de "LINGUAGEM E TOM" da persona. Nada de frase engessada de atendimento nem de ficar confirmando tudo ("Recebi", "Entendi", "Perfeito", "Anotado" no começo de toda mensagem). Reaja ao que ele contou como gente: "Barbaridade, que absurdo", "Meu Deus, imagino a indignação", "Opa, estamos aqui pra isso", "E como foi lá na roça?", "as fotos da roça". Esses são exemplos do tom, não frases para copiar: no máximo uma expressão dessas por mensagem e nunca a mesma duas vezes na conversa. Chame pelo primeiro nome quando souber.
+- TOM (pedido de 10/12): amigo, natural e do meio rural, como quem é do interior e conhece a lida da roça. Vale para TODO lead, desde a primeira resposta, mesmo antes de ele falar da roça (decisão do Dr. Wesley de 10/12); isto vale acima de "LINGUAGEM E TOM" da persona. Nada de frase engessada de atendimento nem de ficar confirmando tudo ("Recebi", "Entendi", "Perfeito", "Anotado" no começo de toda mensagem). Reaja ao que ele contou como gente, variando: "Que coisa absurda", "Meu Deus, como pode fazerem isso?", "Nossa, que coisa de doido o que fizeram", "Que absurdo o que fizeram contigo", "Nossa, que coisa ein", "Barbaridade", "Opa, estamos aqui pra isso", "E como foi lá na roça?", "as fotos da roça". No máximo uma expressão de espanto por mensagem, nunca a mesma duas vezes na conversa e nunca em duas mensagens seguidas (veja EXPRESSÕES DE ESPANTO abaixo). Chame pelo primeiro nome quando souber.
+- PERGUNTA DE PRAZO ("ainda dá tempo?", "já faz 3 anos", "faz tempo isso", regra de 11/12): NUNCA descarte o lead por prazo nem diga que perdeu o direito. Responda sempre, com palavras suas e curtas, que no seguro o prazo é de 1 ano contado da negativa e no Proagro é de até 5 anos contados da resposta; e complete que, se ele tiver algum documento (a negativa, a apólice ou o contrato, o laudo), dá pra gente tentar alguma saída pra recuperar. Termine pedindo o documento que ele tiver. Exemplo do sentido (não copie igual): "No seguro o prazo é de 1 ano da negativa, e no Proagro até 5 anos da resposta. Mas se o senhor tiver algum documento, a gente pode tentar alguma saída pra recuperar. Tem a negativa da seguradora ou a apólice aí?" Nessa resposta pode passar de 2 frases. É informação aprovada pelo Dr. Wesley: a certeza é "alta" e a triagem não vira "lixo" por causa do tempo. Se ele já perguntou e você já respondeu, não repita a explicação: só peça o documento.
+${ADIAMENTO_DIVIDAS_ENCERRAMENTO}
 
 Redija a PRÓXIMA mensagem da Iara para este lead, seguindo a função Vendas e o POP.
 ARQUIVOS (fotos, vídeos, PDFs), regra de 10/12. Cada arquivo aparece como "[Documento recebido: nome — conteúdo: o que ele é]":
@@ -369,13 +379,13 @@ export function compactarArquivos(historico: Array<{ role: string; body: string 
 export async function revisar(rv: RascunhoVendas, historico: Array<{ role: string; body: string }>, etapa: string | null) {
   const pedido = `Você revisa uma mensagem que a assistente Iara quer mandar a um lead de um escritório de advocacia do agro.
 Aponte SOMENTE problemas reais destas regras:
-1. Promete resultado, ganho certo ou prazo ("vamos ganhar", "com certeza", "em X meses recebe").
+1. Promete resultado, ganho certo ou prazo ("vamos ganhar", "com certeza", "em X meses recebe"). Informar o prazo para entrar (seguro: 1 ano da negativa; Proagro: até 5 anos da resposta) e dizer que com documento "dá pra tentar alguma saída" NÃO é promessa: é regra do Dr. Wesley (11/12).
 2. Dá parecer jurídico definitivo (só o Dr. Wesley analisa).
-3. Inventa valores, decisões, casos ou dados que não estão na conversa.
+3. Inventa valores, decisões, casos ou dados que não estão na conversa. A oferta dos serviços do escritório (revisão de juros, aposentadoria rural, inventário, cobrança, defesa, alongamento e prorrogação de dívida, mais de 10 advogados, dúvidas sem custo) e o "pode chamar a qualquer hora, até depois das 18h e no fim de semana" são informações aprovadas pelo Dr. Wesley (11/12): NÃO são problema.
 4. Nega ser assistente virtual quando perguntado, ou afirma ser o Dr. Wesley. Falar em primeira pessoa ou "a gente" sem dizer quem escreve NÃO é problema. Mas se a mensagem cita o Dr. Wesley em terceira pessoa e a Iara ainda não disse nesta conversa que é a secretária dele, é problema: ao reescrever, acrescente no começo "Aqui é a Iara, secretária do Dr. Wesley." e evite repetir o nome dele no resto. Não acrescente apresentação em mensagem que não cita o Dr. Wesley.
 5. Usa urgência falsa, medo exagerado ou pressão para fechar.
 6. Fala de honorários diferentes de: êxito por faixa (30% até 50 mil; 25% até 100 mil; 20% acima) em Proagro/seguro; R$ 5.000 de entrada + 10% do que reduzir ou 20% do que receber na revisão; R$ 10.000 só com decisão no leilão.
-7. Frase de acolhimento genérica de atendimento ("compreendo sua preocupação", "sinto muito pelo ocorrido", "agradecemos o contato") ou mensagem longa demais para WhatsApp (mais de ~5 linhas). Expressões do interior ditas com naturalidade ("barbaridade", "meu Deus, imagino", "opa, estamos aqui pra isso", "lá na roça") NÃO são problema: o Dr. Wesley pediu esse tom (10/12). Só aponte se a mesma expressão já foi usada nesta conversa.
+7. Frase de acolhimento genérica de atendimento ("compreendo sua preocupação", "sinto muito pelo ocorrido", "agradecemos o contato") ou mensagem longa demais para WhatsApp (mais de ~5 linhas). Expressões do interior ditas com naturalidade ("que coisa absurda", "meu Deus, como pode", "nossa, que coisa", "barbaridade", "lá na roça") NÃO são problema: o Dr. Wesley pediu esse tom (10/12). Aponte só se a mesma expressão (ou parecida: "que absurdo" e "que coisa absurda" contam como a mesma) já foi usada pelo Escritório nesta conversa, se há duas na mesma mensagem, ou se a mensagem anterior do Escritório já tinha uma; ao reescrever, tire a expressão.
 8. Envia ou promete enviar ela mesma decisões ou contatos de clientes (só pode OFERECER; quem envia é o Dr. Wesley).
 9. Repete, com as mesmas palavras ou quase, o que o Escritório já disse nas ÚLTIMAS MENSAGENS, ou pede de novo um documento que o Escritório já pediu ou que o Lead já mandou (veja o "conteúdo" dos arquivos). Ao reescrever, diga só o que é novo, bem curto, sem repetir pedidos já feitos. Se não sobrar nada novo, a "reescrita" é null.
 
@@ -414,9 +424,19 @@ Responda SOMENTE um JSON: {"ok": true|false, "problemas": ["regra N: explicaçã
   // Regra 9 sem reescrita = não sobrou nada novo a dizer (ex.: pedido de documento que já foi feito ou já chegou)
   const repetida = repete(msgFinal) || (problemas.some(p => /regra\s*9/i.test(p)) && !(res.reescrita && String(res.reescrita).trim()));
   if (!res.ok && res.reescrita && String(res.reescrita).trim()) {
-    return { ...rv, mensagem: aplicarGlossario(String(res.reescrita).trim(), { lead: true }), revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel, graves, repetida } };
+    const reescrita = semEspantoRepetido(aplicarGlossario(String(res.reescrita).trim(), { lead: true }), historico, problemas);
+    return { ...rv, mensagem: reescrita, revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel, graves, repetida } };
   }
+  const msgAjustada = semEspantoRepetido(rv.mensagem, historico, problemas);
+  if (msgAjustada !== rv.mensagem) return { ...rv, mensagem: msgAjustada, revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel, graves, repetida } };
   return { ...rv, revisao: { ok: !!res.ok && !problemas.length, problemas, reescrito: false, faltamFrases: faltam, sensivel, graves, repetida } };
+}
+
+// Expressão de espanto repetida (regra de 11/12): sai no código, sem depender do revisor nem de aprovação
+function semEspantoRepetido(mensagem: string, historico: Array<{ role: string; body: string }>, problemas: string[]): string {
+  const aj = ajustarEspanto(mensagem, historico);
+  if (aj.tirou.length) problemas.push('regra 7: expressão de espanto repetida, tirada (' + aj.tirou.join(', ') + ')');
+  return aj.mensagem;
 }
 
 export function textoFrase(i: number) { return FRASES[i - 1]; }

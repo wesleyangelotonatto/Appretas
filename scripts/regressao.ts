@@ -390,6 +390,32 @@ async function main() {
     confere('conversa curta não ganha cabeçalho de resumo', curto === 'Cliente: Oi\nDr. Wesley: Bom dia', curto);
   }
 
+  console.log('Expressões de espanto: sem repetir "barbaridade" (11/12)');
+  {
+    const { ajustarEspanto, blocoEspanto, espantosEm } = await import('../src/responder/expressoes');
+    // A conversa do print de 11/12
+    const h = [
+      { role: 'client', body: 'Seguro. Paguei o fiscal veio e fez a coleta e me falou que daria 29 por hec. Porém colhi 15 e aí me lasquei' },
+      { role: 'client', body: 'Mas já faz 3 anos isso' },
+      { role: 'iara', body: 'Barbaridade, 29 prometido e colheu 15, imagino a revolta. O que o senhor plantou nessa lavoura, foi soja?' },
+      { role: 'client', body: 'Soja' },
+      { role: 'iara', body: 'Soja, certo. E esse seguro foi feito por qual banco ou empresa?' },
+      { role: 'client', body: 'Particular. Agrobrasil' },
+    ];
+    const r = ajustarEspanto('Barbaridade, seguro particular e ainda pagou menos do que prometeram. Foi em qual safra, mais ou menos?', h);
+    confere('"Barbaridade" repetida sai da 3ª mensagem', r.mensagem === 'Seguro particular e ainda pagou menos do que prometeram. Foi em qual safra, mais ou menos?' && r.tirou[0] === 'barbaridade', r);
+    const nova = ajustarEspanto('Que coisa absurda, seguro particular e ainda pagou menos. Foi em qual safra?', h);
+    confere('expressão nova (não usada) passa', nova.tirou.length === 0 && nova.mensagem.startsWith('Que coisa absurda'), nova);
+    const seguida = ajustarEspanto('Meu Deus, como pode fazerem isso? E foi em qual safra?', h.concat([{ role: 'iara', body: 'Nossa, que coisa de doido o que fizeram. Qual seguradora?' }, { role: 'client', body: 'Agrobrasil' }]));
+    confere('logo depois de outra mensagem com espanto, a exclamação inteira sai', seguida.mensagem === 'E foi em qual safra?', seguida);
+    const meio = ajustarEspanto('Foi em qual safra? Barbaridade isso.', h);
+    confere('expressão no meio não é cortada às cegas', meio.tirou.length === 0, meio);
+    confere('"que absurdo" e "que coisa absurda" contam como a mesma', espantosEm('Que absurdo o que fizeram contigo')[0] === 'absurdo' && espantosEm('que coisa absurda')[0] === 'absurdo');
+    const b = blocoEspanto(h);
+    confere('prompt avisa o que já foi usado e o que está livre', /NÃO use de novo.*Barbaridade/.test(b) && /Que coisa absurda/.test(b) && !/Se couber uma, escolha uma destas[^\n]*Barbaridade/.test(b), b);
+    confere('sem espanto no histórico, nada muda', ajustarEspanto('Barbaridade, que situação. Qual banco?', [{ role: 'client', body: 'oi' }]).tirou.length === 0);
+  }
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });
