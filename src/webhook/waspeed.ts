@@ -123,6 +123,8 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
     if (!fromMe && !isGroup && dadoDeAnuncio(det)) {
       import('../flow/orchestrator').then(m => m.marcarOrigemAnuncio(normalizePhone(from))).catch(() => {});
       console.log('[webhook] mensagem com dado de anúncio (Click-to-WhatsApp):', from);
+      // Follow-up do lead de anúncio que não responde (12/12): conta a partir deste clique
+      import('../followup/anuncio').then(m => m.armarAnuncio(normalizePhone(from))).catch(() => {});
     }
     // Mensagem que o WhatsApp Web não conseguiu abrir: não é ignorada em silêncio (ver mensagemIlegivel)
     if (messageType === 'ciphertext' && !fromMe && !isGroup && from !== 'status' && !from.startsWith('status@')) {
