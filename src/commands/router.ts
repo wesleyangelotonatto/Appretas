@@ -849,6 +849,9 @@ commandRouter.get('/fu', async (_req, res) => {
   res.json({ geral: fu.geralLigado(), tipos: await fu.resumo(), etapas: pub.etapas, etiquetas: pub.etiquetas, periodos: fu.PERIODOS, grupos: fu.GRUPOS_PUBLICO, links: fu.links(),
     protecao: { ...consumoHoje(), regrasLinha: regrasDeLinhaLigadas(), linhaIaraAtiva: linhaIaraAtiva() }, treino: (await import('../responder/send')).modoCalibragem(), pausado: (await import('../responder/send')).sistemaPausado() });
 });
+// Follow-up do lead de anúncio que não respondeu (12/12): interruptor e lista
+commandRouter.get('/fu/anuncio', async (_req, res) => { const m = await import('../followup/anuncio'); res.json({ ligado: m.anuncioLigado(), textos: m.TEXTOS_ANUNCIO, contatos: m.listaAnuncio() }); });
+commandRouter.post('/fu/anuncio', async (req, res) => { (await import('../followup/anuncio')).ligarAnuncio(req.body?.ligado === true); res.json({ ok: true }); });
 commandRouter.post('/fu/geral', async (req, res) => { (await import('../followup/motor')).ligarGeral(req.body?.ligado === true); res.json({ ok: true }); });
 commandRouter.post('/fu/tipo', async (req, res) => {
   const fu = await import('../followup/motor'); const t = req.body?.tipo; if (!t || typeof t !== 'object') return res.status(400).json({ erro: 'tipo' });

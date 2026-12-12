@@ -299,6 +299,7 @@ cron.schedule('*/5 8-20 * * *', () => {
     .then(() => import('./followup/motor')).then(({ rodarFollowups }) => rodarFollowups())
     .then(async r => { const pr = await (await import('./followup/prospeccao')).rodarProspeccao().catch(e => ({ status: 'erro: ' + e.message } as any)); if (!['desligado', 'nada', 'fora_da_janela', 'sem_numero', 'teto_diario'].includes(pr.status)) console.log(`[prospeccao] ${pr.status}${pr.phone ? ' — lista ' + pr.lista + ' para ' + pr.phone : ''}`); return r; })
     .then(r => { if (!['desligado', 'nada', 'fora_da_janela'].includes(r.status)) console.log(`[followup] ${r.status}${r.tipo ? ' — ' + r.tipo + ' para ' + r.phone : ''}`); })
+    .then(() => import('./followup/anuncio')).then(({ rodarFollowupAnuncio }) => rodarFollowupAnuncio()).then(fa => { if (!['desligado', 'nada', 'aguardando_intervalo', 'pausado'].includes(fa.status)) console.log(`[fu-anuncio] ${fa.status}${fa.phone ? ' — toque ' + fa.toque + ' para ' + fa.phone : ''}`); }).catch(err => console.error('[fu-anuncio] erro:', err))
     .then(() => import('./aviso/golpe')).then(({ rodarAvisoGolpe }) => rodarAvisoGolpe()).then(ag => { if (!['desligado', 'nada', 'teto_diario', 'aguardando_intervalo', 'fora_da_janela', 'pausado'].includes(ag.status)) console.log(`[aviso-golpe] ${ag.status}${ag.phone ? ' — ' + ag.phone : ''}`); }).catch(err => console.error('[aviso-golpe] erro:', err))
     .catch(err => console.error('[followup] erro:', err)).finally(() => { fuRodando = false; });
 }, { timezone: 'America/Sao_Paulo' });

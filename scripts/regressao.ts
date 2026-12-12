@@ -416,6 +416,53 @@ async function main() {
     confere('sem espanto no histórico, nada muda', ajustarEspanto('Barbaridade, que situação. Qual banco?', [{ role: 'client', body: 'oi' }]).tirou.length === 0);
   }
 
+  console.log('Follow-up do lead de anúncio que não respondeu (12/12)');
+  {
+    const fa = await import('../src/followup/anuncio');
+    const sp = (iso: string) => Date.parse(iso + '-03:00');
+    const fmt = (ms: number) => new Date(ms - 3 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
+    // Clique numa quinta às 10h: 12h; sexta 09h; domingo 10h; terça 10h; quinta 10h
+    const c1 = sp('2026-12-10T10:00:00');
+    const h: string[] = []; let ant: number | null = null;
+    for (let i = 0; i < 5; i++) { ant = fa.horarioDoToque(i, c1, ant); h.push(fmt(ant)); }
+    confere('clique às 10h: +2h, manhã seguinte, 3º, 5º e 7º dia (inclui fim de semana)', h.join('|') === '2026-12-10 12:00|2026-12-11 09:00|2026-12-13 10:00|2026-12-15 10:00|2026-12-17 10:00', h);
+    // Clique às 19h: o 1º cairia 21h → 08h do dia seguinte; o 2º vai para a manhã depois dele
+    const c2 = sp('2026-12-10T19:00:00');
+    const t0 = fa.horarioDoToque(0, c2, null), t1 = fa.horarioDoToque(1, c2, t0);
+    confere('clique às 19h: 1º às 08h do dia seguinte, 2º às 09h do outro dia', fmt(t0) === '2026-12-11 08:00' && fmt(t1) === '2026-12-12 09:00', [fmt(t0), fmt(t1)]);
+    const c3 = sp('2026-12-10T23:30:00');
+    confere('clique de madrugada: 3º dia no horário mais tarde permitido (19h)', fmt(fa.horarioDoToque(2, c3, sp('2026-12-12T09:00:00'))) === '2026-12-13 19:00');
+    confere('nunca dois toques com menos de 20 h', fa.horarioDoToque(2, c1, sp('2026-12-13T08:00:00')) >= sp('2026-12-14T04:00:00'));
+    confere('janela 08h–20h', fmt(fa.dentroDaJanela(sp('2026-12-10T06:10:00'))) === '2026-12-10 08:00' && fmt(fa.dentroDaJanela(sp('2026-12-10T20:00:00'))) === '2026-12-11 08:00');
+    const s = (iso: string) => Math.floor(sp(iso) / 1000);
+    const base = [{ role: 'client', body: 'Olá! Vi o anúncio do Proagro', created_at: s('2026-12-10T10:00:05') },
+      { role: 'iara', body: 'Bom dia, tudo em paz por aí?\nTeve problemas com o Proagro na lavoura ou teria outra dúvida?', created_at: s('2026-12-10T10:02:00') }];
+    confere('sem resposta depois da abertura: segue', fa.motivoParaParar(base, c1) === null);
+    confere('mensagens do próprio clique não desarmam', fa.motivoParaParar([{ role: 'client', body: 'oi', created_at: s('2026-12-10T10:00:20') }, ...base], c1) === null);
+    confere('qualquer resposta desarma', fa.motivoParaParar([...base, { role: 'client', body: 'ok', created_at: s('2026-12-10T15:00:00') }], c1)?.status === 'respondeu');
+    confere('Dr. Wesley escreveu: desarma', fa.motivoParaParar([...base, { role: 'wesley', body: 'Bom dia', created_at: s('2026-12-10T11:00:00') }], c1)?.status === 'wesley');
+    confere('produtor só pelo que ele escreveu', fa.pareceProdutor(['planto soja, perdi a safra']) && !fa.pareceProdutor(['Olá! Vi o anúncio do Proagro negado']));
+    confere('textos fixos do Dr. Wesley', fa.TEXTOS_ANUNCIO.length === 5 && fa.TEXTOS_ANUNCIO[0] === 'Conseguiu ver minha mensagem??' && /Facebook cobrou de mim/.test(fa.TEXTOS_ANUNCIO[3]));
+
+    // Rodada de ponta a ponta (sem CRM): arma, manda o 1º toque e desarma quando ele responde
+    db.setSetting('funcao_vendas', 'ligada'); db.setSetting('disparo_proximo_em', '0');
+    const tel = '5544999990001', agora = Date.now(), seg = Math.floor(agora / 1000);
+    fa.armarAnuncio(tel, agora - 3 * 3600000);
+    const d = db.getDb();
+    d.prepare('INSERT INTO messages (phone, role, body, created_at) VALUES (?, ?, ?, ?)').run(tel, 'client', 'Olá, vi o anúncio', seg - 3 * 3600 + 5);
+    d.prepare('INSERT INTO messages (phone, role, body, created_at) VALUES (?, ?, ?, ?)').run(tel, 'iara', 'Boa tarde, tudo em paz por aí?', seg - 3 * 3600 + 60);
+    const hSP = new Date(agora - 3 * 3600000).getUTCHours();
+    const antes = enviados.length;
+    const r1 = await fa.rodarFollowupAnuncio(agora);
+    if (hSP >= 8 && hSP < 20) confere('1º toque sai pela rodada', r1.status === 'enviado' && r1.toque === 1 && enviados.slice(antes).some(e => /Conseguiu ver minha mensagem/.test(e.message)), r1);
+    else confere('fora da janela (20h–08h): nada sai', r1.status === 'nada' && enviados.length === antes, r1);
+    d.prepare('INSERT INTO messages (phone, role, body, created_at) VALUES (?, ?, ?, ?)').run(tel, 'client', 'sou produtor sim', seg);
+    await fa.rodarFollowupAnuncio(agora + 60000);
+    const st = d.prepare('SELECT status FROM fu_anuncio WHERE phone = ?').get(tel) as any;
+    confere('resposta desarma a sequência', st?.status === 'respondeu', st);
+    db.setSetting('funcao_vendas', 'treino');
+  }
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });

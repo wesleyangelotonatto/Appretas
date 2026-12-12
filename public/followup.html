@@ -37,6 +37,9 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <div id="alerta"></div>
 <div class="item"><div class="geral"><label class="sw"><input type="checkbox" id="geral" onchange="ligarGeral(this)"><span></span></label>
   <div style="flex:1;min-width:220px"><b id="geralTxt"></b><div class="mut">O interruptor geral desliga todos de uma vez. Cada follow-up abaixo tem o seu.</div></div><div class="mut" id="hoje" style="text-align:right"></div></div></div>
+<div class="sec">Lead de anúncio que não respondeu <span style="text-transform:none;letter-spacing:0">— 5 mensagens fixas em 7 dias, das 08h às 20h; qualquer resposta desarma</span></div>
+<div class="item" id="anu"><div class="cab" onclick="abrirAnu(event)"><span class="seta">▶</span><h3>Clicou no anúncio, recebeu a abertura e não respondeu</h3><span class="res" id="anuRes"></span>
+<label class="sw" onclick="event.stopPropagation()"><input type="checkbox" id="anuSw" onchange="ligarAnu(this)"><span></span></label></div><div class="corpo" id="anuCorpo"></div></div>
 <div class="sec">Pendências com contatos <span style="text-transform:none;letter-spacing:0">— um assunto, uma pessoa, lembrando até resolver. Crie pelo botão "+ Follow-up" na conversa.</span></div>
 <div id="pend"></div>
 <div class="sec">Sequências por etiqueta</div>
@@ -71,7 +74,16 @@ function opsEtq(sel,vazio){var h=vazio?'<option value="">'+vazio+'</option>':"";
   if(sel&&sel.indexOf("et:")!==0&&D.etiquetas.indexOf(sel)<0)h+='<option value="'+esc(sel)+'" selected>'+esc(sel)+'</option>';return h;}
 function opsPer(sel){return D.periodos.map(function(p){return '<option value="'+p[0]+'"'+(+sel===p[0]?" selected":"")+'>'+p[1]+' sem resposta</option>';}).join("");}
 
-async function carregar(){D=await api("/command/fu");if(D.erro){document.getElementById("tipos").innerHTML='<div class="aviso">'+esc(D.erro)+'</div>';return;}
+var ANU=null;
+async function carregarAnu(){ANU=await api("/command/fu/anuncio");if(ANU.erro)return;document.getElementById("anuSw").checked=ANU.ligado;
+  var at=ANU.contatos.filter(function(c){return c.status==="ativo";}).length;document.getElementById("anuRes").innerHTML=(ANU.ligado?"ligado":"desligado")+" · <b style=\"color:var(--txt)\">"+at+"</b> em andamento<br>textos fixos, sem IA";
+  var quando=["2 h depois do clique","dia seguinte, de manhã","3º dia","5º dia","7º dia (último)"],SIT={ativo:"em andamento",respondeu:"respondeu",wesley:"o senhor escreveu",descadastro:"pediu para não receber",pausado:"Iara pausada no contato",nao_lead:"não é lead",sem_abertura:"não recebeu a abertura",crm:"andou no funil",concluido:"concluído"};
+  document.getElementById("anuCorpo").innerHTML='<div class="sec">Mensagens</div>'+ANU.textos.map(function(t,i){return '<div class="msg"><b>'+(i+1)+'ª</b> <span class="mut">'+quando[i]+'</span><div style="margin-top:4px">'+esc(t)+'</div></div>';}).join("")+
+  '<div class="mut">Com Vendas em Treino (ou o Atendimento em Só treino), cada mensagem vai para a sua aprovação; com Vendas desligada, nada sai. Desarma se o contato responder, se o senhor escrever a ele, se pedir para não receber mensagens, se a Iara for pausada no contato ou se ele andar no funil. Sem resposta 24 h depois da 5ª: vai para 02 descartado com as etiquetas Tráfego, a ADS do anúncio e AGRO sem Processo (se ficou claro que é produtor).</div>'+
+  '<div class="sec">Últimos contatos</div>'+(ANU.contatos.length?'<div style="max-height:300px;overflow:auto"><table><tr><th>Contato</th><th>Clique</th><th>Mensagens</th><th>Próxima</th><th>Situação</th></tr>'+ANU.contatos.map(function(c){return '<tr><td><a href="/#'+esc(c.tel)+'">'+esc(c.tel)+'</a></td><td>'+new Date(c.clique).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})+'</td><td>'+c.toques+' de 5'+(c.ultimoStatus==="aprovacao"?" (aprovação)":"")+'</td><td>'+(c.proximo?new Date(c.proximo).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"—")+'</td><td class="mut">'+esc(SIT[c.status]||c.status)+(c.motivo&&c.status!=="ativo"?": "+esc(c.motivo):"")+'</td></tr>';}).join("")+'</table></div>':'<div class="mut">Nenhum clique registrado ainda.</div>');}
+function abrirAnu(ev){if(ev&&ev.target.closest(".sw"))return;document.getElementById("anu").classList.toggle("aberto");}
+async function ligarAnu(c){if(!c.checked&&!confirm("Desligar o follow-up do lead de anúncio? Ninguém recebe as mensagens enquanto estiver desligado.")){c.checked=true;return;}await api("/command/fu/anuncio",{ligado:c.checked});salvo(c.checked?"Ligado":"Desligado");carregarAnu();}
+async function carregar(){carregarAnu();D=await api("/command/fu");if(D.erro){document.getElementById("tipos").innerHTML='<div class="aviso">'+esc(D.erro)+'</div>';return;}
   document.getElementById("geral").checked=D.geral;document.getElementById("geralTxt").textContent="Follow-up geral: "+(D.geral?"LIGADO":"DESLIGADO");
   var p=D.protecao;document.getElementById("hoje").innerHTML="Hoje: <b>"+p.enviados+"</b> envios de "+p.limite;
   var al=[];if(D.pausado)al.push("O Atendimento está <b>Pausado</b>: nenhum follow-up é redigido nem enviado.");else if(D.treino)al.push("O Atendimento está em <b>Só treino</b>: os follow-ups são redigidos e vão para a fila de aprovação, nada sai sozinho.");
