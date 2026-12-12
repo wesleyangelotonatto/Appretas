@@ -29,6 +29,29 @@ const RE_ABERTURA = /tudo em paz por a[ií]\?/i;
 const RE_ULTIMO = /vou encerrar por aqui pra n[aã]o incomodar/i;
 
 export const anuncioLigado = () => getSetting('fu_anuncio') !== '0';
+// Configuração editável na tela Follow-up (12/12): frases, limite por dia e quem recebe
+export interface ConfigAnuncio { textos: string[]; limiteDia: number; publico: 'todos' | 'etiquetas'; etiquetas: string[]; naoEnviar: string[] }
+export const PADRAO_ANUNCIO: ConfigAnuncio = { textos: TEXTOS_ANUNCIO, limiteDia: 10, publico: 'todos', etiquetas: [], naoEnviar: [] };
+export function configAnuncio(): ConfigAnuncio {
+  let c: any = {}; try { c = JSON.parse(getSetting('fu_anuncio_config') || '{}') || {}; } catch { /* padrão */ }
+  const textos = Array.isArray(c.textos) && c.textos.length === 5 && c.textos.every((t: any) => String(t || '').trim()) ? c.textos.map((t: any) => String(t).trim().slice(0, 1000)) : TEXTOS_ANUNCIO;
+  const lim = Number(c.limiteDia);
+  return { textos, limiteDia: Number.isInteger(lim) && lim >= 0 && lim <= 200 ? lim : 10, publico: c.publico === 'etiquetas' ? 'etiquetas' : 'todos',
+    etiquetas: (Array.isArray(c.etiquetas) ? c.etiquetas : []).map(String).filter(Boolean).slice(0, 30),
+    naoEnviar: (Array.isArray(c.naoEnviar) ? c.naoEnviar : []).map((t: any) => String(t).replace(/\D/g, '')).filter((t: string) => t.length >= 10).slice(0, 500) };
+}
+export function salvarConfigAnuncio(n: Partial<ConfigAnuncio>): ConfigAnuncio | { erro: string } {
+  if (n.textos && (!Array.isArray(n.textos) || n.textos.length !== 5 || n.textos.some(t => !String(t || '').trim()))) return { erro: 'As 5 mensagens precisam ter texto.' };
+  setSetting('fu_anuncio_config', JSON.stringify({ ...configAnuncio(), ...n }));
+  return configAnuncio();
+}
+const naLista = (lista: string[], tel: string) => lista.some(x => x.slice(-10) === dig(tel).slice(-10) || x.slice(-8) === dig(tel).slice(-8));
+const normEtq = (t: string) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+/** Quantas mensagens desta sequência saíram (ou foram para aprovação) hoje, no horário de Brasília */
+export function feitosHojeAnuncio(agora = Date.now()): number {
+  const ini = Math.floor(meiaNoiteSP(agora) / 1000);
+  return (db().prepare("SELECT COUNT(*) n FROM fu_envios WHERE tipo = ? AND enviado_em >= ? AND status IN ('enviado','na_fila','aprovacao')").get(TIPO, ini) as any).n;
+}
 export const ligarAnuncio = (v: boolean) => setSetting('fu_anuncio', v ? '1' : '0');
 
 // ── Horários (funções puras, em milissegundos) ──
@@ -100,8 +123,8 @@ export function motivoParaParar(msgs: Msg[], cliqueMs: number): { status: string
   return null;
 }
 
-async function situacaoNoCRM(phone: string): Promise<string | null> {
-  const f: any = await fichaDoCRM(phone).catch(() => null);
+async function situacaoNoCRM(phone: string, fichaJa?: any): Promise<string | null> {
+  const f: any = fichaJa !== undefined ? fichaJa : await fichaDoCRM(phone).catch(() => null);
   if (!f) return null;
   if (f.clienteAtivo || (f.etiquetas || []).some((e: string) => /Clientes Processos/i.test(e))) return 'cliente com processo';
   if (f.etapa?.codigo && f.etapa.codigo !== '01') return 'ficha já está na etapa ' + f.etapa.codigo;
@@ -114,6 +137,7 @@ export async function rodarFollowupAnuncio(agora = Date.now()): Promise<{ status
   if (!anuncioLigado()) return { status: 'desligado' };
   const ativos = db().prepare("SELECT phone, clique FROM fu_anuncio WHERE status = 'ativo' ORDER BY clique").all() as Array<{ phone: string; clique: number }>;
   if (!ativos.length) return { status: 'nada' };
+  const cfg = configAnuncio();
   const pausado = sistemaPausado();
   const posicao = (await import('../vendas/vendas')).posicaoParaLead;
   const { jaMarcadoComoNaoLead } = await import('../vendas/triagemLead');
@@ -154,13 +178,21 @@ export async function rodarFollowupAnuncio(agora = Date.now()): Promise<{ status
       const quando = horarioDoToque(indice, a.clique, anterior);
       if (agora < quando || horaSP(agora) < INICIO || horaSP(agora) >= FIM) continue;
       if (pausado) return { status: 'pausado' };
+      if (feitosHojeAnuncio(agora) >= cfg.limiteDia) return { status: 'teto_diario' }; // proteção contra banimento (12/12)
+      if (naLista(cfg.naoEnviar, a.phone)) { desarmar(a.phone, 'excluido', 'na lista "não enviar" da tela Follow-up'); continue; }
       const pos = posicao(phone, null);
       if (pos === 'desligada') continue; // Vendas desligada: lead não recebe follow-up (fica armado)
-      const noCRM = await situacaoNoCRM(a.phone);
+      const ficha: any = await fichaDoCRM(a.phone).catch(() => null);
+      const noCRM = await situacaoNoCRM(a.phone, ficha);
       if (noCRM) { desarmar(a.phone, 'crm', noCRM); continue; }
+      // Quem recebe: todos os leads de anúncio, ou só quem tem uma das etiquetas escolhidas (vale a origem "ADS ...")
+      if (cfg.publico === 'etiquetas') {
+        const tem = [...(ficha?.etiquetas || []), ficha?.origem || ''].map(normEtq);
+        if (!cfg.etiquetas.some(e => tem.includes(normEtq(e)))) { if (ficha) desarmar(a.phone, 'fora_do_publico', 'não tem as etiquetas escolhidas'); continue; }
+      }
 
-      let texto = TEXTOS_ANUNCIO[indice];
-      if (indice === 1 && horaSP(agora) >= 12) texto = texto.replace(/^Bom dia!/, horaSP(agora) < 18 ? 'Boa tarde!' : 'Boa noite!');
+      let texto = cfg.textos[indice];
+      if (indice === 1 && horaSP(agora) >= 12) texto = texto.replace(/^Bom dia\b/, horaSP(agora) < 18 ? 'Boa tarde' : 'Boa noite');
       const registrar = (status: string) => db().prepare('INSERT INTO fu_envios (phone, tipo, indice, base, status, texto) VALUES (?, ?, ?, ?, ?, ?)').run(phone, TIPO, indice, Math.floor(a.clique / 1000), status, texto);
 
       // Vendas em Treino ou "Só treino": vai para aprovação (o rascunho anterior desta sequência sai da fila)
@@ -182,6 +214,9 @@ export async function rodarFollowupAnuncio(agora = Date.now()): Promise<{ status
   }
   return { status: 'nada' };
 }
+
+/** Parar à mão a sequência de um contato (botão na tela Follow-up) */
+export function pararAnuncio(phone: string) { db().prepare("UPDATE fu_anuncio SET status = 'parado', motivo = 'parado pelo Dr. Wesley na tela Follow-up', atualizado = ? WHERE phone = ? AND status = 'ativo'").run(Date.now(), dig(phone)); return { ok: true }; }
 
 // ── Para a tela Follow-up ──
 export function listaAnuncio(limite = 100) {

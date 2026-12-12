@@ -460,6 +460,19 @@ async function main() {
     await fa.rodarFollowupAnuncio(agora + 60000);
     const st = d.prepare('SELECT status FROM fu_anuncio WHERE phone = ?').get(tel) as any;
     confere('resposta desarma a sequência', st?.status === 'respondeu', st);
+    // Limite por dia e frases editáveis (12/12)
+    confere('padrão: 10 por dia e as frases originais', fa.configAnuncio().limiteDia === 10 && fa.configAnuncio().textos[0] === 'Conseguiu ver minha mensagem??');
+    confere('não salva com mensagem vazia', 'erro' in (fa.salvarConfigAnuncio({ textos: ['a', '', 'c', 'd', 'e'] }) as any));
+    fa.salvarConfigAnuncio({ textos: ['Oi, viu?', 'Bom dia! Planta?', 'c', 'd', 'e'], limiteDia: 0 });
+    const tel2 = '5544999990002';
+    fa.armarAnuncio(tel2, agora - 3 * 3600000);
+    d.prepare('INSERT INTO messages (phone, role, body, created_at) VALUES (?, ?, ?, ?)').run(tel2, 'iara', 'Bom dia, tudo em paz por aí?', seg - 3 * 3600 + 60);
+    const r2 = await fa.rodarFollowupAnuncio(agora);
+    if (hSP >= 8 && hSP < 20) confere('limite do dia atingido: nada sai', r2.status === 'teto_diario', r2);
+    fa.salvarConfigAnuncio({ limiteDia: 10, naoEnviar: [tel2] });
+    await fa.rodarFollowupAnuncio(agora);
+    if (hSP >= 8 && hSP < 20) confere('contato na lista "não enviar" sai da sequência', (d.prepare('SELECT status FROM fu_anuncio WHERE phone = ?').get(tel2) as any)?.status === 'excluido');
+    db.setSetting('fu_anuncio_config', '');
     db.setSetting('funcao_vendas', 'treino');
   }
 
