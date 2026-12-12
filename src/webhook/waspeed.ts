@@ -1,5 +1,5 @@
 import { melhorNome, aprenderNome } from '../contatos/nomes';
-import { marcarLinha } from '../config/linhas';
+import { marcarLinha, lembrarIdWhatsapp } from '../config/linhas';
 import { Router, Request, Response } from 'express';
 import { handleIncomingMessage } from '../flow/orchestrator';
 import { detectAppointment } from '../flow/appointmentDetector';
@@ -81,6 +81,8 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
     const from: string = payload.number || det.from || '';
     // Linha por onde chegou (o CRM repassa _linha; direto do Waspeed, ?linha=iara na URL)
     { const ln = String(payload._linha || req.query.linha || ''); if (from && ['iara', 'principal', 'prospeccao'].includes(ln) && !(det.id?.fromMe || det.fromMe)) marcarLinha(from, ln); }
+    // Guarda com que número o contato realmente escreve (com ou sem o 9): os envios vão para esse (caso de 12/12)
+    if (from && !(det.id?.fromMe || det.fromMe)) lembrarIdWhatsapp(from);
     // Em mídia, o Waspeed coloca o arquivo inteiro em base64 no campo body. Sem esse
     // filtro o blob era gravado no histórico como se fosse o texto da mensagem: inchava
     // o banco, aparecia no painel e estourava o limite de tokens das chamadas de IA

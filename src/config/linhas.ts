@@ -12,7 +12,10 @@ function db() {
   if (!pronto) { d.exec('CREATE TABLE IF NOT EXISTS linhas (phone TEXT PRIMARY KEY, linha TEXT NOT NULL, em INTEGER)'); pronto = true; }
   return d;
 }
-const dig = (p: string) => String(p || '').replace(/@.*/, '').replace(/\D/g, '');
+const soDigitos = (p: string) => String(p || '').replace(/@.*/, '').replace(/\D/g, '');
+// Mesmo formato do sistema (normalizePhone): 55 + DDD + número, sem o 9 extra nos DDDs acima de 30
+const semNono = (d: string) => d.length === 13 && d.startsWith('55') && parseInt(d.substring(2, 4)) > 30 ? d.substring(0, 4) + d.substring(5) : d;
+const dig = (p: string) => semNono(soDigitos(p));
 
 export function linhaDe(phone: string): Linha {
   try { const r = db().prepare('SELECT linha FROM linhas WHERE phone = ?').get(dig(phone)) as { linha?: string } | undefined; return valida(r?.linha); }
@@ -90,4 +93,38 @@ export async function exigeAprovacaoPorLinha(phone: string): Promise<boolean> {
   if (!regrasDeLinhaLigadas() || linhaDe(phone) === 'principal') return false;
   const f: any = await fichaDoCRM(phone).catch(() => null);
   return !!f?.clienteAtivo;
+}
+
+// ===== Identificador real do contato no WhatsApp (12/12) =====
+// O sistema guarda o telefone sem o 9 extra nos DDDs acima de 30 (normalizePhone), porque era assim que o
+// WhatsApp identificava esses números. Contas mais novas vêm COM o 9 (caso de 12/12: lead 35 91001-2236 chegou
+// como 5535910012236@c.us). Enviar para o número sem o 9 dava "enviado" no Waspeed, mas a mensagem não chegava
+// à conversa do contato: a abertura e o follow-up apareciam no painel e não no WhatsApp. Aqui fica guardado o
+// identificador com que o contato realmente escreve, e todo envio usa esse.
+let prontoWa = false;
+function dbWa() {
+  const d = getDb();
+  if (!prontoWa) {
+    d.exec('CREATE TABLE IF NOT EXISTS wa_ids (phone TEXT PRIMARY KEY, wa TEXT NOT NULL, em INTEGER)');
+    // Lead do caso de 12/12, já conhecido: os próximos envios a ele saem certos sem esperar nova mensagem dele
+    d.prepare('INSERT OR IGNORE INTO wa_ids (phone, wa, em) VALUES (?, ?, ?)').run('553510012236', '5535910012236', Date.now());
+    prontoWa = true;
+  }
+  return d;
+}
+export function lembrarIdWhatsapp(from: string) {
+  if (!from || /@(g\.us|lid|newsletter|broadcast)/.test(from) || from.includes('-')) return;
+  const bruto = soDigitos(from);
+  if (!bruto.startsWith('55') || parseInt(bruto.substring(2, 4)) <= 30) return;
+  try {
+    if (bruto.length === 13) dbWa().prepare('INSERT INTO wa_ids (phone, wa, em) VALUES (?, ?, ?) ON CONFLICT(phone) DO UPDATE SET wa = excluded.wa, em = excluded.em').run(semNono(bruto), bruto, Date.now());
+    else if (bruto.length === 12) dbWa().prepare('DELETE FROM wa_ids WHERE phone = ?').run(bruto);
+  } catch (e) { console.error('[wa_ids]', (e as Error).message); }
+}
+// Número para mandar ao Waspeed: o identificador real do contato, quando ele escreve com o 9
+export function idWhatsapp(phone: string): string {
+  const p = String(phone || '');
+  if (p.includes('@')) return p;
+  try { const r = dbWa().prepare('SELECT wa FROM wa_ids WHERE phone = ?').get(dig(p)) as { wa?: string } | undefined; return r?.wa || p; }
+  catch { return p; }
 }
