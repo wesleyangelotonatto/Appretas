@@ -768,14 +768,19 @@ commandRouter.get('/auditoria', async (req, res) => {
   res.json(relatorioDoDia(dia));
 });
 // "Responder agora": faz a Iara responder à última mensagem do contato (para quem ficou sem resposta)
-commandRouter.post('/responder-agora/:phone', async (req, res) => {
-  const phone = String(req.params.phone).replace(/\D/g, '');
-  const { getDb, acumularNaJanela, getSession } = await import('../memory/db');
+export async function responderAgora(telefone: string): Promise<{ ok: true; mensagem: string } | { erro: string }> {
+  const phone = String(telefone).replace(/\D/g, '');
+  const { getDb, acumularNaJanela, getSession, setSetting } = await import('../memory/db');
   const ult = getDb().prepare("SELECT body FROM messages WHERE phone = ? AND role = 'client' ORDER BY created_at DESC, id DESC LIMIT 1").get(phone) as any;
-  if (!ult) return res.status(404).json({ erro: 'Este contato não tem mensagem recebida.' });
-  (await import('../memory/db')).setSetting('responder_agora:' + phone, String(Date.now()));
+  if (!ult) return { erro: 'Este contato não tem mensagem recebida.' };
+  setSetting('responder_agora:' + phone, String(Date.now()));
   acumularNaJanela(phone, String(ult.body || ''), (getSession(phone) as any)?.name || undefined, 1);
-  res.json({ ok: true, mensagem: String(ult.body || '').slice(0, 120), respostaEm: 'cerca de 1 a 2 minutos' });
+  return { ok: true, mensagem: String(ult.body || '').slice(0, 120) };
+}
+commandRouter.post('/responder-agora/:phone', async (req, res) => {
+  const r = await responderAgora(req.params.phone);
+  if ('erro' in r) return res.status(404).json(r);
+  res.json({ ...r, respostaEm: 'cerca de 1 a 2 minutos' });
 });
 // Marca (ou desmarca) à mão um lead como "com potencial" (cor azul no painel e entra no relatório das 21h)
 commandRouter.post('/potencial/:phone', async (req, res) => {

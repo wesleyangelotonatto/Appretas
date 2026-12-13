@@ -320,6 +320,21 @@ async function main() {
   await initDb();
   // Abertura de lead: quem já recebeu ganha marca permanente (não depende das mensagens, que expiram em 90 dias)
   import('./recepcao').then(m => console.log(`[recepcao] marcas de abertura de lead conferidas: ${m.migrarMarcasDeAbertura()} contato(s)`)).catch(() => {});
+  // "Responder agora" sem o painel (13/12: Dr. Wesley pelo celular): variável RESPONDER_AGORA na Railway com os números
+  // separados por vírgula. Cada número é atendido UMA vez por valor da variável (marca no banco), mesmo com reinícios.
+  setTimeout(async () => {
+    const lista = String(process.env.RESPONDER_AGORA || '').split(',').map(t => t.replace(/\D/g, '')).filter(t => t.length >= 12);
+    if (!lista.length) return;
+    const { getSetting, setSetting } = await import('./memory/db');
+    const { responderAgora } = await import('./commands/router');
+    for (const tel of lista) {
+      const marca = 'responder_agora_env:' + tel, valor = String(process.env.RESPONDER_AGORA);
+      if (getSetting(marca) === valor) continue;
+      setSetting(marca, valor);
+      const r = await responderAgora(tel).catch(e => ({ erro: (e as Error).message }));
+      console.log(`[responder-agora] ${tel}: ${'erro' in r ? 'não deu: ' + r.erro : 'resposta pedida (última mensagem: "' + r.mensagem.slice(0, 60) + '")'}`);
+    }
+  }, 30000);
   iniciarAuditoria();
   setTimeout(() => import('./flow/orchestrator').then(m => m.encurtarJanelasDeLeads()).catch(() => {}), 20000);
   // Contatos sem nome: procura no CRM e na planilha 2 min após subir e depois a cada 6 h
