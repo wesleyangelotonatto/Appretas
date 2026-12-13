@@ -476,6 +476,23 @@ async function main() {
     db.setSetting('funcao_vendas', 'treino');
   }
 
+  console.log('Cumprimento sozinho: chegada ou despedida pelas 15 mensagens anteriores (13/12)');
+  {
+    const sd = await import('../src/flow/saudacao');
+    for (const c of ['Boa tarde', 'boa noite!', 'Bom dia, tudo bem?', 'Oi', 'Olá', 'Bom dia Dr.']) confere(`"${c}" é só cumprimento`, sd.ehSoCumprimento(c));
+    for (const c of ['ok obrigado', 'Boa tarde, quero saber do Proagro', 'Valeu']) confere(`"${c}" não é só cumprimento`, !sd.ehSoCumprimento(c));
+    const agora = Math.floor(Date.now() / 1000);
+    confere('sem conversa antes = chegada', sd.saudacaoPelaRegra([], agora) === 'inicial');
+    confere('conversa parada há 5 h = chegada', sd.saudacaoPelaRegra([{ role: 'iara', body: 'Até mais!', created_at: agora - 5 * 3600 }], agora) === 'inicial');
+    confere('conversa de agora há pouco = depende do contexto (IA)', sd.saudacaoPelaRegra([{ role: 'iara', body: 'Boa noite, até amanhã', created_at: agora - 60 }], agora) === null);
+    const hist = [{ role: 'iara', body: 'a', created_at: 1 }, { role: 'client', body: 'b', created_at: 2 }, { role: 'client', body: 'Boa tarde', created_at: 3 }];
+    const ant = sd.mensagensAnteriores(hist, 'Boa tarde');
+    confere('o bloco que acabou de chegar não entra nas anteriores', ant.length === 2 && ant[1].body === 'b', ant);
+    confere('no máximo 15 anteriores', sd.mensagensAnteriores(Array.from({ length: 30 }, (_, i) => ({ role: 'iara', body: 'x' + i, created_at: i })), 'Oi').length === 15);
+    const telNovo = '5555900001111';
+    confere('lead novo que manda só "Boa tarde" = chegada (sem IA)', (await sd.saudacaoInicialOuFinal(telNovo, 'Boa tarde')) === 'inicial');
+  }
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });

@@ -24,6 +24,7 @@ import { pedidoDeDescadastro, descadastrar, descadastrado } from '../vendas/disp
 import { lerArquivo, textoDoAnexo } from './leitorDeArquivo';
 import { posicaoVendas, posicaoParaLead, secretariaLigada, ehDaFuncaoVendas, redigirVendas, revisar, atualizarPerfilENota } from '../vendas/vendas';
 import { fichaDoCRM, registrarNaFicha , enviarTranscricaoAoCRM } from '../integrations/crm';
+import { ehSoCumprimento, saudacaoInicialOuFinal } from './saudacao';
 
 interface IncomingMessage {
   phone: string;
@@ -626,10 +627,15 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     // comparar, corrigir e treinar a IA sem que nada chegue ao cliente.
     // Lead em atendimento de Vendas não fica no silêncio: "E aí", "?", "alô" são cobrança de resposta (caso de 04/12).
     // Só não responde ao que é claramente um encerramento ("ok", "obrigado", "valeu").
-    // Contato novo cuja 1ª mensagem é só um cumprimento ("Boa tarde", "Bom dia", "Oi"): é chegada, não despedida.
-    // Caso de 13/12, 14h55: lead clicou no anúncio e mandou só "Boa tarde"; a Iara tomou por encerramento e ficou calada.
-    const saudacaoDeChegada = !session && !temHistoricoAnterior(phone)
-      && /^\s*(boa\s*(tarde|noite)|bom\s*dia|ol[áa]|oi+|opa|e\s*a[ií])[\s!.,]*(tudo\s*(bem|bom|certo)\s*\??)?[\s!.,?]*$/i.test(String(textBody || ''));
+    // Só um cumprimento ("Boa tarde", "Bom dia", "Oi"): a Iara lê as 15 mensagens anteriores para saber se é chegada
+    // (responde) ou despedida (fica em silêncio). Sem conversa antes, ou conversa parada há horas, é chegada; em dúvida
+    // também. Caso de 13/12, 14h55: lead do anúncio mandou só "Boa tarde" e ficou sem resposta (tomado por despedida).
+    let saudacaoDeChegada = false;
+    if (!calibrando && ehSoCumprimento(textBody)) {
+      const tipo = await saudacaoInicialOuFinal(phone, textBody);
+      saudacaoDeChegada = tipo === 'inicial';
+      console.log(`[saudacao] ${phone}: "${String(textBody).slice(0, 40)}" = ${tipo === 'inicial' ? 'chegada (responde)' : 'despedida (silêncio)'}`);
+    }
     const leadAguardando = posicaoVendas() !== 'desligada' && ehDaFuncaoVendas(await fichaDoCRM(phone).catch(() => null))
       && !/^\s*(ok(ay)?|obrigad[oa]|muito obrigad[oa]|valeu|blz|beleza|certo|combinado|t[áa] bom|tchau|at[ée] mais|👍|🙏)[\s.!,]*$/i.test(String(textBody || ''));
     if (!calibrando && !leadAguardando && !saudacaoDeChegada && !(await precisaDeResposta(phone, textBody))) {
