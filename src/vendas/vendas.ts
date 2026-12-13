@@ -92,6 +92,8 @@ export interface RascunhoVendas {
     graves?: string[]; repetida?: boolean };
   // Regra de 09/12: só vai para aprovação o que a Iara não tem certeza elevada
   certeza?: 'alta' | 'baixa';
+  // Regra de 13/12: lavoura, safra e ano que ainda faltam no caso (Proagro e seguro de lavoura)
+  faltamEssenciais?: string[];
   motivoCerteza?: string | null;
   // Nada novo a dizer (só chegaram mais arquivos do mesmo tipo, já confirmados): a Iara não manda nada
   silencio?: boolean;
@@ -137,7 +139,7 @@ const OBJETIVO_LEAD_NOVO = `OBJETIVO DA CONVERSA COM O LEAD (regra de 07/12, val
 // Conversa já estruturada: sem entrevista de primeiro contato
 function CONVERSA_ESTRUTURADA(motivo: string): string {
   return `CONVERSA JÁ ESTRUTURADA (${motivo}). Regra do Dr. Wesley de 07/12, vale acima do roteiro e do POP:
-- NÃO faça a entrevista de primeiro contato: não pergunte se é agricultor, o que planta, se continua na lavoura, quantos hectares, nem "qual foi o problema". Isso já é sabido pela conversa com o escritório e pelos documentos.
+- NÃO faça a entrevista de primeiro contato: não pergunte se é agricultor, se continua na lavoura, quantos hectares, nem "qual foi o problema". Isso já é sabido pela conversa com o escritório e pelos documentos. Exceção: os DADOS ESSENCIAIS DO CASO (lavoura, safra e ano), quando aparecerem abaixo como faltando, são perguntados sempre.
 - Responda ao que a pessoa disse agora e siga o que já foi combinado (documentos, ligação, próximo passo). Se ela mandou documento, confirme o que chegou; se prometeu mandar, agradeça e combine sem pressão.
 - Só pergunte algo se for indispensável para o próximo passo combinado, e no máximo uma pergunta. Se não há nada a perguntar, não pergunte.
 - No JSON, "perfil" e "respostas" podem ficar vazios ({} e "nao_sabe"); "triagem" é "lead".`;
@@ -150,6 +152,30 @@ function CONVERSA_ESTRUTURADA(motivo: string): string {
 // da abertura de lead (recepcao.ts motivoSemAberturaDeLead), mas sem contar as falas da própria Iara,
 // que existem em qualquer lead depois da primeira mensagem.
 const RE_PROMETEU_DOCUMENTO = /\b(vou|vamos|irei|posso|consigo)\s+(te\s+|lhe\s+)?(mandar|enviar|passar|providenciar|tirar|pegar|buscar|levar)\b|\b(mando|envio|passo|levo)\s+(amanh|hoje|depois|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|semana|logo|mais tarde|[aà] noite|de noite)|\bpedi\s+(os\s+|o\s+|as\s+|a\s+)?(documento|papel|papeis|papéis|extrato|contrato|laudo)/i;
+// Dados essenciais do caso de Proagro e seguro de lavoura (regra do Dr. Wesley de 13/12: "isso não pode falhar"):
+// a lavoura (o que plantou), a safra e o ano. Valem mesmo em conversa já estruturada; só se pulam quando já
+// aparecem no que o contato disse, nos documentos dele ou nas respostas da entrevista na ficha.
+const RE_LAVOURA = /\b(soja|milho|trigo|feij[aã]o|caf[eé]|arroz|aveia|cevada|algod[aã]o|sorgo|cana|mandioca|fumo|tabaco|uva|laranja|tomate|batata|canola|girassol|amendoim|triticale|centeio|pastagem|hortali\w*|fruta\w*|lavoura de \w+)\b/i;
+const RE_SAFRA = /\bsafr(a|inha)\s+(de\s+|d[ao]\s+)?((19|20)?\d\d\s*\/\s*(19|20)?\d\d|(19|20)\d\d|ver[aã]o|inverno|passada|retrasada|atual|dess?e ano|dest?e ano)|\b(19|20)\d\d\s*\/\s*(19|20)?\d\d\b|\bsafrinha\b/i;
+const RE_ANO = /\b20[0-3]\d\b|\bano passado\b|\bano retrasado\b|\b(ess?e|est?e|ness?e|nest?e) ano\b|\bh[aá] \d+ anos?\b|\b(faz|fazem) \d+ anos?\b/i;
+export function dadosEssenciaisQueFaltam(produtoId: string | null | undefined, textoDoContato: string, ficha: FichaCRM | null): string[] {
+  if (!produtoId || !/proagro|seguro_agricola/i.test(produtoId)) return [];
+  const respostas = Object.values(ficha?.entrevista?.respostas || {}).map(r => `${r.pergunta || ''} ${r.resposta || ''}`).join(' ');
+  const t = `${textoDoContato} ${respostas} ${ficha?.perfil || ''}`;
+  const faltam: string[] = [];
+  if (!RE_LAVOURA.test(t)) faltam.push('a lavoura (o que plantou)');
+  if (!RE_SAFRA.test(t)) faltam.push('qual safra');
+  if (!RE_ANO.test(t) && !/\b(19|20)?\d\d\s*\/\s*(19|20)?\d\d\b/.test(t)) faltam.push('de que ano');
+  return faltam;
+}
+const BLOCO_ESSENCIAIS = (faltam: string[]) => faltam.length ? `DADOS ESSENCIAIS DO CASO (regra do Dr. Wesley de 13/12, vale acima de tudo, inclusive da conversa já estruturada e do item 3 do objetivo): ainda NÃO se sabe ${faltam.join(', ')}. Antes de pedir documento, falar de análise ou marcar ligação, pergunte o próximo que falta, UMA pergunta por mensagem e com naturalidade (ex.: "E foi em qual lavoura, soja ou milho?", "Isso foi em qual safra, de que ano?"; safra e ano podem ir juntos na mesma pergunta). Nunca pule estes dados.` : '';
+
+/** O rascunho pulou os dados essenciais (não pergunta lavoura, safra nem ano quando faltam)? Então não sai sozinho. */
+export function pulouEssenciais(mensagem: string, faltam: string[] | undefined): boolean {
+  if (!faltam || !faltam.length) return false;
+  return !/\b(lavoura|plant\w*|safra|safrinha|ano|cultura|soja|milho|trigo)\b[^?]*\?/i.test(String(mensagem || ''));
+}
+
 export function motivoConversaEstruturada(phone: string, historico: Array<{ role: string; body: string }>, mensagemCliente: string, ficha: FichaCRM | null): string | null {
   if (historico.some(m => m.role === 'wesley')) return 'o Dr. Wesley já falou com o contato';
   const doCliente = historico.filter(m => m.role === 'client').map(m => String(m.body || '')).concat([String(mensagemCliente || '')]);
@@ -215,6 +241,8 @@ export async function redigirVendas(phone: string, mensagemCliente: string, hist
   const perguntas = (produto?.perguntas || []).filter(Boolean);
   const ent = ficha?.entrevista || null;
   const respondidas = ent?.respostas || {};
+  const textoDoContato = historico.filter(m => m.role === 'client').map(m => String(m.body || '')).concat([String(mensagemCliente || '')]).join(' ');
+  const faltamEssenciais = toque ? [] : dadosEssenciaisQueFaltam(produto?.id, textoDoContato, ficha);
   const roteiro = perguntas.length && !estruturada ? `ROTEIRO DO PRODUTO (perguntas da entrevista):
 ${perguntas.map((q, i) => { const r = respondidas[String(i + 1)]; return `${i + 1}. ${q}${r ? ` — JÁ RESPONDIDA: ${r.resposta}` : ' — FALTA'}`; }).join('\n')}
 Faça só a PRÓXIMA pergunta que falta, uma por vez e com naturalidade (pode pular a que já ficou clara na conversa). Não repita perguntas já respondidas.` : '';
@@ -247,6 +275,7 @@ Regras do follow-up: traga algo NOVO e útil (nunca "só passando para saber"), 
 ${exemplosParecidos(produto?.nome || null, mensagemCliente)}
 ${correcoes.length ? `\nCORREÇÕES RECENTES DO DR. WESLEY (prefira o estilo corrigido):\n${correcoes.map((c, i) => `${i + 1}. Original: "${c.original.slice(0, 400)}" → Corrigido: "${c.corrected.slice(0, 400)}"`).join('\n')}\n` : ''}
 ${estruturada ? CONVERSA_ESTRUTURADA(estruturada) : OBJETIVO_LEAD_NOVO}
+${BLOCO_ESSENCIAIS(faltamEssenciais)}
 ${JEITO_DE_FALAR}
 ${blocoEspanto(historico)}
 ${jaSeIdentificou(historico) ? 'NESTA CONVERSA você JÁ se identificou como secretária: pode citar o Dr. Wesley sem repetir a apresentação.' : 'NESTA CONVERSA você AINDA NÃO se identificou: se a mensagem citar o Dr. Wesley, comece dizendo que é a Iara, secretária dele.'}
@@ -333,6 +362,7 @@ Responda SOMENTE com um JSON, sem markdown:
     certeza: j?.certeza && String(j.certeza.nivel) === 'alta' ? 'alta' : 'baixa',
     motivoCerteza: j?.certeza?.motivo ? String(j.certeza.motivo).slice(0, 200) : (j ? 'a Iara não informou a certeza' : 'resposta fora do formato'),
     silencio: j?.silencio === true,
+    faltamEssenciais,
     provasAceitas: j?.provas_aceitas === true, fraseObrigatoria: [1, 2, 3].includes(Number(j?.frase_obrigatoria)) ? Number(j.frase_obrigatoria) : null,
   };
 }

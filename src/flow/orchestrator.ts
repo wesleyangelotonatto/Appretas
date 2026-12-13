@@ -22,7 +22,7 @@ import { texto, MSG_ASSISTENTE_VIRTUAL_PADRAO } from '../textos/textos';
 import { contemDaLista } from '../config/ajustes';
 import { pedidoDeDescadastro, descadastrar, descadastrado } from '../vendas/disparo';
 import { lerArquivo, textoDoAnexo } from './leitorDeArquivo';
-import { posicaoVendas, posicaoParaLead, secretariaLigada, ehDaFuncaoVendas, redigirVendas, revisar, atualizarPerfilENota } from '../vendas/vendas';
+import { posicaoVendas, posicaoParaLead, secretariaLigada, ehDaFuncaoVendas, redigirVendas, revisar, atualizarPerfilENota, pulouEssenciais } from '../vendas/vendas';
 import { fichaDoCRM, registrarNaFicha , enviarTranscricaoAoCRM } from '../integrations/crm';
 import { ehSoCumprimento, saudacaoInicialOuFinal } from './saudacao';
 
@@ -954,6 +954,8 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           if (rv.certeza !== 'alta') motivosIncerteza.push('Iara sem certeza: ' + (rv.motivoCerteza || '?'));
           if (rv.revisao?.sensivel) motivosIncerteza.push('assunto sensível');
           if (rv.revisao?.graves?.length) motivosIncerteza.push('revisor: ' + rv.revisao.graves.join(' | '));
+          // Regra de 13/12 (caso Mauro): sem perguntar lavoura, safra e ano quando faltam, o texto não sai sozinho
+          if (pulouEssenciais(rv.mensagem, rv.faltamEssenciais)) motivosIncerteza.push('pulou a entrevista: falta ' + (rv.faltamEssenciais || []).join(', '));
           const precisaOlhar = motivosIncerteza.length > 0;
           // Lead: sem cabeçalho "Iara - Secretária"; 1ª mensagem com a abertura curta de lead (assunto, meia linha de
           // apresentação e uma pergunta); nas seguintes, só o cumprimento do dia antes do texto da Iara
@@ -986,6 +988,24 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
             for (const velho of substituirRascunhosDeVendas(phone, Number(id))) io?.emit('approval_sent', { id: velho, phone, substituido: true });
             io?.emit('pending_approval', { id, phone, draft: msgLead, context: ctxFila, timestamp: Date.now(), nome: displayName, tipo_contato: 'LEAD (Vendas)' });
             console.log(`[vendas] rascunho para aprovação (${posVendas === 'treino' ? 'treino' : motivosIncerteza.join('; ')}) — ${phone} (${rv.produto || 'produto ?'} · ${rv.regra || '-'})`);
+            // Pedido do Dr. Wesley (13/12): o lead não fica sem resposta enquanto o rascunho espera a aprovação dele.
+            // Com Vendas ligada sai na hora uma frase de espera (textos dele), no máximo uma a cada 3 h por contato.
+            // Em Treino nada sai sozinho, então não há frase de espera.
+            if (posVendas !== 'treino' && !modoCalibragem() && process.env.MODO_TREINO !== 'true') {
+              try {
+                const esp = await import('../vendas/esperaAprovacao');
+                const porLinha = await (await import('../config/linhas')).exigeAprovacaoPorLinha(phone).catch(() => true);
+                if (!porLinha && esp.podeMandarEspera(phone)) {
+                  const motivo = motivosIncerteza.join('; ');
+                  const veioAudio = /[aá]udio|transcri/i.test(motivo);
+                  const tipo = esp.tipoDeEspera(textBody, motivo, veioAudio);
+                  const frase = esp.fraseDeEspera(phone, tipo, veioAudio);
+                  esp.registrarEspera(phone, frase);
+                  await deliverOrQueue(phone, frase, JSON.stringify({ funcao: 'vendas', modo: posVendas, regra: 'frase de espera (' + tipo + ')' }), io, displayName);
+                  console.log(`[vendas] frase de espera (${tipo}) enviada a ${phone} enquanto o rascunho aguarda aprovação`);
+                }
+              } catch (err) { console.error('[vendas] frase de espera:', (err as Error).message); }
+            }
           } else {
             await deliverOrQueue(phone, msgLead, ctxVendas, io, displayName);
           }

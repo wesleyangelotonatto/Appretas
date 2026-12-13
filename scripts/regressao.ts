@@ -493,6 +493,33 @@ async function main() {
     confere('lead novo que manda só "Boa tarde" = chegada (sem IA)', (await sd.saudacaoInicialOuFinal(telNovo, 'Boa tarde')) === 'inicial');
   }
 
+  console.log('Entrevista de lavoura, safra e ano nunca pulada (caso Mauro, 13/12)');
+  {
+    const vd = await import('../src/vendas/vendas');
+    const f1 = vd.dadosEssenciaisQueFaltam('proagro_negado', 'Fui enganado. Alegaram que os mapas não tavam certo', null);
+    confere('Mauro: faltam lavoura, safra e ano', f1.length === 3, f1);
+    const f2 = vd.dadosEssenciaisQueFaltam('proagro_negado', 'Plantei soja na safra 23/24', null);
+    confere('soja na safra 23/24: nada falta', f2.length === 0, f2);
+    confere('revisão de cédula não exige lavoura e safra', vd.dadosEssenciaisQueFaltam('revisao_de_cedulas_rurais', 'quero revisar', null).length === 0);
+    confere('pedir documento sem perguntar lavoura/safra = pulou a entrevista', vd.pulouEssenciais('Que coisa absurda. O senhor tem o laudo aí?', f1));
+    confere('perguntar a lavoura = não pulou', !vd.pulouEssenciais('Que coisa absurda. E foi em qual lavoura, soja ou milho?', f1));
+  }
+
+  console.log('Frase de espera enquanto o rascunho aguarda aprovação (13/12)');
+  {
+    const esp = await import('../src/vendas/esperaAprovacao');
+    confere('pediu áudio ou ligação = contato', esp.tipoDeEspera('Manda um áudio falado ou me liga, por favor', 'Iara sem certeza', true) === 'contato');
+    confere('mandou documento = documento', esp.tipoDeEspera('[Documento recebido: laudo.pdf]', 'Iara sem certeza', false) === 'documento');
+    confere('áudio confuso = confuso', esp.tipoDeEspera('Quando eu fiz, fiz no escritório', 'Iara sem certeza: Relato confuso e transcrito de áudio', true) === 'confuso');
+    confere('resto = geral', esp.tipoDeEspera('Fui enganado', 'Iara sem certeza: cobra andamento', false) === 'geral');
+    const tel = '5555900002222';
+    const fr1 = esp.fraseDeEspera(tel, 'geral', false); esp.registrarEspera(tel, fr1);
+    confere('frase de espera é um texto do Dr. Wesley', esp.FRASES_ESPERA.geral.includes(fr1));
+    confere('não repete a última frase usada', esp.fraseDeEspera(tel, 'geral', false) !== fr1);
+    confere('"Recebi seu áudio" só quando veio áudio', !esp.fraseDeEspera(tel, 'confuso', false).startsWith('Recebi seu áudio'));
+    confere('no máximo uma a cada 3 h', !esp.podeMandarEspera(tel) && esp.podeMandarEspera(tel, Date.now() + 3 * 3600 * 1000 + 1));
+  }
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });
