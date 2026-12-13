@@ -502,6 +502,10 @@ async function main() {
     confere('soja na safra 23/24: nada falta', f2.length === 0, f2);
     confere('revisão de cédula não exige lavoura e safra', vd.dadosEssenciaisQueFaltam('revisao_de_cedulas_rurais', 'quero revisar', null).length === 0);
     confere('pedir documento sem perguntar lavoura/safra = pulou a entrevista', vd.pulouEssenciais('Que coisa absurda. O senhor tem o laudo aí?', f1));
+    confere('dado na ficha do CRM (nota da equipe) conta como já sabido', vd.dadosEssenciaisQueFaltam('proagro_negado', 'Fui enganado', { ligacoesENotas: [{ em: 0, tipo: 'nota', titulo: 'Ligação', detalhe: 'Plantou soja na safra 22/23', autor: 'Wesley' }] } as any).length === 0);
+    confere('pergunta do escritório ("soja ou milho?") não conta como resposta', vd.dadosEssenciaisQueFaltam('proagro_negado', 'Não sei', null).length === 3);
+    confere('o que a Iara identificou pelo contexto sai da lista', vd.combinarEssenciais(f1, { lavoura: 'milho', safra: 'safrinha', ano: null }).join() === 'de que ano');
+    confere('sem o campo da Iara, fica a leitura automática', vd.combinarEssenciais(f1, undefined).length === 3);
     confere('perguntar a lavoura = não pulou', !vd.pulouEssenciais('Que coisa absurda. E foi em qual lavoura, soja ou milho?', f1));
   }
 

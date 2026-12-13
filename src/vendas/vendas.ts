@@ -160,15 +160,29 @@ const RE_SAFRA = /\bsafr(a|inha)\s+(de\s+|d[ao]\s+)?((19|20)?\d\d\s*\/\s*(19|20)
 const RE_ANO = /\b20[0-3]\d\b|\bano passado\b|\bano retrasado\b|\b(ess?e|est?e|ness?e|nest?e) ano\b|\bh[aá] \d+ anos?\b|\b(faz|fazem) \d+ anos?\b/i;
 export function dadosEssenciaisQueFaltam(produtoId: string | null | undefined, textoDoContato: string, ficha: FichaCRM | null): string[] {
   if (!produtoId || !/proagro|seguro_agricola/i.test(produtoId)) return [];
-  const respostas = Object.values(ficha?.entrevista?.respostas || {}).map(r => `${r.pergunta || ''} ${r.resposta || ''}`).join(' ');
-  const t = `${textoDoContato} ${respostas} ${ficha?.perfil || ''}`;
+  // O que o contato disse (inclusive o conteúdo lido dos documentos dele) + o que a ficha do CRM já sabe: respostas da
+  // entrevista, perfil, notas e ligações da equipe e notas da Iara. As perguntas do escritório não contam ("soja ou milho?").
+  const respostas = Object.values(ficha?.entrevista?.respostas || {}).map(r => String(r.resposta || '')).join(' ');
+  const notas = (ficha?.ligacoesENotas || []).map(n => `${n.titulo || ''} ${n.detalhe || ''}`).concat((ficha?.notasIara || []).map(n => String(n.detalhe || ''))).join(' ');
+  const t = `${textoDoContato} ${respostas} ${ficha?.perfil || ''} ${notas}`;
   const faltam: string[] = [];
   if (!RE_LAVOURA.test(t)) faltam.push('a lavoura (o que plantou)');
   if (!RE_SAFRA.test(t)) faltam.push('qual safra');
   if (!RE_ANO.test(t) && !/\b(19|20)?\d\d\s*\/\s*(19|20)?\d\d\b/.test(t)) faltam.push('de que ano');
   return faltam;
 }
-const BLOCO_ESSENCIAIS = (faltam: string[]) => faltam.length ? `DADOS ESSENCIAIS DO CASO (regra do Dr. Wesley de 13/12, vale acima de tudo, inclusive da conversa já estruturada e do item 3 do objetivo): ainda NÃO se sabe ${faltam.join(', ')}. Antes de pedir documento, falar de análise ou marcar ligação, pergunte o próximo que falta, UMA pergunta por mensagem e com naturalidade (ex.: "E foi em qual lavoura, soja ou milho?", "Isso foi em qual safra, de que ano?"; safra e ano podem ir juntos na mesma pergunta). Nunca pule estes dados.` : '';
+const BLOCO_ESSENCIAIS = (faltam: string[]) => faltam.length ? `DADOS ESSENCIAIS DO CASO (regras do Dr. Wesley de 13/12, valem acima de tudo, inclusive da conversa já estruturada e do item 3 do objetivo): a lavoura (o que plantou), a safra e o ano. Pela leitura automática, pode ainda faltar: ${faltam.join(', ')}.
+- ANTES DE PERGUNTAR, entenda o contexto: leia o histórico inteiro, o conteúdo dos documentos que ele mandou e a FICHA DO CRM acima (respostas da entrevista, perfil, notas e ligações da equipe). Se o dado já foi dito, mesmo com outras palavras ("colhi pouco milho", "aquela da seca de 2022", "safrinha do ano passado"), ou já está na ficha, NÃO pergunte de novo.
+- Se você ou o Dr. Wesley já perguntou e ele respondeu, use a resposta. Se já perguntou e ele ainda não respondeu porque falou de outra coisa, responda ao que ele disse e retome a pergunta com naturalidade, com outras palavras, sem cobrar.
+- O que realmente faltar, pergunte antes de pedir documento, falar de análise ou marcar ligação: UMA pergunta por mensagem e com naturalidade (ex.: "E foi em qual lavoura, soja ou milho?", "Isso foi em qual safra, de que ano?"; safra e ano podem ir juntos). Nunca pule o que falta.
+- No JSON, informe "essenciais": {"lavoura": "o que identificou ou null", "safra": "... ou null", "ano": "... ou null"}.` : '';
+
+/** Tira da lista o que a Iara identificou pelo contexto (conversa, documentos, ficha); sem o campo, fica a leitura automática. */
+export function combinarEssenciais(faltam: string[], ess: any): string[] {
+  if (!faltam.length || !ess || typeof ess !== 'object') return faltam;
+  const tem = (v: unknown) => v != null && String(v).trim() !== '' && !/^(null|nao sei|não sei|desconhecid\w*|\?|-)$/i.test(String(v).trim());
+  return faltam.filter(f => !(/lavoura/.test(f) ? tem(ess.lavoura) : /safra/.test(f) ? tem(ess.safra) : /ano/.test(f) ? tem(ess.ano) : false));
+}
 
 /** O rascunho pulou os dados essenciais (não pergunta lavoura, safra nem ano quando faltam)? Então não sai sozinho. */
 export function pulouEssenciais(mensagem: string, faltam: string[] | undefined): boolean {
@@ -362,7 +376,7 @@ Responda SOMENTE com um JSON, sem markdown:
     certeza: j?.certeza && String(j.certeza.nivel) === 'alta' ? 'alta' : 'baixa',
     motivoCerteza: j?.certeza?.motivo ? String(j.certeza.motivo).slice(0, 200) : (j ? 'a Iara não informou a certeza' : 'resposta fora do formato'),
     silencio: j?.silencio === true,
-    faltamEssenciais,
+    faltamEssenciais: combinarEssenciais(faltamEssenciais, j?.essenciais),
     provasAceitas: j?.provas_aceitas === true, fraseObrigatoria: [1, 2, 3].includes(Number(j?.frase_obrigatoria)) ? Number(j.frase_obrigatoria) : null,
   };
 }
