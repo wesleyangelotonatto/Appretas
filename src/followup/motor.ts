@@ -3,7 +3,7 @@
 // Cada TIPO (cartão da tela Follow-up) diz: quem recebe (etiqueta + grupo), as mensagens
 // (orientação para a Iara + depois de quanto tempo sem resposta) e o que fazer ao terminar.
 // O texto de cada mensagem é escrito pela Iara para aquela pessoa, a partir da orientação.
-import { getDb, getSetting, setSetting, savePendingApproval, saveMessage } from '../memory/db';
+import { getDb, getSetting, setSetting, savePendingApproval, saveMessage, temRespostaNaFila } from '../memory/db';
 import { criarMensagem } from '../ia';
 import { fichaDoCRM, registrarNaFicha, sugerirEtapa } from '../integrations/crm';
 import { enviarProativo, descadastrado, consumoHoje } from '../vendas/disparo';
@@ -163,6 +163,7 @@ function situacao(t: TipoFu, tel: string, c: Contato | null, manualInicio: numbe
   if (!t.mensagens.length) return fim('sem mensagens');
   const ultimo = msgs[msgs.length - 1], ultCli = [...msgs].reverse().find(m => m.role === 'client');
   if (ultimo && ultimo.role === 'client' && agora - ultimo.created_at < 30 * DIA) return fim('o contato falou por último: é caso de resposta, não de follow-up');
+  if (temRespostaNaFila(phone)) return fim('há resposta ao contato esperando aprovação: ele aguarda o escritório');
   let base = ultCli ? ultCli.created_at : Math.floor((c?.etapaDesde || c?.criadoEm || Date.now()) / 1000);
   if (t.etiqueta === 'et:12' && c?.proximoPrazo) base = Math.max(base, Math.floor(Date.parse(c.proximoPrazo + 'T08:00:00-03:00') / 1000) - t.mensagens[0].apos * DIA);
   if (t.grupo === 'fechou30' && c?.etapaDesde) base = Math.floor(c.etapaDesde / 1000);

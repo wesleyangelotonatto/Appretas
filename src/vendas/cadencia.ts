@@ -2,7 +2,7 @@
 // rascunho para aprovação; DESLIGADA: nada acontece.
 // Cada toque traz algo novo, passa pelo revisor e respeita 08h–21h e a pausa geral.
 // Lead que respondeu reinicia a cadência a partir da última fala dele.
-import { getDb } from '../memory/db';
+import { getDb, temRespostaNaFila } from '../memory/db';
 import { sugerirEtapa, fichaDoCRM, registrarNaFicha } from '../integrations/crm';
 import { enviarProativo, descadastrado } from './disparo';
 import { posicaoParaLead } from './vendas';
@@ -103,6 +103,7 @@ export async function rodarCadencias(): Promise<{ enviados: number; analisados: 
     const ultCliente = [...msgs].reverse().find(m => m.role === 'client');
     const ultimo = msgs[msgs.length - 1];
     if (!ultCliente || ultimo.role === 'client') continue; // lead falou por último: é resposta, não follow-up
+    if (temRespostaNaFila(phone)) continue; // resposta ao lead esperando aprovação: ele aguarda o escritório (13/12)
     if (!cfg.etapas[lead.etapa]) continue;
     const chaveCad = lead.etapa;
     // A janela de N dias (padrão 30) vale só para COMEÇAR uma sequência: quem já recebeu
@@ -172,6 +173,7 @@ async function cobrarDocumentos(leads: Array<{ tel: string; nome: string | null 
     const ultCliente = [...msgs].reverse().find(m => m.role === 'client');
     const agora = Date.now() / 1000;
     if (!ultCliente || agora - ultCliente.created_at < 2 * 86400) continue;
+    if (temRespostaNaFila(phone)) continue; // resposta ao lead esperando aprovação (13/12)
     const base = ultCliente.created_at;
     const feitos = (db.prepare("SELECT COUNT(*) n FROM vendas_toques WHERE phone = ? AND cadencia = 'docs' AND base = ?").get(phone, base) as any).n;
     if (feitos >= 4) continue;

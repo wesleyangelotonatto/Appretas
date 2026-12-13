@@ -476,6 +476,63 @@ async function main() {
     db.setSetting('funcao_vendas', 'treino');
   }
 
+  console.log('Cumprimento sozinho: chegada ou despedida pelas 15 mensagens anteriores (13/12)');
+  {
+    const sd = await import('../src/flow/saudacao');
+    for (const c of ['Boa tarde', 'boa noite!', 'Bom dia, tudo bem?', 'Oi', 'Olá', 'Bom dia Dr.']) confere(`"${c}" é só cumprimento`, sd.ehSoCumprimento(c));
+    for (const c of ['ok obrigado', 'Boa tarde, quero saber do Proagro', 'Valeu']) confere(`"${c}" não é só cumprimento`, !sd.ehSoCumprimento(c));
+    const agora = Math.floor(Date.now() / 1000);
+    confere('sem conversa antes = chegada', sd.saudacaoPelaRegra([], agora) === 'inicial');
+    confere('conversa parada há 5 h = chegada', sd.saudacaoPelaRegra([{ role: 'iara', body: 'Até mais!', created_at: agora - 5 * 3600 }], agora) === 'inicial');
+    confere('conversa de agora há pouco = depende do contexto (IA)', sd.saudacaoPelaRegra([{ role: 'iara', body: 'Boa noite, até amanhã', created_at: agora - 60 }], agora) === null);
+    const hist = [{ role: 'iara', body: 'a', created_at: 1 }, { role: 'client', body: 'b', created_at: 2 }, { role: 'client', body: 'Boa tarde', created_at: 3 }];
+    const ant = sd.mensagensAnteriores(hist, 'Boa tarde');
+    confere('o bloco que acabou de chegar não entra nas anteriores', ant.length === 2 && ant[1].body === 'b', ant);
+    confere('no máximo 15 anteriores', sd.mensagensAnteriores(Array.from({ length: 30 }, (_, i) => ({ role: 'iara', body: 'x' + i, created_at: i })), 'Oi').length === 15);
+    const telNovo = '5555900001111';
+    confere('lead novo que manda só "Boa tarde" = chegada (sem IA)', (await sd.saudacaoInicialOuFinal(telNovo, 'Boa tarde')) === 'inicial');
+  }
+
+  console.log('Entrevista de lavoura, safra e ano nunca pulada (caso Mauro, 13/12)');
+  {
+    const vd = await import('../src/vendas/vendas');
+    const f1 = vd.dadosEssenciaisQueFaltam('proagro_negado', 'Fui enganado. Alegaram que os mapas não tavam certo', null);
+    confere('Mauro: faltam lavoura, safra e ano', f1.length === 3, f1);
+    const f2 = vd.dadosEssenciaisQueFaltam('proagro_negado', 'Plantei soja na safra 23/24', null);
+    confere('soja na safra 23/24: nada falta', f2.length === 0, f2);
+    confere('revisão de cédula não exige lavoura e safra', vd.dadosEssenciaisQueFaltam('revisao_de_cedulas_rurais', 'quero revisar', null).length === 0);
+    confere('pedir documento sem perguntar lavoura/safra = pulou a entrevista', vd.pulouEssenciais('Que coisa absurda. O senhor tem o laudo aí?', f1));
+    confere('dado na ficha do CRM (nota da equipe) conta como já sabido', vd.dadosEssenciaisQueFaltam('proagro_negado', 'Fui enganado', { ligacoesENotas: [{ em: 0, tipo: 'nota', titulo: 'Ligação', detalhe: 'Plantou soja na safra 22/23', autor: 'Wesley' }] } as any).length === 0);
+    confere('pergunta do escritório ("soja ou milho?") não conta como resposta', vd.dadosEssenciaisQueFaltam('proagro_negado', 'Não sei', null).length === 3);
+    confere('o que a Iara identificou pelo contexto sai da lista', vd.combinarEssenciais(f1, { lavoura: 'milho', safra: 'safrinha', ano: null }).join() === 'de que ano');
+    confere('sem o campo da Iara, fica a leitura automática', vd.combinarEssenciais(f1, undefined).length === 3);
+    confere('contato novo: não usa a ficha', !vd.contatoComHistorico('5555900003333', [{ role: 'iara', body: 'Boa tarde, tudo em paz por aí?' }]));
+    confere('Dr. Wesley já falou: usa a ficha', vd.contatoComHistorico('5555900003333', [{ role: 'wesley', body: 'oi' }]));
+    confere('marcar ligação sem perguntar lavoura/safra = pulou', vd.pulouEssenciais('Pelo que contou vale a gente conversar. Qual o melhor dia e horário pra te ligar?', f1));
+    confere('resposta sem pedido (lead sem tempo) não é travada', !vd.pulouEssenciais('Entendo a correria, fica tranquilo. Pode me chamar a qualquer hora.', f1));
+    confere('perguntar a lavoura = não pulou', !vd.pulouEssenciais('Que coisa absurda. E foi em qual lavoura, soja ou milho?', f1));
+  }
+
+  console.log('Frase de espera enquanto o rascunho aguarda aprovação (13/12)');
+  {
+    const esp = await import('../src/vendas/esperaAprovacao');
+    confere('pediu áudio ou ligação = contato', esp.tipoDeEspera('Manda um áudio falado ou me liga, por favor', 'Iara sem certeza', true) === 'contato');
+    confere('mandou documento = documento', esp.tipoDeEspera('[Documento recebido: laudo.pdf]', 'Iara sem certeza', false) === 'documento');
+    confere('áudio confuso = confuso', esp.tipoDeEspera('Quando eu fiz, fiz no escritório', 'Iara sem certeza: Relato confuso e transcrito de áudio', true) === 'confuso');
+    confere('resto = geral', esp.tipoDeEspera('Fui enganado', 'Iara sem certeza: cobra andamento', false) === 'geral');
+    const tel = '5555900002222';
+    const fr1 = esp.fraseDeEspera(tel, 'geral', false); esp.registrarEspera(tel, fr1);
+    confere('frase de espera é um texto do Dr. Wesley', esp.FRASES_ESPERA.geral.includes(fr1));
+    confere('não repete a última frase usada', esp.fraseDeEspera(tel, 'geral', false) !== fr1);
+    confere('"Recebi seu áudio" só quando veio áudio', !esp.fraseDeEspera(tel, 'confuso', false).startsWith('Recebi seu áudio'));
+    const telF = '5555900004444';
+    db.savePendingApproval(telF, 'toque', JSON.stringify({ funcao: 'vendas', modo: 'follow-up', regra: 'Follow-up 1' }));
+    confere('toque de follow-up na fila não conta como resposta pendente', !db.temRespostaNaFila(telF));
+    db.savePendingApproval(telF, 'resposta', JSON.stringify({ funcao: 'vendas', modo: 'ligada', regra: 'POP' }));
+    confere('resposta na fila: follow-up não sai por cima', db.temRespostaNaFila(telF) && db.temRespostaNaFila('555500004444'));
+    confere('no máximo uma a cada 3 h', !esp.podeMandarEspera(tel) && esp.podeMandarEspera(tel, Date.now() + 3 * 3600 * 1000 + 1));
+  }
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });

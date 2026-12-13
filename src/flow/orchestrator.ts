@@ -22,8 +22,9 @@ import { texto, MSG_ASSISTENTE_VIRTUAL_PADRAO } from '../textos/textos';
 import { contemDaLista } from '../config/ajustes';
 import { pedidoDeDescadastro, descadastrar, descadastrado } from '../vendas/disparo';
 import { lerArquivo, textoDoAnexo } from './leitorDeArquivo';
-import { posicaoVendas, posicaoParaLead, secretariaLigada, ehDaFuncaoVendas, redigirVendas, revisar, atualizarPerfilENota } from '../vendas/vendas';
+import { posicaoVendas, posicaoParaLead, secretariaLigada, ehDaFuncaoVendas, redigirVendas, revisar, atualizarPerfilENota, pulouEssenciais } from '../vendas/vendas';
 import { fichaDoCRM, registrarNaFicha , enviarTranscricaoAoCRM } from '../integrations/crm';
+import { ehSoCumprimento, saudacaoInicialOuFinal } from './saudacao';
 
 interface IncomingMessage {
   phone: string;
@@ -626,16 +627,25 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     // comparar, corrigir e treinar a IA sem que nada chegue ao cliente.
     // Lead em atendimento de Vendas não fica no silêncio: "E aí", "?", "alô" são cobrança de resposta (caso de 04/12).
     // Só não responde ao que é claramente um encerramento ("ok", "obrigado", "valeu").
+    // Só um cumprimento ("Boa tarde", "Bom dia", "Oi"): a Iara lê as 15 mensagens anteriores para saber se é chegada
+    // (responde) ou despedida (fica em silêncio). Sem conversa antes, ou conversa parada há horas, é chegada; em dúvida
+    // também. Caso de 13/12, 14h55: lead do anúncio mandou só "Boa tarde" e ficou sem resposta (tomado por despedida).
+    let saudacaoDeChegada = false;
+    if (!calibrando && ehSoCumprimento(textBody)) {
+      const tipo = await saudacaoInicialOuFinal(phone, textBody);
+      saudacaoDeChegada = tipo === 'inicial';
+      console.log(`[saudacao] ${phone}: "${String(textBody).slice(0, 40)}" = ${tipo === 'inicial' ? 'chegada (responde)' : 'despedida (silêncio)'}`);
+    }
     const leadAguardando = posicaoVendas() !== 'desligada' && ehDaFuncaoVendas(await fichaDoCRM(phone).catch(() => null))
       && !/^\s*(ok(ay)?|obrigad[oa]|muito obrigad[oa]|valeu|blz|beleza|certo|combinado|t[áa] bom|tchau|at[ée] mais|👍|🙏)[\s.!,]*$/i.test(String(textBody || ''));
-    if (!calibrando && !leadAguardando && !(await precisaDeResposta(phone, textBody))) {
+    if (!calibrando && !leadAguardando && !saudacaoDeChegada && !(await precisaDeResposta(phone, textBody))) {
       console.log(`[orchestrator] ${phone} não pede resposta — nenhuma mensagem gerada`);
       return;
     }
 
     // Encerramento antes de qualquer resposta — vale para novos e existentes:
     // "Ok, obrigada", "Tudo bem", "Até mais" etc. não pedem resposta
-    if (!calibrando && isEncerramento(textBody)) {
+    if (!calibrando && !saudacaoDeChegada && isEncerramento(textBody)) {
       console.log(`[orchestrator] encerramento detectado antes da saudação — sem resposta para ${phone}: "${textBody}"`);
       return;
     }
@@ -787,7 +797,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     }
 
     // 10. Encerramento — cliente não está aguardando resposta
-    if (isEncerramento(textBody)) {
+    if (!saudacaoDeChegada && isEncerramento(textBody)) {
       console.log(`[orchestrator] encerramento detectado — sem resposta para ${phone}: "${textBody}"`);
       return;
     }
@@ -944,6 +954,8 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           if (rv.certeza !== 'alta') motivosIncerteza.push('Iara sem certeza: ' + (rv.motivoCerteza || '?'));
           if (rv.revisao?.sensivel) motivosIncerteza.push('assunto sensível');
           if (rv.revisao?.graves?.length) motivosIncerteza.push('revisor: ' + rv.revisao.graves.join(' | '));
+          // Regra de 13/12 (caso Mauro): sem perguntar lavoura, safra e ano quando faltam, o texto não sai sozinho
+          if (pulouEssenciais(rv.mensagem, rv.faltamEssenciais)) motivosIncerteza.push('pulou a entrevista: falta ' + (rv.faltamEssenciais || []).join(', '));
           const precisaOlhar = motivosIncerteza.length > 0;
           // Lead: sem cabeçalho "Iara - Secretária"; 1ª mensagem com a abertura curta de lead (assunto, meia linha de
           // apresentação e uma pergunta); nas seguintes, só o cumprimento do dia antes do texto da Iara
@@ -969,12 +981,36 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
             // Só repetiria o que já foi dito: não envia e não vira rascunho (caso Roberto, 09/12)
             console.log(`[vendas] ${phone}: resposta repetiria mensagem já enviada — nada enviado, sem rascunho`);
           } else if (posVendas === 'treino' || (!primeiraAoLead && precisaOlhar)) {
+            // Pedido do Dr. Wesley (13/12): o lead não fica sem resposta enquanto o rascunho espera a aprovação dele.
+            // Com Vendas ligada sai na hora uma frase de espera (textos dele), no máximo uma a cada 3 h por contato.
+            // Em Treino nada sai sozinho, então não há frase de espera. A frase leva o cumprimento do dia; o rascunho
+            // que fica na fila vai sem ele, para o cumprimento não chegar depois da frase.
+            let rascunhoDaFila = msgLead;
+            if (posVendas !== 'treino' && !modoCalibragem() && process.env.MODO_TREINO !== 'true') {
+              try {
+                const esp = await import('../vendas/esperaAprovacao');
+                const porLinha = await (await import('../config/linhas')).exigeAprovacaoPorLinha(phone).catch(() => true);
+                if (!porLinha && esp.podeMandarEspera(phone)) {
+                  const motivo = motivosIncerteza.join('; ');
+                  const veioAudio = /[aá]udio|transcri/i.test(motivo);
+                  const tipo = esp.tipoDeEspera(textBody, motivo, veioAudio);
+                  const frase = esp.fraseDeEspera(phone, tipo, veioAudio);
+                  const fraseComDia = recLead.comAberturaDoDia(phone, frase, displayName, { lead: true });
+                  const saiu = await deliverOrQueue(phone, fraseComDia, JSON.stringify({ funcao: 'vendas', modo: posVendas, regra: 'frase de espera (' + tipo + ')' }), io, displayName);
+                  if (saiu) {
+                    esp.registrarEspera(phone, frase);
+                    rascunhoDaFila = rv.mensagem;
+                    console.log(`[vendas] frase de espera (${tipo}) enviada a ${phone} enquanto o rascunho aguarda aprovação`);
+                  }
+                }
+              } catch (err) { console.error('[vendas] frase de espera:', (err as Error).message); }
+            }
             // O rascunho novo já leva em conta as mensagens anteriores: substitui o rascunho de Vendas que ainda
             // esperava aprovação para este contato, em vez de acumular textos parecidos na fila
             const ctxFila = posVendas === 'treino' ? ctxVendas : JSON.stringify({ ...JSON.parse(ctxVendas), motivoAprovacao: motivosIncerteza });
-            const id = savePendingApproval(phone, msgLead, ctxFila);
+            const id = savePendingApproval(phone, rascunhoDaFila, ctxFila);
             for (const velho of substituirRascunhosDeVendas(phone, Number(id))) io?.emit('approval_sent', { id: velho, phone, substituido: true });
-            io?.emit('pending_approval', { id, phone, draft: msgLead, context: ctxFila, timestamp: Date.now(), nome: displayName, tipo_contato: 'LEAD (Vendas)' });
+            io?.emit('pending_approval', { id, phone, draft: rascunhoDaFila, context: ctxFila, timestamp: Date.now(), nome: displayName, tipo_contato: 'LEAD (Vendas)' });
             console.log(`[vendas] rascunho para aprovação (${posVendas === 'treino' ? 'treino' : motivosIncerteza.join('; ')}) — ${phone} (${rv.produto || 'produto ?'} · ${rv.regra || '-'})`);
           } else {
             await deliverOrQueue(phone, msgLead, ctxVendas, io, displayName);
