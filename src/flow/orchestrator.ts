@@ -626,16 +626,20 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     // comparar, corrigir e treinar a IA sem que nada chegue ao cliente.
     // Lead em atendimento de Vendas não fica no silêncio: "E aí", "?", "alô" são cobrança de resposta (caso de 04/12).
     // Só não responde ao que é claramente um encerramento ("ok", "obrigado", "valeu").
+    // Contato novo cuja 1ª mensagem é só um cumprimento ("Boa tarde", "Bom dia", "Oi"): é chegada, não despedida.
+    // Caso de 13/12, 14h55: lead clicou no anúncio e mandou só "Boa tarde"; a Iara tomou por encerramento e ficou calada.
+    const saudacaoDeChegada = !session && !temHistoricoAnterior(phone)
+      && /^\s*(boa\s*(tarde|noite)|bom\s*dia|ol[áa]|oi+|opa|e\s*a[ií])[\s!.,]*(tudo\s*(bem|bom|certo)\s*\??)?[\s!.,?]*$/i.test(String(textBody || ''));
     const leadAguardando = posicaoVendas() !== 'desligada' && ehDaFuncaoVendas(await fichaDoCRM(phone).catch(() => null))
       && !/^\s*(ok(ay)?|obrigad[oa]|muito obrigad[oa]|valeu|blz|beleza|certo|combinado|t[áa] bom|tchau|at[ée] mais|👍|🙏)[\s.!,]*$/i.test(String(textBody || ''));
-    if (!calibrando && !leadAguardando && !(await precisaDeResposta(phone, textBody))) {
+    if (!calibrando && !leadAguardando && !saudacaoDeChegada && !(await precisaDeResposta(phone, textBody))) {
       console.log(`[orchestrator] ${phone} não pede resposta — nenhuma mensagem gerada`);
       return;
     }
 
     // Encerramento antes de qualquer resposta — vale para novos e existentes:
     // "Ok, obrigada", "Tudo bem", "Até mais" etc. não pedem resposta
-    if (!calibrando && isEncerramento(textBody)) {
+    if (!calibrando && !saudacaoDeChegada && isEncerramento(textBody)) {
       console.log(`[orchestrator] encerramento detectado antes da saudação — sem resposta para ${phone}: "${textBody}"`);
       return;
     }
@@ -787,7 +791,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     }
 
     // 10. Encerramento — cliente não está aguardando resposta
-    if (isEncerramento(textBody)) {
+    if (!saudacaoDeChegada && isEncerramento(textBody)) {
       console.log(`[orchestrator] encerramento detectado — sem resposta para ${phone}: "${textBody}"`);
       return;
     }
