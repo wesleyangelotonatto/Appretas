@@ -12,7 +12,7 @@ export type StatusEnvio = 'enviado' | 'na_fila' | 'bloqueado' | 'calibragem' | '
 export interface ResultadoEnvio { status: StatusEnvio; corpo: string; }
 
 const API_URL = () => process.env.WASPEED_API_URL || 'https://api-whatsapp.wascript.com.br';
-import { tokenWaspeed } from '../config/linhas';
+import { tokenWaspeed, idWhatsapp } from '../config/linhas';
 
 // Trava de emergência: quando pausado, nenhum envio sai para o WhatsApp.
 // Ponto único de bloqueio — cobre webhook, crons e painel, já que todos passam por aqui.
@@ -161,7 +161,7 @@ const ESPERAS_REENVIO_SEG = [60, 120, 300, 600, 1800, 3600, 7200, 14400, 28800];
 const JANELA_REENVIO_SEG = 24 * 3600;
 
 async function postarTexto(phone: string, corpo: string): Promise<void> {
-  await axios.post(`${API_URL()}/api/enviar-texto/${tokenWaspeed(phone)}`, { phone, message: corpo }, { timeout: 60000 });
+  await axios.post(`${API_URL()}/api/enviar-texto/${tokenWaspeed(phone)}`, { phone: idWhatsapp(phone), message: corpo }, { timeout: 60000 });
 }
 
 function descreverErro(err: any): string {
@@ -251,7 +251,7 @@ export async function reenviarAgora(envio: { id: number; phone: string; corpo: s
 export async function sendMidiaBase64(phone: string, tipo: 'audio' | 'video', dataUri: string, legenda?: string): Promise<'enviado' | 'bloqueado' | 'calibragem'> {
   if (sistemaPausado()) { console.log(`[send] BLOQUEADO (sistema pausado) — ${tipo} NÃO enviado para ${phone}`); return 'bloqueado'; }
   if (interceptadoParaCalibragem(phone, `[${tipo}]${legenda ? ' — ' + legenda : ''}`, tipo === 'audio' ? 'áudio' : 'vídeo')) return 'calibragem';
-  const corpo: any = { phone, base64: dataUri };
+  const corpo: any = { phone: idWhatsapp(phone), base64: dataUri };
   if (tipo === 'video' && legenda) corpo.message = legenda;
   await axios.post(`${API_URL()}/api/enviar-${tipo}/${tokenWaspeed(phone)}`, corpo, { timeout: 180000, maxBodyLength: Infinity, maxContentLength: Infinity });
   return 'enviado';
@@ -321,13 +321,13 @@ export async function sendFile(phone: string, fileUrl: string, caption?: string)
         else console.error('[send] conversão do arquivo falhou, vai o original:', c.erro);
         if (tipo === 'video' && c.semSom) aviso = 'O vídeo do link não tem som.';
         const base64 = `data:${mimeFinal};base64,` + dados.toString('base64');
-        if (tipo === 'video') await axios.post(url('enviar-video'), { phone, base64, ...(caption ? { message: caption } : {}) }, opcoes);
-        else await axios.post(url('enviar-audio'), { phone, base64 }, opcoes);
+        if (tipo === 'video') await axios.post(url('enviar-video'), { phone: idWhatsapp(phone), base64, ...(caption ? { message: caption } : {}) }, opcoes);
+        else await axios.post(url('enviar-audio'), { phone: idWhatsapp(phone), base64 }, opcoes);
       } finally { try { fs.rmSync(pasta, { recursive: true, force: true }); } catch { /* nada */ } }
     } else if (tipo === 'imagem') {
-      await axios.post(url('enviar-imagem'), { phone, base64: `data:${mime};base64,` + buf.toString('base64'), ...(caption ? { message: caption } : {}) }, opcoes);
+      await axios.post(url('enviar-imagem'), { phone: idWhatsapp(phone), base64: `data:${mime};base64,` + buf.toString('base64'), ...(caption ? { message: caption } : {}) }, opcoes);
     } else {
-      await axios.post(url('enviar-documento'), { phone, base64: `data:${mime};base64,` + buf.toString('base64'), name: nome }, opcoes);
+      await axios.post(url('enviar-documento'), { phone: idWhatsapp(phone), base64: `data:${mime};base64,` + buf.toString('base64'), name: nome }, opcoes);
     }
     // O endpoint de áudio e o de documento não levam legenda: ela vai logo depois, como texto
     if (caption && (tipo === 'audio' || tipo === 'documento')) {
@@ -349,7 +349,7 @@ export async function createNote(phone: string, note: string): Promise<void> {
   try {
     // A API do Waspeed espera "userID" e "text" (com "phone"/"note" a nota era recusada: nenhuma era gravada)
     await axios.post(`${API_URL()}/api/criar-nota/${tokenWaspeed(phone)}`, {
-      userID: String(phone).includes('@g.us') ? String(phone).trim() : String(phone).replace(/\D/g, ''),
+      userID: String(phone).includes('@g.us') ? String(phone).trim() : idWhatsapp(String(phone).replace(/\D/g, '')),
       text: String(note || ''),
     }, { timeout: 20000 });
   } catch (err: any) {
