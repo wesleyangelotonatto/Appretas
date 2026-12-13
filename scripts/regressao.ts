@@ -508,6 +508,8 @@ async function main() {
     confere('sem o campo da Iara, fica a leitura automática', vd.combinarEssenciais(f1, undefined).length === 3);
     confere('contato novo: não usa a ficha', !vd.contatoComHistorico('5555900003333', [{ role: 'iara', body: 'Boa tarde, tudo em paz por aí?' }]));
     confere('Dr. Wesley já falou: usa a ficha', vd.contatoComHistorico('5555900003333', [{ role: 'wesley', body: 'oi' }]));
+    confere('marcar ligação sem perguntar lavoura/safra = pulou', vd.pulouEssenciais('Pelo que contou vale a gente conversar. Qual o melhor dia e horário pra te ligar?', f1));
+    confere('resposta sem pedido (lead sem tempo) não é travada', !vd.pulouEssenciais('Entendo a correria, fica tranquilo. Pode me chamar a qualquer hora.', f1));
     confere('perguntar a lavoura = não pulou', !vd.pulouEssenciais('Que coisa absurda. E foi em qual lavoura, soja ou milho?', f1));
   }
 
@@ -523,6 +525,11 @@ async function main() {
     confere('frase de espera é um texto do Dr. Wesley', esp.FRASES_ESPERA.geral.includes(fr1));
     confere('não repete a última frase usada', esp.fraseDeEspera(tel, 'geral', false) !== fr1);
     confere('"Recebi seu áudio" só quando veio áudio', !esp.fraseDeEspera(tel, 'confuso', false).startsWith('Recebi seu áudio'));
+    const telF = '5555900004444';
+    db.savePendingApproval(telF, 'toque', JSON.stringify({ funcao: 'vendas', modo: 'follow-up', regra: 'Follow-up 1' }));
+    confere('toque de follow-up na fila não conta como resposta pendente', !db.temRespostaNaFila(telF));
+    db.savePendingApproval(telF, 'resposta', JSON.stringify({ funcao: 'vendas', modo: 'ligada', regra: 'POP' }));
+    confere('resposta na fila: follow-up não sai por cima', db.temRespostaNaFila(telF) && db.temRespostaNaFila('555500004444'));
     confere('no máximo uma a cada 3 h', !esp.podeMandarEspera(tel) && esp.podeMandarEspera(tel, Date.now() + 3 * 3600 * 1000 + 1));
   }
 

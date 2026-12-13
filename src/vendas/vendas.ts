@@ -194,10 +194,17 @@ export function combinarEssenciais(faltam: string[], ess: any): string[] {
   return faltam.filter(f => !(/lavoura/.test(f) ? tem(ess.lavoura) : /safra/.test(f) ? tem(ess.safra) : /ano/.test(f) ? tem(ess.ano) : false));
 }
 
-/** O rascunho pulou os dados essenciais (não pergunta lavoura, safra nem ano quando faltam)? Então não sai sozinho. */
+/**
+ * O rascunho pulou os dados essenciais? É o caso Mauro (13/12): falta lavoura, safra ou ano e o texto já pede
+ * documento ou marca ligação sem perguntar por eles. Então não sai sozinho. Resposta sem pedido (lead sem tempo,
+ * encerramento, confirmação) não é travada aqui: o pedido à IA já manda retomar a pergunta com naturalidade.
+ */
 export function pulouEssenciais(mensagem: string, faltam: string[] | undefined): boolean {
   if (!faltam || !faltam.length) return false;
-  return !/\b(lavoura|plant\w*|safra|safrinha|ano|cultura|soja|milho|trigo)\b[^?]*\?/i.test(String(mensagem || ''));
+  const m = String(mensagem || '');
+  const perguntaEssencial = /\b(lavoura|plant\w*|safra|safrinha|ano|cultura|soja|milho|trigo)\b[^?]*\?/i.test(m);
+  const pedeDocOuLigacao = /\b(documento|laudo|ap[oó]lice|contrato|negativa|comunicado|foto|papel|extrato|comprovante|c[eé]dula|matr[ií]cula)\w*\b[^?]*\?|\b(manda|mande|envia|envie)\w*\b[^.?!]*\b(documento|laudo|ap[oó]lice|contrato|negativa|foto|papel)|\blig(ar|ação|acao|o|amos)\b[^?]*\?|\b(dia|hor[aá]rio)\b[^?]*\b(melhor|bom|fica)\b[^?]*\?/i.test(m);
+  return pedeDocOuLigacao && !perguntaEssencial;
 }
 
 export function motivoConversaEstruturada(phone: string, historico: Array<{ role: string; body: string }>, mensagemCliente: string, ficha: FichaCRM | null): string | null {

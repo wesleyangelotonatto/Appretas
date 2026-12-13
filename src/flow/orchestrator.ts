@@ -981,16 +981,11 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
             // Só repetiria o que já foi dito: não envia e não vira rascunho (caso Roberto, 09/12)
             console.log(`[vendas] ${phone}: resposta repetiria mensagem já enviada — nada enviado, sem rascunho`);
           } else if (posVendas === 'treino' || (!primeiraAoLead && precisaOlhar)) {
-            // O rascunho novo já leva em conta as mensagens anteriores: substitui o rascunho de Vendas que ainda
-            // esperava aprovação para este contato, em vez de acumular textos parecidos na fila
-            const ctxFila = posVendas === 'treino' ? ctxVendas : JSON.stringify({ ...JSON.parse(ctxVendas), motivoAprovacao: motivosIncerteza });
-            const id = savePendingApproval(phone, msgLead, ctxFila);
-            for (const velho of substituirRascunhosDeVendas(phone, Number(id))) io?.emit('approval_sent', { id: velho, phone, substituido: true });
-            io?.emit('pending_approval', { id, phone, draft: msgLead, context: ctxFila, timestamp: Date.now(), nome: displayName, tipo_contato: 'LEAD (Vendas)' });
-            console.log(`[vendas] rascunho para aprovação (${posVendas === 'treino' ? 'treino' : motivosIncerteza.join('; ')}) — ${phone} (${rv.produto || 'produto ?'} · ${rv.regra || '-'})`);
             // Pedido do Dr. Wesley (13/12): o lead não fica sem resposta enquanto o rascunho espera a aprovação dele.
             // Com Vendas ligada sai na hora uma frase de espera (textos dele), no máximo uma a cada 3 h por contato.
-            // Em Treino nada sai sozinho, então não há frase de espera.
+            // Em Treino nada sai sozinho, então não há frase de espera. A frase leva o cumprimento do dia; o rascunho
+            // que fica na fila vai sem ele, para o cumprimento não chegar depois da frase.
+            let rascunhoDaFila = msgLead;
             if (posVendas !== 'treino' && !modoCalibragem() && process.env.MODO_TREINO !== 'true') {
               try {
                 const esp = await import('../vendas/esperaAprovacao');
@@ -1000,12 +995,23 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
                   const veioAudio = /[aá]udio|transcri/i.test(motivo);
                   const tipo = esp.tipoDeEspera(textBody, motivo, veioAudio);
                   const frase = esp.fraseDeEspera(phone, tipo, veioAudio);
-                  esp.registrarEspera(phone, frase);
-                  await deliverOrQueue(phone, frase, JSON.stringify({ funcao: 'vendas', modo: posVendas, regra: 'frase de espera (' + tipo + ')' }), io, displayName);
-                  console.log(`[vendas] frase de espera (${tipo}) enviada a ${phone} enquanto o rascunho aguarda aprovação`);
+                  const fraseComDia = recLead.comAberturaDoDia(phone, frase, displayName, { lead: true });
+                  const saiu = await deliverOrQueue(phone, fraseComDia, JSON.stringify({ funcao: 'vendas', modo: posVendas, regra: 'frase de espera (' + tipo + ')' }), io, displayName);
+                  if (saiu) {
+                    esp.registrarEspera(phone, frase);
+                    rascunhoDaFila = rv.mensagem;
+                    console.log(`[vendas] frase de espera (${tipo}) enviada a ${phone} enquanto o rascunho aguarda aprovação`);
+                  }
                 }
               } catch (err) { console.error('[vendas] frase de espera:', (err as Error).message); }
             }
+            // O rascunho novo já leva em conta as mensagens anteriores: substitui o rascunho de Vendas que ainda
+            // esperava aprovação para este contato, em vez de acumular textos parecidos na fila
+            const ctxFila = posVendas === 'treino' ? ctxVendas : JSON.stringify({ ...JSON.parse(ctxVendas), motivoAprovacao: motivosIncerteza });
+            const id = savePendingApproval(phone, rascunhoDaFila, ctxFila);
+            for (const velho of substituirRascunhosDeVendas(phone, Number(id))) io?.emit('approval_sent', { id: velho, phone, substituido: true });
+            io?.emit('pending_approval', { id, phone, draft: rascunhoDaFila, context: ctxFila, timestamp: Date.now(), nome: displayName, tipo_contato: 'LEAD (Vendas)' });
+            console.log(`[vendas] rascunho para aprovação (${posVendas === 'treino' ? 'treino' : motivosIncerteza.join('; ')}) — ${phone} (${rv.produto || 'produto ?'} · ${rv.regra || '-'})`);
           } else {
             await deliverOrQueue(phone, msgLead, ctxVendas, io, displayName);
           }

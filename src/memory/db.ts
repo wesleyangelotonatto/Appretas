@@ -402,6 +402,16 @@ export function getPendingApprovals() {
   `).all() as any[];
 }
 
+// Há uma RESPOSTA ao contato esperando aprovação (não um toque de follow-up)? Enquanto houver, o contato está
+// aguardando o escritório: follow-up e cobrança não saem (13/12: a frase de espera faz o escritório "falar por
+// último", e sem esta trava o follow-up sairia por cima da resposta que ele está esperando).
+export function temRespostaNaFila(phone: string): boolean {
+  const d = String(phone).replace(/@.*/, '').replace(/\D/g, '');
+  const v = [d, d + '@c.us']; if (d.length === 13) v.push(d.slice(0, 4) + d.slice(5), d.slice(0, 4) + d.slice(5) + '@c.us'); if (d.length === 12) v.push(d.slice(0, 4) + '9' + d.slice(4), d.slice(0, 4) + '9' + d.slice(4) + '@c.us');
+  const rows = getDb().prepare(`SELECT context FROM pending_approvals WHERE phone IN (${v.map(() => '?').join(',')})`).all(...v) as any[];
+  return rows.some(r => { try { const c = JSON.parse(r.context || '{}'); return c.modo !== 'follow-up' && !/follow-?up|toque|cobran/i.test(String(c.regra || '')); } catch { return true; } });
+}
+
 export function deletePendingApproval(id: number) {
   getDb().prepare('DELETE FROM pending_approvals WHERE id = ?').run(id);
 }
