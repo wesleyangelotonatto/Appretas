@@ -506,6 +506,8 @@ async function main() {
     confere('pergunta do escritório ("soja ou milho?") não conta como resposta', vd.dadosEssenciaisQueFaltam('proagro_negado', 'Não sei', null).length === 3);
     confere('o que a Iara identificou pelo contexto sai da lista', vd.combinarEssenciais(f1, { lavoura: 'milho', safra: 'safrinha', ano: null }).join() === 'de que ano');
     confere('sem o campo da Iara, fica a leitura automática', vd.combinarEssenciais(f1, undefined).length === 3);
+    confere('contato novo: não usa a ficha', !vd.contatoComHistorico('5555900003333', [{ role: 'iara', body: 'Boa tarde, tudo em paz por aí?' }]));
+    confere('Dr. Wesley já falou: usa a ficha', vd.contatoComHistorico('5555900003333', [{ role: 'wesley', body: 'oi' }]));
     confere('perguntar a lavoura = não pulou', !vd.pulouEssenciais('Que coisa absurda. E foi em qual lavoura, soja ou milho?', f1));
   }
 

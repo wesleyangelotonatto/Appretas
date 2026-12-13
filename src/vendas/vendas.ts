@@ -172,10 +172,20 @@ export function dadosEssenciaisQueFaltam(produtoId: string | null | undefined, t
   return faltam;
 }
 const BLOCO_ESSENCIAIS = (faltam: string[]) => faltam.length ? `DADOS ESSENCIAIS DO CASO (regras do Dr. Wesley de 13/12, valem acima de tudo, inclusive da conversa já estruturada e do item 3 do objetivo): a lavoura (o que plantou), a safra e o ano. Pela leitura automática, pode ainda faltar: ${faltam.join(', ')}.
-- ANTES DE PERGUNTAR, entenda o contexto: leia o histórico inteiro, o conteúdo dos documentos que ele mandou e a FICHA DO CRM acima (respostas da entrevista, perfil, notas e ligações da equipe). Se o dado já foi dito, mesmo com outras palavras ("colhi pouco milho", "aquela da seca de 2022", "safrinha do ano passado"), ou já está na ficha, NÃO pergunte de novo.
+- ANTES DE PERGUNTAR, entenda o contexto: leia o histórico inteiro, o conteúdo dos documentos que ele mandou e, se ele já tinha conversado com o escritório antes, a FICHA DO CRM acima (respostas da entrevista, perfil, notas e ligações da equipe). Se o dado já foi dito, mesmo com outras palavras ("colhi pouco milho", "aquela da seca de 2022", "safrinha do ano passado"), ou já está na ficha, NÃO pergunte de novo.
 - Se você ou o Dr. Wesley já perguntou e ele respondeu, use a resposta. Se já perguntou e ele ainda não respondeu porque falou de outra coisa, responda ao que ele disse e retome a pergunta com naturalidade, com outras palavras, sem cobrar.
 - O que realmente faltar, pergunte antes de pedir documento, falar de análise ou marcar ligação: UMA pergunta por mensagem e com naturalidade (ex.: "E foi em qual lavoura, soja ou milho?", "Isso foi em qual safra, de que ano?"; safra e ano podem ir juntos). Nunca pule o que falta.
 - No JSON, informe "essenciais": {"lavoura": "o que identificou ou null", "safra": "... ou null", "ano": "... ou null"}.` : '';
+
+/** Contato com histórico: o Dr. Wesley já falou com ele ou há mensagens dele de antes das últimas 24 h. */
+export function contatoComHistorico(phone: string, historico: Array<{ role: string; body: string }>): boolean {
+  if (historico.some(m => m.role === 'wesley')) return true;
+  if (!phone || phone === 'simulador') return false;
+  try {
+    const d = String(phone).replace(/\D/g, ''), v = Array.from(new Set([phone, d, d + '@c.us']));
+    return !!getDb().prepare(`SELECT 1 FROM messages WHERE phone IN (${v.map(() => '?').join(',')}) AND (role = 'wesley' OR created_at < ?) LIMIT 1`).get(...v, Math.floor(Date.now() / 1000) - 86400);
+  } catch { return false; }
+}
 
 /** Tira da lista o que a Iara identificou pelo contexto (conversa, documentos, ficha); sem o campo, fica a leitura automática. */
 export function combinarEssenciais(faltam: string[], ess: any): string[] {
@@ -256,7 +266,8 @@ export async function redigirVendas(phone: string, mensagemCliente: string, hist
   const ent = ficha?.entrevista || null;
   const respondidas = ent?.respostas || {};
   const textoDoContato = historico.filter(m => m.role === 'client').map(m => String(m.body || '')).concat([String(mensagemCliente || '')]).join(' ');
-  const faltamEssenciais = toque ? [] : dadosEssenciaisQueFaltam(produto?.id, textoDoContato, ficha);
+  // Ficha do CRM só para quem já tem histórico (pedido de 13/12): contato novo não tem nada nela sobre o caso
+  const faltamEssenciais = toque ? [] : dadosEssenciaisQueFaltam(produto?.id, textoDoContato, contatoComHistorico(sim ? 'simulador' : phone, historico) ? ficha : null);
   const roteiro = perguntas.length && !estruturada ? `ROTEIRO DO PRODUTO (perguntas da entrevista):
 ${perguntas.map((q, i) => { const r = respondidas[String(i + 1)]; return `${i + 1}. ${q}${r ? ` — JÁ RESPONDIDA: ${r.resposta}` : ' — FALTA'}`; }).join('\n')}
 Faça só a PRÓXIMA pergunta que falta, uma por vez e com naturalidade (pode pular a que já ficou clara na conversa). Não repita perguntas já respondidas.` : '';
