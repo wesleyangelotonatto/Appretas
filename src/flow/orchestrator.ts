@@ -940,7 +940,11 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           // conversa). Assunto sensível continua indo para ele.
           if (!aberturaJaEnviada && rv.assuntoIndefinido && !rv.revisao?.sensivel && !rv.silencio) {
             const esp = await import('../vendas/esperaAprovacao');
-            if (semAbertura && esp.podeEsclarecer(phone, historicoConversa)) {
+            // Quem disse que não é produtor rural não recebe a pergunta (caso 45 9801-4989, 14/12): fica a resposta
+            // "fora do público" que a IA redigiu (encerramento com a oferta dos serviços do escritório)
+            const naoProdutor = rv.naoProdutor || esp.disseQueNaoEhProdutor(textBody);
+            if (naoProdutor) console.log(`[vendas] ${phone}: disse que não é produtor rural — sem pergunta de esclarecimento`);
+            if (semAbertura && !naoProdutor && esp.podeEsclarecer(phone, historicoConversa)) {
               rv.mensagem = esp.PERGUNTA_ESCLARECIMENTO;
               rv.certeza = 'alta'; rv.incompleto = false; rv.faltamEssenciais = [];
               if (rv.revisao) { rv.revisao.graves = []; rv.revisao.repetida = false; }

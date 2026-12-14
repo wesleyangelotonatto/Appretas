@@ -550,6 +550,14 @@ async function main() {
     confere('esclarecimento não repete se já foi perguntado', !esp.podeEsclarecer(telE, [{ role: 'assistant', body: esp.PERGUNTA_ESCLARECIMENTO }]));
     esp.registrarEsclarecimento(telE);
     confere('esclarecimento uma vez por conversa', !esp.podeEsclarecer(telE, []));
+    // Caso 45 9801-4989 (14/12): quem diz que não é produtor não recebe a pergunta de esclarecimento
+    confere('não produtor: "não não mexo com lavoura"', esp.disseQueNaoEhProdutor('Boa tarde não não mexo com lavoura'));
+    confere('não produtor: "não sou agricultor"', esp.disseQueNaoEhProdutor('nao sou agricultor'));
+    confere('"não tenho seguro na lavoura" não é barrado', !esp.disseQueNaoEhProdutor('não tenho seguro na lavoura'));
+    confere('não produtor: "a gente não trabalha com roça"', esp.disseQueNaoEhProdutor('a gente não trabalha com roça'));
+    confere('falando pelo pai não conta como não produtor', !esp.disseQueNaoEhProdutor('não mexo com lavoura, mas meu pai sim'));
+    confere('quem teve problema na lavoura não é barrado', !esp.disseQueNaoEhProdutor('o proagro não pagou a lavoura de soja'));
+    confere('"paguei tudo" não é barrado', !esp.disseQueNaoEhProdutor('paguei tudo'));
     confere('no máximo uma a cada 3 h', !esp.podeMandarEspera(tel) && esp.podeMandarEspera(tel, Date.now() + 3 * 3600 * 1000 + 1));
   }
 
