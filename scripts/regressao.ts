@@ -536,6 +536,15 @@ async function main() {
     confere('toque de follow-up na fila não conta como resposta pendente', !db.temRespostaNaFila(telF));
     db.savePendingApproval(telF, 'resposta', JSON.stringify({ funcao: 'vendas', modo: 'ligada', regra: 'POP' }));
     confere('resposta na fila: follow-up não sai por cima', db.temRespostaNaFila(telF) && db.temRespostaNaFila('555500004444'));
+    const telI = '5555900006666';
+    confere('caso Leonir: "que coisa absurda" não sai para quem não contou injustiça', !esp.fraseDeEspera(telI, 'confuso', false, 'Na verdade eu paguei todos os meus contratos').includes('absurda'));
+    confere('relato de injustiça pode receber "que coisa absurda"', esp.fraseDeEspera(telI, 'confuso', false, 'O seguro negaram e eu perdi tudo').includes('absurda'));
+    confere('esclarecimento: texto do Dr. Wesley', esp.PERGUNTA_ESCLARECIMENTO.includes('Mas só pra eu entender direito: foi caso de Proagro ou Seguro negado, ou, caso de dívida no banco, ou, caso de juros altos?'));
+    const telE = '5555900007777';
+    confere('esclarecimento pode na 1ª dúvida', esp.podeEsclarecer(telE, [{ role: 'client', body: 'paguei tudo' }]));
+    confere('esclarecimento não repete se já foi perguntado', !esp.podeEsclarecer(telE, [{ role: 'assistant', body: esp.PERGUNTA_ESCLARECIMENTO }]));
+    esp.registrarEsclarecimento(telE);
+    confere('esclarecimento uma vez por conversa', !esp.podeEsclarecer(telE, []));
     confere('no máximo uma a cada 3 h', !esp.podeMandarEspera(tel) && esp.podeMandarEspera(tel, Date.now() + 3 * 3600 * 1000 + 1));
   }
 

@@ -935,6 +935,20 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
         const rv = rv0 ? await revisar(rv0, historicoConversa.concat([{ role: 'client', body: textBody }]), ficha?.etapa?.codigo || null) : null;
         if (rv) {
           posVendas = posicaoParaLead(phone, rv.produto);
+          // Regra do Dr. Wesley de 14/12 (caso Leonir): quando a Iara não entendeu de que caso se trata, em vez de
+          // mandar o rascunho em dúvida para a fila ela diz que não entendeu e pergunta com o texto dele (uma vez por
+          // conversa). Assunto sensível continua indo para ele.
+          if (!aberturaJaEnviada && rv.assuntoIndefinido && !rv.revisao?.sensivel && !rv.silencio) {
+            const esp = await import('../vendas/esperaAprovacao');
+            if (semAbertura && esp.podeEsclarecer(phone, historicoConversa)) {
+              rv.mensagem = esp.PERGUNTA_ESCLARECIMENTO;
+              rv.certeza = 'alta'; rv.incompleto = false; rv.faltamEssenciais = [];
+              if (rv.revisao) { rv.revisao.graves = []; rv.revisao.repetida = false; }
+              rv.regra = 'pergunta de esclarecimento (14/12)';
+              if (posVendas !== 'treino') esp.registrarEsclarecimento(phone);
+              console.log(`[vendas] ${phone}: assunto não identificado — pergunta de esclarecimento`);
+            }
+          }
           const ctxVendas = JSON.stringify({
             funcao: 'vendas', modo: posVendas, produto: rv.produto, etapaAtual: ficha?.etapa?.codigo || null,
             etapaSugerida: rv.etapaSugerida, proximoPasso: rv.proximoPasso, regra: rv.regra, mensagemCliente: textBody.slice(0, 500),
@@ -996,7 +1010,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
                   const motivo = motivosIncerteza.join('; ');
                   const veioAudio = /[aá]udio|transcri/i.test(motivo);
                   const tipo = esp.tipoDeEspera(textBody, motivo, veioAudio);
-                  const frase = esp.fraseDeEspera(phone, tipo, veioAudio);
+                  const frase = esp.fraseDeEspera(phone, tipo, veioAudio, textBody);
                   const fraseComDia = recLead.comAberturaDoDia(phone, frase, displayName, { lead: true });
                   const saiu = await deliverOrQueue(phone, fraseComDia, JSON.stringify({ funcao: 'vendas', modo: posVendas, regra: 'frase de espera (' + tipo + ')' }), io, displayName);
                   if (saiu) {
