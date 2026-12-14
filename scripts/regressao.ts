@@ -563,7 +563,41 @@ async function main() {
     confere('frase no histórico = já encaminhado', enc.jaEncaminhou(telW, [{ role: 'iara', body: 'Boa noite! ' + enc.FRASE_EXIGE_WESLEY }]));
     enc.registrarEncaminhamento(telW);
     confere('uma vez por conversa', enc.jaEncaminhou(telW, []));
-    confere('depois do encaminhamento o prompt pede só a entrevista curta', /SÓ a próxima pergunta CURTA/.test(enc.BLOCO_JA_ENCAMINHADO) && /não pergunte dia e horário/i.test(enc.BLOCO_JA_ENCAMINHADO));
+    confere('depois do encaminhamento a entrevista segue as ★ e sem marcar ligação', /★ do ROTEIRO DO PRODUTO/.test(enc.BLOCO_JA_ENCAMINHADO) && /não pergunte dia e horário/i.test(enc.BLOCO_JA_ENCAMINHADO) && /OFERTA DE OUTROS SERVIÇOS/.test(enc.BLOCO_JA_ENCAMINHADO));
+  }
+
+  console.log('POP da entrevista (revisão do Dr. Wesley, 14/12)');
+  {
+    const vd = await import('../src/vendas/vendas');
+    confere('dívida no banco vira roteiro de dívida', vd.produtoPelaConversa('Tô devendo no Sicredi, não consigo pagar a parcela do trator') === 'revisao_de_cedulas_rurais');
+    confere('"cooperativa" e "prorrogação" também', vd.produtoPelaConversa('tenho uma dívida na cooperativa, queria a prorrogação') === 'revisao_de_cedulas_rurais');
+    confere('ficha "demorando", mas ele diz que negaram = Proagro negado', vd.produtoPelaConversa('o banco negou meu proagro') === 'proagro_negado');
+    confere('Proagro sem resposta = demorando', vd.produtoPelaConversa('meu proagro tá parado, sem resposta até agora') === 'proagro_demorando');
+    confere('anúncio de seguro, mas o banco negou o Proagro = Proagro', vd.produtoPelaConversa('não foi seguro não, foi o proagro que o banco negou') !== 'seguro_agricola_de_lavoura');
+    confere('seguro da máquina = seguro de máquinas', vd.produtoPelaConversa('o seguro do trator não pagou') === 'seguro_de_maquinas');
+    confere('só cumprimento não muda o produto', vd.produtoPelaConversa('Boa tarde') === null);
+    const pergs = ['★ O que plantou?', '★ Em qual banco?', 'Quanto foi o financiamento?'];
+    const r1 = vd.blocoRoteiro(pergs, {}, false);
+    confere('roteiro marca as ★', /1\. ★ O que plantou\?/.test(r1) && /3\. Quanto foi/.test(r1) && !/3\. ★/.test(r1));
+    const r2 = vd.blocoRoteiro(pergs, { '1': { resposta: 'soja' } }, true);
+    confere('conversa estruturada mostra só as ★ que faltam', /Em qual banco/.test(r2) && !/O que plantou/.test(r2) && !/Quanto foi/.test(r2));
+    confere('conversa estruturada sem ★ faltando = sem roteiro', vd.blocoRoteiro(pergs, { '1': { resposta: 'soja' }, '2': { resposta: 'BB' } }, true) === '');
+    confere('roteiro sem ★ (ainda não editado no CRM) trata todas como obrigatórias', /1\. O que plantou/.test(vd.blocoRoteiro(['O que plantou?'], {}, false)));
+    const remap = vd.respostasPorPergunta(['★ Já está vencida?', '★ Com qual banco?'], { '1': { pergunta: 'Qual banco?', resposta: 'Sicredi' }, '2': { pergunta: 'Com qual banco?', resposta: 'BB' } });
+    confere('resposta antiga vai pela pergunta, não pelo número', !remap['1'] && remap['2']?.resposta === 'BB');
+    const falt = vd.estrelasQueFaltam(pergs, {}, [2, 3, 9]);
+    confere('★ que faltam: só ★ válidas', falt.length === 1 && falt[0] === 'Em qual banco?');
+    confere('★ respondida na ficha não conta', vd.estrelasQueFaltam(pergs, { '2': { resposta: 'BB' } }, [2]).length === 0);
+    confere('pedir documento faltando ★ = vai para aprovação', vd.pulouEstrelas('Me manda a foto do contrato?', falt));
+    confere('perguntar a ★ = sai normal', !vd.pulouEstrelas('E foi em qual banco o financiamento?', falt));
+    confere('sem ★ faltando, pedir documento sai normal', !vd.pulouEstrelas('Me manda a foto do contrato?', []));
+    const b = vd.blocoOferta('05', false);
+    confere('oferta nas etapas do Dr. Wesley', ['02', '04', '05', '06', '09', '11', '12'].every(c => b.includes(c + ' ')) && /Não esquece de mim quando precisar/.test(b));
+    confere('oferta já feita na etapa = não repete', /JÁ OFERECIDO nesta etapa/.test(vd.blocoOferta('05', true)));
+    const telO = '5555900007777';
+    confere('oferta no histórico recente = já feita', vd.ofertaFeitaNaEtapa(telO, [{ role: 'iara', body: 'Aproveitando, fazemos também aposentadoria rural. Não esquece de mim quando precisar.' }], null) && vd.ofertaFeitaNaEtapa(telO, [{ role: 'iara', body: 'Não esquece de mim quando precisar.' }], 3));
+    confere('sem oferta = ainda não feita', !vd.ofertaFeitaNaEtapa(telO, [{ role: 'iara', body: 'E foi em qual safra?' }], 0));
+    confere('oferta junto com pergunta da entrevista continua travada', vd.juntouPerguntaComEncerramento('Fazemos também revisão de juros, conta com a gente. E o senhor planta o quê?'));
   }
 
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
