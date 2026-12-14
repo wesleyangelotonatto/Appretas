@@ -66,12 +66,18 @@ export function dentroDaJanela(ms: number): number {
 }
 /**
  * Quando sai o toque `indice` (0 a 4). `anterior` = quando saiu (ou foi para aprovação) o toque anterior.
- * 1º: clique + 2 h. 2º: 09h do dia seguinte ao 1º. 3º/4º/5º: 3º, 5º e 7º dia depois do clique, no horário do
+ * 1º: clique + 2 h, no mesmo dia (até 19h45 quando +2 h passaria das 20h). 2º: 09h do dia seguinte ao 1º. 3º/4º/5º: 3º, 5º e 7º dia depois do clique, no horário do
  * clique (entre 09h e 19h). Sempre pelo menos 20 h depois do toque anterior.
  */
 export function horarioDoToque(indice: number, clique: number, anterior: number | null): number {
   let t: number;
-  if (indice === 0) t = clique + 2 * H;
+  if (indice === 0) {
+    // Pedido do Dr. Wesley (14/12): o 1º toque sai no MESMO dia do clique. Se +2 h passaria das 20h, sai às 19h45
+    // (ou 10 min depois do clique, se ele clicou depois das 19h35). Clique depois disso: 08h do dia seguinte.
+    t = clique + 2 * H;
+    const limite = meiaNoiteSP(clique) + 19 * H + 45 * 60000;
+    if (horaSP(clique) >= INICIO && t > limite) t = Math.max(limite, clique + 10 * 60000);
+  }
   else if (indice === 1) t = meiaNoiteSP(anterior ?? clique) + DIA + 9 * H;
   else {
     const dias = [0, 0, 3, 5, 7][indice];

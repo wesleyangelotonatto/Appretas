@@ -22,7 +22,7 @@ import { texto, MSG_ASSISTENTE_VIRTUAL_PADRAO } from '../textos/textos';
 import { contemDaLista } from '../config/ajustes';
 import { pedidoDeDescadastro, descadastrar, descadastrado } from '../vendas/disparo';
 import { lerArquivo, textoDoAnexo } from './leitorDeArquivo';
-import { posicaoVendas, posicaoParaLead, secretariaLigada, ehDaFuncaoVendas, redigirVendas, revisar, atualizarPerfilENota, pulouEssenciais } from '../vendas/vendas';
+import { posicaoVendas, posicaoParaLead, secretariaLigada, ehDaFuncaoVendas, redigirVendas, revisar, atualizarPerfilENota, pulouEssenciais, juntouPerguntaComEncerramento } from '../vendas/vendas';
 import { fichaDoCRM, registrarNaFicha , enviarTranscricaoAoCRM } from '../integrations/crm';
 import { ehSoCumprimento, saudacaoInicialOuFinal } from './saudacao';
 
@@ -956,6 +956,8 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           if (rv.revisao?.graves?.length) motivosIncerteza.push('revisor: ' + rv.revisao.graves.join(' | '));
           // Regra de 13/12 (caso Mauro): sem perguntar lavoura, safra e ano quando faltam, o texto não sai sozinho
           if (pulouEssenciais(rv.mensagem, rv.faltamEssenciais)) motivosIncerteza.push('pulou a entrevista: falta ' + (rv.faltamEssenciais || []).join(', '));
+          // Regra de 14/12 (caso Helio): lead frio faz as perguntas curtas antes; pergunta + oferta juntas não sai sozinha
+          if (juntouPerguntaComEncerramento(rv.mensagem)) motivosIncerteza.push('juntou pergunta da entrevista com a oferta de serviços');
           const precisaOlhar = motivosIncerteza.length > 0;
           // Lead: sem cabeçalho "Iara - Secretária"; 1ª mensagem com a abertura curta de lead (assunto, meia linha de
           // apresentação e uma pergunta); nas seguintes, só o cumprimento do dia antes do texto da Iara
