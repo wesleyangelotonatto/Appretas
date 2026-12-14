@@ -426,10 +426,13 @@ async function main() {
     const h: string[] = []; let ant: number | null = null;
     for (let i = 0; i < 5; i++) { ant = fa.horarioDoToque(i, c1, ant); h.push(fmt(ant)); }
     confere('clique às 10h: +2h, manhã seguinte, 3º, 5º e 7º dia (inclui fim de semana)', h.join('|') === '2026-12-10 12:00|2026-12-11 09:00|2026-12-13 10:00|2026-12-15 10:00|2026-12-17 10:00', h);
-    // Clique às 19h: o 1º cairia 21h → 08h do dia seguinte; o 2º vai para a manhã depois dele
+    // Clique às 19h (regra de 14/12): o 1º sai no mesmo dia, às 19h45; o 2º respeita as 20 h de intervalo
     const c2 = sp('2026-12-10T19:00:00');
     const t0 = fa.horarioDoToque(0, c2, null), t1 = fa.horarioDoToque(1, c2, t0);
-    confere('clique às 19h: 1º às 08h do dia seguinte, 2º às 09h do outro dia', fmt(t0) === '2026-12-11 08:00' && fmt(t1) === '2026-12-12 09:00', [fmt(t0), fmt(t1)]);
+    confere('clique às 19h: 1º às 19h45 do mesmo dia, 2º 20 h depois', fmt(t0) === '2026-12-10 19:45' && fmt(t1) === '2026-12-11 15:45', [fmt(t0), fmt(t1)]);
+    confere('clique às 18h20: 1º às 19h45 do mesmo dia', fmt(fa.horarioDoToque(0, sp('2026-12-10T18:20:00'), null)) === '2026-12-10 19:45');
+    confere('clique às 19h40: 1º 10 min depois, 19h50', fmt(fa.horarioDoToque(0, sp('2026-12-10T19:40:00'), null)) === '2026-12-10 19:50');
+    confere('clique às 19h55: 1º às 08h do dia seguinte', fmt(fa.horarioDoToque(0, sp('2026-12-10T19:55:00'), null)) === '2026-12-11 08:00');
     const c3 = sp('2026-12-10T23:30:00');
     confere('clique de madrugada: 3º dia no horário mais tarde permitido (19h)', fmt(fa.horarioDoToque(2, c3, sp('2026-12-12T09:00:00'))) === '2026-12-13 19:00');
     confere('nunca dois toques com menos de 20 h', fa.horarioDoToque(2, c1, sp('2026-12-13T08:00:00')) >= sp('2026-12-14T04:00:00'));
@@ -510,6 +513,9 @@ async function main() {
     confere('Dr. Wesley já falou: usa a ficha', vd.contatoComHistorico('5555900003333', [{ role: 'wesley', body: 'oi' }]));
     confere('marcar ligação sem perguntar lavoura/safra = pulou', vd.pulouEssenciais('Pelo que contou vale a gente conversar. Qual o melhor dia e horário pra te ligar?', f1));
     confere('resposta sem pedido (lead sem tempo) não é travada', !vd.pulouEssenciais('Entendo a correria, fica tranquilo. Pode me chamar a qualquer hora.', f1));
+    confere('caso Helio: pergunta + oferta de serviços juntas é travada', vd.juntouPerguntaComEncerramento('Que bom que deu tudo certo com o seguro, então. Só pra eu saber, o senhor planta o quê lá, soja, milho? Se um dia aparecer qualquer problema com banco, seguro ou Proagro, pode me chamar aqui, até fora do horário.'));
+    confere('só a pergunta curta não é travada', !vd.juntouPerguntaComEncerramento('Que bom, então. E o senhor planta o quê lá, soja, milho?'));
+    confere('só o encerramento não é travado', !vd.juntouPerguntaComEncerramento('Conta com a gente pra qualquer dúvida. Salva esse número, sem nenhum custo.'));
     confere('perguntar a lavoura = não pulou', !vd.pulouEssenciais('Que coisa absurda. E foi em qual lavoura, soja ou milho?', f1));
   }
 
