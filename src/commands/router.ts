@@ -398,6 +398,36 @@ commandRouter.get('/conversa/:phone', (req, res) => {
   res.json({ phone, name: s?.name || null, type: s?.type || null, status: s?.status || 'ativo', messages: msgs });
 });
 
+// GET /command/situacao/:phone — pedido do Dr. Wesley (14/12): o que a Iara sabe da situação
+// do contato, para as tags no topo da conversa (independe das etiquetas do WhatsApp)
+commandRouter.get('/situacao/:phone', (req, res) => {
+  const db = getDb(), phone = String(req.params.phone), dig = phone.replace(/@.*/, '').replace(/\D/g, '');
+  const ult = db.prepare("SELECT role, created_at AS em FROM messages WHERE phone = ? AND role IN ('client','iara','wesley') ORDER BY created_at DESC, id DESC LIMIT 1").get(phone) as any;
+  const cli = db.prepare("SELECT COUNT(*) n, MAX(created_at) em, SUM(CASE WHEN media_url IS NOT NULL THEN 1 ELSE 0 END) midias FROM messages WHERE phone = ? AND role = 'client'").get(phone) as any;
+  const textos = (db.prepare("SELECT body FROM messages WHERE phone = ? AND role = 'client' ORDER BY created_at DESC LIMIT 80").all(phone) as any[]).map(m => semAcento(m.body)).join(' \n ');
+  const assuntos: string[] = [];
+  if (/proagro/.test(textos)) assuntos.push('proagro');
+  if (/\bsegur(o|adora)|apolice|sinistro/.test(textos)) assuntos.push('seguro');
+  if (/divida|cedula|custeio|prorroga|alongament|renegoci|execuc|financiamento|parcela/.test(textos)) assuntos.push('dívida');
+  if (/\bjuros/.test(textos)) assuntos.push('juros');
+  if (/leilao/.test(textos)) assuntos.push('leilão');
+  let anuncio: any = null;
+  try {
+    const v = [dig]; if (dig.length === 13) v.push(dig.slice(0, 4) + dig.slice(5)); if (dig.length === 12) v.push(dig.slice(0, 4) + '9' + dig.slice(4));
+    const marca = v.map(() => '?').join(',');
+    const a = db.prepare(`SELECT status FROM fu_anuncio WHERE phone IN (${marca}) LIMIT 1`).get(...v) as any;
+    if (a) anuncio = { status: a.status, toques: (db.prepare(`SELECT COUNT(DISTINCT indice) n FROM fu_envios WHERE tipo = 'anuncio' AND phone IN (${marca}) AND status IN ('enviado','na_fila')`).get(...v) as any).n };
+  } catch { /* follow-up de anúncio ainda não usado */ }
+  const sess = db.prepare('SELECT status FROM sessions WHERE phone = ?').get(phone) as any;
+  res.json({
+    ultima: ult ? { quem: ult.role === 'client' ? 'cliente' : 'escritorio', em: ult.em * 1000 } : null,
+    clienteEscreveu: (cli?.n || 0) > 0, ultimaDoCliente: cli?.em ? cli.em * 1000 : null, arquivosDoCliente: cli?.midias || 0,
+    assuntos, anuncio, potencial: getSetting('lead_potencial:' + dig) === '1',
+    rascunhos: (db.prepare('SELECT COUNT(*) n FROM pending_approvals WHERE phone = ?').get(phone) as any).n,
+    status: sess?.status || 'ativo',
+  });
+});
+
 commandRouter.get('/conversations', (_req, res) => {
   // "potencial": lead que a Iara identificou como produtor rural com problema (aparece em azul no painel)
   res.json(getActiveConversations(7).map((c: any) => ({ ...c, potencial: getSetting('lead_potencial:' + String(c.phone).replace(/\D/g, '')) === '1' })));
