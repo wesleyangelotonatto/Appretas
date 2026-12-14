@@ -1,6 +1,7 @@
 // Frase de espera (pedido do Dr. Wesley, 13/12): quando a resposta ao lead vai para a aprovação dele, o lead não
 // pode ficar sem resposta. Sai na hora uma destas frases (textos dele, escolhidos em 13/12) e o rascunho espera.
 import { getSetting, setSetting } from '../memory/db';
+import { contouInjustica } from '../responder/expressoes';
 
 export type TipoEspera = 'geral' | 'contato' | 'confuso' | 'documento';
 
@@ -31,8 +32,6 @@ export const HORAS_ENTRE_ESPERAS = 3;
 const RE_PEDE_CONTATO = /\b(mand[ae]\w*|envi[ae]\w*|grav[ae]\w*|fal[ae]\w*)\s+(um\s+|por\s+)?[aá]udio\b|\bme\s+lig[au]\w*|\blig(a|ue|ar|ação|acao)\s+(pra|para)\s+mim\b|\bpode\s+(me\s+)?ligar\b|\bligação\b|\bligacao\b|\btelefon\w*/i;
 // "Entendi, que coisa absurda" só quando o lead contou uma injustiça (caso Leonir, 14/12: ele disse que pagou
 // tudo e recebeu "que coisa absurda", que não fazia sentido). Sem isso, relato confuso usa uma frase geral.
-export const RE_INJUSTICA = /\b(negad[oa]s?|negaram|negou|n[aã]o pag(ou|aram|a)|n[aã]o quer(em)? pagar|cancelad[oa]|cancelaram|engan(ad[oa]|aram|ou)|absurd|injust|roub|golpe|errad[oa]|cobra(ram|ndo) a mais|cobran[cç]a indevida|me ferr|preju[ií]z|perd(i|emos) tudo|recusad[oa]|recusaram|n[aã]o cobriu|n[aã]o cobre)/i;
-
 const RE_CONFUSO = /[aá]udio|transcri|confus|n[aã]o (est[aá]|ficou) claro|n[aã]o entendi|dif[ií]cil de entender/i;
 
 export function tipoDeEspera(textoDoLead: string, motivoAprovacao: string, veioAudio: boolean): TipoEspera {
@@ -47,7 +46,7 @@ export function tipoDeEspera(textoDoLead: string, motivoAprovacao: string, veioA
 export function fraseDeEspera(phone: string, tipo: TipoEspera, veioAudio: boolean, textoDoLead = ''): string {
   let opcoes = FRASES_ESPERA[tipo].slice();
   if (tipo === 'confuso') {
-    opcoes = opcoes.filter((f, i) => (i === 0 ? veioAudio : RE_INJUSTICA.test(String(textoDoLead || ''))));
+    opcoes = opcoes.filter((f, i) => (i === 0 ? veioAudio : contouInjustica(String(textoDoLead || ''))));
     if (!opcoes.length) opcoes = FRASES_ESPERA.geral.slice(0, 2); // nem áudio nem injustiça: frase geral
   }
   const ultima = getSetting('espera_ultima_frase:' + phone.replace(/\D/g, '')) || '';
