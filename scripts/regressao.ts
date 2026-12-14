@@ -404,16 +404,21 @@ async function main() {
     ];
     const r = ajustarEspanto('Barbaridade, seguro particular e ainda pagou menos do que prometeram. Foi em qual safra, mais ou menos?', h);
     confere('"Barbaridade" repetida sai da 3ª mensagem', r.mensagem === 'Seguro particular e ainda pagou menos do que prometeram. Foi em qual safra, mais ou menos?' && r.tirou[0] === 'barbaridade', r);
-    const nova = ajustarEspanto('Que coisa absurda, seguro particular e ainda pagou menos. Foi em qual safra?', h);
-    confere('expressão nova (não usada) passa', nova.tirou.length === 0 && nova.mensagem.startsWith('Que coisa absurda'), nova);
+    const nova = ajustarEspanto('Que coisa absurda, seguro particular e ainda pagou menos. Foi em qual safra?', h, 'Particular. Agrobrasil, e pagaram só metade');
+    confere('expressão nova (não usada) passa quando ele conta injustiça', nova.tirou.length === 0 && nova.mensagem.startsWith('Que coisa absurda'), nova);
     const seguida = ajustarEspanto('Meu Deus, como pode fazerem isso? E foi em qual safra?', h.concat([{ role: 'iara', body: 'Nossa, que coisa de doido o que fizeram. Qual seguradora?' }, { role: 'client', body: 'Agrobrasil' }]));
     confere('logo depois de outra mensagem com espanto, a exclamação inteira sai', seguida.mensagem === 'E foi em qual safra?', seguida);
     const meio = ajustarEspanto('Foi em qual safra? Barbaridade isso.', h);
     confere('expressão no meio não é cortada às cegas', meio.tirou.length === 0, meio);
     confere('"que absurdo" e "que coisa absurda" contam como a mesma', espantosEm('Que absurdo o que fizeram contigo')[0] === 'absurdo' && espantosEm('que coisa absurda')[0] === 'absurdo');
-    const b = blocoEspanto(h);
+    const b = blocoEspanto(h, 'Agrobrasil, e negaram o resto');
     confere('prompt avisa o que já foi usado e o que está livre', /NÃO use de novo.*Barbaridade/.test(b) && /Que coisa absurda/.test(b) && !/Se couber uma, escolha uma destas[^\n]*Barbaridade/.test(b), b);
-    confere('sem espanto no histórico, nada muda', ajustarEspanto('Barbaridade, que situação. Qual banco?', [{ role: 'client', body: 'oi' }]).tirou.length === 0);
+    confere('sem espanto no histórico, nada muda', ajustarEspanto('Barbaridade, que situação. Qual banco?', [{ role: 'client', body: 'O banco tomou minha terra no leilão' }]).tirou.length === 0);
+    const leo = ajustarEspanto('Que coisa absurda. E foi dívida em qual banco?', [{ role: 'client', body: 'Na verdade eu paguei todos os meus contratos' }]);
+    confere('caso Leonir (14/12): sem injustiça na fala dele, o espanto sai', leo.mensagem === 'E foi dívida em qual banco?', leo);
+    confere('prompt proíbe espanto quando ele não contou injustiça', /NÃO use nenhuma expressão de espanto/.test(blocoEspanto([], 'Planto soja')));
+    const duas = [{ role: 'client', body: 'negaram' }, { role: 'iara', body: 'Barbaridade. Qual seguradora?' }, { role: 'client', body: 'cancelaram' }, { role: 'iara', body: 'Meu Deus, como pode fazerem isso? Qual safra?' }, { role: 'client', body: 'soja' }, { role: 'iara', body: 'E de que ano?' }, { role: 'client', body: 'e ainda pagaram só metade' }];
+    confere('no máximo 2 espantos na conversa', ajustarEspanto('Nossa, que coisa ein. Tem a apólice aí?', duas).tirou.length === 1);
   }
 
   console.log('Follow-up do lead de anúncio que não respondeu (12/12)');
@@ -536,6 +541,15 @@ async function main() {
     confere('toque de follow-up na fila não conta como resposta pendente', !db.temRespostaNaFila(telF));
     db.savePendingApproval(telF, 'resposta', JSON.stringify({ funcao: 'vendas', modo: 'ligada', regra: 'POP' }));
     confere('resposta na fila: follow-up não sai por cima', db.temRespostaNaFila(telF) && db.temRespostaNaFila('555500004444'));
+    const telI = '5555900006666';
+    confere('caso Leonir: "que coisa absurda" não sai para quem não contou injustiça', !esp.fraseDeEspera(telI, 'confuso', false, 'Na verdade eu paguei todos os meus contratos').includes('absurda'));
+    confere('relato de injustiça pode receber "que coisa absurda"', esp.fraseDeEspera(telI, 'confuso', false, 'O seguro negaram e eu perdi tudo').includes('absurda'));
+    confere('esclarecimento: texto do Dr. Wesley', esp.PERGUNTA_ESCLARECIMENTO.includes('Mas só pra eu entender direito: foi caso de Proagro ou Seguro negado, ou, caso de dívida no banco, ou, caso de juros altos?'));
+    const telE = '5555900007777';
+    confere('esclarecimento pode na 1ª dúvida', esp.podeEsclarecer(telE, [{ role: 'client', body: 'paguei tudo' }]));
+    confere('esclarecimento não repete se já foi perguntado', !esp.podeEsclarecer(telE, [{ role: 'assistant', body: esp.PERGUNTA_ESCLARECIMENTO }]));
+    esp.registrarEsclarecimento(telE);
+    confere('esclarecimento uma vez por conversa', !esp.podeEsclarecer(telE, []));
     confere('no máximo uma a cada 3 h', !esp.podeMandarEspera(tel) && esp.podeMandarEspera(tel, Date.now() + 3 * 3600 * 1000 + 1));
   }
 

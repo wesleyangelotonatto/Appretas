@@ -92,6 +92,8 @@ export interface RascunhoVendas {
     graves?: string[]; repetida?: boolean };
   // Regra de 09/12: só vai para aprovação o que a Iara não tem certeza elevada
   certeza?: 'alta' | 'baixa';
+  // Regra de 14/12 (caso Leonir): a Iara não entendeu de que caso se trata (Proagro, seguro, dívida, juros)
+  assuntoIndefinido?: boolean;
   // Regra de 13/12: lavoura, safra e ano que ainda faltam no caso (Proagro e seguro de lavoura)
   faltamEssenciais?: string[];
   motivoCerteza?: string | null;
@@ -317,8 +319,9 @@ ${correcoes.length ? `\nCORREÇÕES RECENTES DO DR. WESLEY (prefira o estilo cor
 ${estruturada ? CONVERSA_ESTRUTURADA(estruturada) : OBJETIVO_LEAD_NOVO}
 ${BLOCO_ESSENCIAIS(faltamEssenciais)}
 ${JEITO_DE_FALAR}
-${blocoEspanto(historico)}
+${blocoEspanto(historico, toque ? '' : mensagemCliente)}
 ${jaSeIdentificou(historico) ? 'NESTA CONVERSA você JÁ se identificou como secretária: pode citar o Dr. Wesley sem repetir a apresentação.' : 'NESTA CONVERSA você AINDA NÃO se identificou: se a mensagem citar o Dr. Wesley, comece dizendo que é a Iara, secretária dele.'}
+ESCLARECIMENTO (regra do Dr. Wesley de 14/12): se o escritório já perguntou nesta conversa "foi caso de Proagro ou Seguro negado, ou, caso de dívida no banco, ou, caso de juros altos?" e o lead respondeu, identifique o produto pela resposta, reaja em poucas palavras e siga a entrevista desse produto (uma pergunta curta por vez, com os dados essenciais quando faltarem). Não repita a pergunta de esclarecimento.
 Textos sempre CURTOS, perguntas CURTAS.
 
 REGRAS PERMANENTES DO DR. WESLEY PARA LEADS DE ANÚNCIO:
@@ -329,7 +332,7 @@ REGRAS PERMANENTES DO DR. WESLEY PARA LEADS DE ANÚNCIO:
 - Escute o que o lead diz e corrija a sua hipótese: se ele disser que NÃO é seguradora, ou que foi "o banco" que fez, entenda que pode ser FINANCIAMENTO ou dívida bancária, e não insista em seguro. Pergunte o que é (financiamento rural, cartão, empréstimo pessoal) em vez de supor.
 - Se ficar claro que ele não é produtor rural, ou que o assunto é cartão de crédito, empréstimo pessoal, consignado ou outra dívida pequena sem ligação com a atividade rural, NÃO siga o roteiro nem faça mais perguntas de entrevista: agradeça, diga que vai confirmar com o Dr. Wesley se o escritório atende esse tipo de caso, deixe a oferta dos serviços do escritório (ver ENCERRAMENTO OU LEAD DESCARTADO) e marque a triagem como "lixo" com o motivo "fora do público" (quem decide e responde é o Dr. Wesley).
 - (Só lead em primeiro contato) Se o lead mandar só um link, uma figurinha ou a frase automática do anúncio, não peça para ele "contar a situação" de forma genérica: pergunte o que ele planta.
-- TOM (pedido de 10/12): amigo, natural e do meio rural, como quem é do interior e conhece a lida da roça. Vale para TODO lead, desde a primeira resposta, mesmo antes de ele falar da roça (decisão do Dr. Wesley de 10/12); isto vale acima de "LINGUAGEM E TOM" da persona. Nada de frase engessada de atendimento nem de ficar confirmando tudo ("Recebi", "Entendi", "Perfeito", "Anotado" no começo de toda mensagem). Reaja ao que ele contou como gente, variando: "Que coisa absurda", "Meu Deus, como pode fazerem isso?", "Nossa, que coisa de doido o que fizeram", "Que absurdo o que fizeram contigo", "Nossa, que coisa ein", "Barbaridade", "Opa, estamos aqui pra isso", "E como foi lá na roça?", "as fotos da roça". No máximo uma expressão de espanto por mensagem, nunca a mesma duas vezes na conversa e nunca em duas mensagens seguidas (veja EXPRESSÕES DE ESPANTO abaixo). Chame pelo primeiro nome quando souber.
+- TOM (pedido de 10/12): amigo, natural e do meio rural, como quem é do interior e conhece a lida da roça. Vale para TODO lead, desde a primeira resposta, mesmo antes de ele falar da roça (decisão do Dr. Wesley de 10/12); isto vale acima de "LINGUAGEM E TOM" da persona. Nada de frase engessada de atendimento nem de ficar confirmando tudo ("Recebi", "Entendi", "Perfeito", "Anotado" no começo de toda mensagem). Reaja ao que ele contou como gente, com poucas palavras simples ("Opa, estamos aqui pra isso", "E como foi lá na roça?", "as fotos da roça"). As expressões de espanto ("Que coisa absurda", "Meu Deus, como pode fazerem isso?", "Nossa, que coisa de doido o que fizeram", "Que absurdo o que fizeram contigo", "Nossa, que coisa ein", "Barbaridade") NÃO podem ser banalizadas (regra de 14/12): só quando ele contar uma injustiça ou algo grave, no máximo uma por mensagem, nunca a mesma duas vezes, nunca em duas mensagens seguidas e poucas na conversa (veja EXPRESSÕES DE ESPANTO abaixo). Chame pelo primeiro nome quando souber.
 - PERGUNTA DE PRAZO ("ainda dá tempo?", "já faz 3 anos", "faz tempo isso", regra de 11/12): NUNCA descarte o lead por prazo nem diga que perdeu o direito. Responda sempre, com palavras suas e curtas, que no seguro o prazo é de 1 ano contado da negativa e no Proagro é de até 5 anos contados da resposta; e complete que, se ele tiver algum documento (a negativa, a apólice ou o contrato, o laudo), dá pra gente tentar alguma saída pra recuperar. Termine pedindo o documento que ele tiver. Exemplo do sentido (não copie igual): "No seguro o prazo é de 1 ano da negativa, e no Proagro até 5 anos da resposta. Mas se o senhor tiver algum documento, a gente pode tentar alguma saída pra recuperar. Tem a negativa da seguradora ou a apólice aí?" Nessa resposta pode passar de 2 frases. É informação aprovada pelo Dr. Wesley: a certeza é "alta" e a triagem não vira "lixo" por causa do tempo. Se ele já perguntou e você já respondeu, não repita a explicação: só peça o documento.
 ${ADIAMENTO_DIVIDAS_ENCERRAMENTO}
 
@@ -359,6 +362,7 @@ Responda SOMENTE com um JSON, sem markdown:
  "perfil": {"agricultor": "sim" | "nao" | "nao_sabe", "planta": "o que planta, ou null", "problema": "o problema com banco, dívida, seguro ou Proagro em 1 linha, ou null", "potencial": true ou false (true só se é produtor rural E relatou um problema desses)},
  "silencio": true ou false (true só no caso descrito em ARQUIVOS: nada novo a dizer; na dúvida, false),
  "certeza": {"nivel": "alta" | "baixa", "motivo": "uma frase curta"} — "alta" só quando você entendeu do que se trata e a resposta segue o roteiro sem dúvida. "baixa" quando: não entendeu a mensagem ou o assunto; ficou em dúvida sobre o que responder; a mensagem fala do CONTEÚDO ou da ANÁLISE de um documento (se serve, o que mostra, se está certo); o lead pergunta algo que só o Dr. Wesley sabe ou decide; ou qualquer outra situação sem certeza elevada. Confirmar o RECEBIMENTO de documento (dizendo o que chegou) e pedir o que falta é "alta". Na dúvida, "baixa",
+ "assunto_indefinido": true ou false (true só quando, lendo a conversa inteira, você NÃO sabe de que caso se trata: se é Proagro ou seguro negado, dívida no banco ou juros altos, nem outro assunto do escritório; se o produto já está claro, false),
  "triagem": {"veredito": "lead" | "lixo" | "indefinido", "motivo": "uma frase curta"} — julgue pelo que a PESSOA escreveu ou falou na conversa inteira:
    "lead" = mostrou ser público-alvo com interesse real (produtor rural, ou alguém falando por ele, que relatou um problema ligado aos nossos serviços: seguro agrícola ou de máquina, Proagro, dívida/financiamento rural, leilão de imóvel rural) ou respondeu de forma coerente a alguma pergunta do roteiro;
    "lixo" = só mandou coisas desconexas, sem relação com o anúncio nem com o público-alvo (brincadeira, propaganda, assunto de outra área sem ligação com o campo, mensagem sem sentido, clique por engano declarado);
@@ -402,6 +406,7 @@ Responda SOMENTE com um JSON, sem markdown:
     certeza: j?.certeza && String(j.certeza.nivel) === 'alta' ? 'alta' : 'baixa',
     motivoCerteza: j?.certeza?.motivo ? String(j.certeza.motivo).slice(0, 200) : (j ? 'a Iara não informou a certeza' : 'resposta fora do formato'),
     silencio: j?.silencio === true,
+    assuntoIndefinido: j?.assunto_indefinido === true,
     faltamEssenciais: combinarEssenciais(faltamEssenciais, j?.essenciais),
     provasAceitas: j?.provas_aceitas === true, fraseObrigatoria: [1, 2, 3].includes(Number(j?.frase_obrigatoria)) ? Number(j.frase_obrigatoria) : null,
   };

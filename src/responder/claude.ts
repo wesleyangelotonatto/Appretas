@@ -98,7 +98,7 @@ FORMATO OBRIGATÓRIO: UM parágrafo curto, no máximo 4 frases. Receptivo e acol
     }
   }
   // Expressão de espanto repetida ("barbaridade" de novo, ou logo depois de outra): sai (regra de 11/12)
-  if (draft) draft = ajustarEspanto(draft, historico).mensagem;
+  if (draft) draft = ajustarEspanto(draft, historico, clientMessage).mensagem;
   // Resposta cortada pelo limite de tamanho ou recusada pelo modelo não pode ir
   // direto ao cliente: marca para o orquestrador mandar para aprovação
   if (draft && response.stop_reason !== 'end_turn' && response.stop_reason !== 'stop_sequence') {

@@ -1,6 +1,7 @@
 // Frase de espera (pedido do Dr. Wesley, 13/12): quando a resposta ao lead vai para a aprovação dele, o lead não
 // pode ficar sem resposta. Sai na hora uma destas frases (textos dele, escolhidos em 13/12) e o rascunho espera.
 import { getSetting, setSetting } from '../memory/db';
+import { contouInjustica } from '../responder/expressoes';
 
 export type TipoEspera = 'geral' | 'contato' | 'confuso' | 'documento';
 
@@ -29,6 +30,8 @@ export const FRASES_ESPERA: Record<TipoEspera, string[]> = {
 export const HORAS_ENTRE_ESPERAS = 3;
 
 const RE_PEDE_CONTATO = /\b(mand[ae]\w*|envi[ae]\w*|grav[ae]\w*|fal[ae]\w*)\s+(um\s+|por\s+)?[aá]udio\b|\bme\s+lig[au]\w*|\blig(a|ue|ar|ação|acao)\s+(pra|para)\s+mim\b|\bpode\s+(me\s+)?ligar\b|\bligação\b|\bligacao\b|\btelefon\w*/i;
+// "Entendi, que coisa absurda" só quando o lead contou uma injustiça (caso Leonir, 14/12: ele disse que pagou
+// tudo e recebeu "que coisa absurda", que não fazia sentido). Sem isso, relato confuso usa uma frase geral.
 const RE_CONFUSO = /[aá]udio|transcri|confus|n[aã]o (est[aá]|ficou) claro|n[aã]o entendi|dif[ií]cil de entender/i;
 
 export function tipoDeEspera(textoDoLead: string, motivoAprovacao: string, veioAudio: boolean): TipoEspera {
@@ -40,9 +43,12 @@ export function tipoDeEspera(textoDoLead: string, motivoAprovacao: string, veioA
 }
 
 /** Escolhe a frase, sem repetir a última usada com o mesmo contato. */
-export function fraseDeEspera(phone: string, tipo: TipoEspera, veioAudio: boolean): string {
+export function fraseDeEspera(phone: string, tipo: TipoEspera, veioAudio: boolean, textoDoLead = ''): string {
   let opcoes = FRASES_ESPERA[tipo].slice();
-  if (tipo === 'confuso' && !veioAudio) opcoes = opcoes.slice(1); // "Recebi seu áudio" só quando veio áudio
+  if (tipo === 'confuso') {
+    opcoes = opcoes.filter((f, i) => (i === 0 ? veioAudio : contouInjustica(String(textoDoLead || ''))));
+    if (!opcoes.length) opcoes = FRASES_ESPERA.geral.slice(0, 2); // nem áudio nem injustiça: frase geral
+  }
   const ultima = getSetting('espera_ultima_frase:' + phone.replace(/\D/g, '')) || '';
   const livres = opcoes.filter(f => f !== ultima);
   const lista = livres.length ? livres : opcoes;
@@ -58,4 +64,19 @@ export function registrarEspera(phone: string, frase: string, agora = Date.now()
   const d = phone.replace(/\D/g, '');
   setSetting('espera_em:' + d, String(agora));
   setSetting('espera_ultima_frase:' + d, frase);
+}
+
+// Pergunta de esclarecimento (regra do Dr. Wesley de 14/12, caso Leonir): quando a Iara não entendeu de que caso se
+// trata, ela diz que não entendeu e pergunta com o texto dele. Uma vez por conversa; depois da resposta ela identifica
+// o produto e segue a entrevista. Se ele já foi perguntado e mesmo assim não deu para entender, volta a frase de espera.
+export const PERGUNTA_ESCLARECIMENTO = 'Opa, acho que não peguei bem o que aconteceu. Mas só pra eu entender direito: foi caso de Proagro ou Seguro negado, ou, caso de dívida no banco, ou, caso de juros altos?';
+const RE_JA_PERGUNTOU = /foi caso de proagro ou seguro negado/i;
+
+export function podeEsclarecer(phone: string, historico: { role: string; body: string }[] = []): boolean {
+  if (getSetting('esclarecimento_em:' + phone.replace(/\D/g, ''))) return false;
+  return !historico.some(m => m.role !== 'client' && RE_JA_PERGUNTOU.test(String(m.body || '')));
+}
+
+export function registrarEsclarecimento(phone: string, agora = Date.now()) {
+  setSetting('esclarecimento_em:' + phone.replace(/\D/g, ''), String(agora));
 }
