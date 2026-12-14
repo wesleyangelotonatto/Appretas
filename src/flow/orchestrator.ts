@@ -949,6 +949,11 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
               console.log(`[vendas] ${phone}: assunto não identificado — pergunta de esclarecimento`);
             }
           }
+          // Regra do Dr. Wesley de 14/12 (caso Leonir): caso que exige o Dr. Wesley. Uma vez por conversa, fora da 1ª
+          // mensagem e sem assunto sensível: sai a frase dele + a pergunta da cidade; a análise fica na fila e no CRM.
+          const encMod = await import('../vendas/encaminhar');
+          const encaminhar = !aberturaJaEnviada && !!semAbertura && !!rv.exigeWesley && rv.regra !== 'pergunta de esclarecimento (14/12)'
+            && !rv.revisao?.sensivel && !rv.silencio && !encMod.jaEncaminhou(phone, historicoConversa);
           const ctxVendas = JSON.stringify({
             funcao: 'vendas', modo: posVendas, produto: rv.produto, etapaAtual: ficha?.etapa?.codigo || null,
             etapaSugerida: rv.etapaSugerida, proximoPasso: rv.proximoPasso, regra: rv.regra, mensagemCliente: textBody.slice(0, 500),
@@ -989,6 +994,11 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
             console.log(`[vendas] ${phone} escreveu de novo durante a redação — resposta adiada para juntar tudo`);
           } else if (aberturaJaEnviada) {
             console.log(`[vendas] abertura de lead já enviada a ${phone}; ficha atualizada`);
+          } else if (encaminhar) {
+            const motivo = ['caso exige o Dr. Wesley'].concat(motivosIncerteza);
+            await encaminharAoWesley(phone, generoFinal, displayName, io, posVendas, {
+              analise: motivosIncerteza.length ? rv.mensagem : undefined, ctx: JSON.stringify({ ...JSON.parse(ctxVendas), motivoAprovacao: motivo }), detalhe: (rv.motivoCerteza || '') + ' · última mensagem: ' + textBody.slice(0, 300),
+            });
           } else if (!primeiraAoLead && rv.silencio) {
             // Só chegaram mais arquivos do mesmo tipo, já confirmados, sem pergunta nem dado novo: não manda
             // outro "recebi" e não vira rascunho (regra de 09/12: texto que só repete não sai nem fica na fila)
@@ -1226,6 +1236,37 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
 
 // soAprovacao: a mensagem vai para a fila de aprovação mesmo fora da calibragem. Usado para lead com a função
 // Vendas em Treino (ou fora do escopo do Ativo): ali "nada sai sozinho", nem os textos fixos (revisão de 09/12).
+/** Caso que exige o Dr. Wesley (regra dele de 14/12): frase fixa dele + pergunta da cidade, tarefa no CRM e, se houver,
+ * o rascunho da Iara na fila para a análise dele. Em Treino (ou calibragem) as duas mensagens vão para aprovação. */
+export async function encaminharAoWesley(phone: string, genero: Genero, displayName: string, io: any, posVendas: string,
+  extra: { analise?: string; ctx?: string; detalhe?: string } = {}): Promise<boolean> {
+  const enc = await import('../vendas/encaminhar');
+  const recLead = await import('../recepcao');
+  const ctx = JSON.stringify({ funcao: 'vendas', modo: posVendas, regra: 'caso exige o Dr. Wesley (14/12)' });
+  const cidade = enc.perguntaCidade(genero);
+  let saiu = false;
+  if (posVendas === 'treino' || modoCalibragem() || process.env.MODO_TREINO === 'true') {
+    const id = savePendingApproval(phone, enc.FRASE_EXIGE_WESLEY + '\n\n' + cidade, ctx);
+    io?.emit('pending_approval', { id, phone, draft: enc.FRASE_EXIGE_WESLEY + '\n\n' + cidade, context: ctx, timestamp: Date.now(), nome: displayName, tipo_contato: 'LEAD (Vendas)' });
+  } else {
+    saiu = await deliverOrQueue(phone, recLead.comAberturaDoDia(phone, enc.FRASE_EXIGE_WESLEY, displayName, { lead: true }), ctx, io, displayName);
+    if (saiu) {
+      enc.registrarEncaminhamento(phone);
+      await new Promise(r => setTimeout(r, 3000));
+      await deliverOrQueue(phone, cidade, ctx, io, displayName);
+    }
+  }
+  if (extra.analise && extra.ctx) {
+    const id = savePendingApproval(phone, extra.analise, extra.ctx);
+    for (const velho of substituirRascunhosDeVendas(phone, Number(id))) io?.emit('approval_sent', { id: velho, phone, substituido: true });
+    io?.emit('pending_approval', { id, phone, draft: extra.analise, context: extra.ctx, timestamp: Date.now(), nome: displayName, tipo_contato: 'LEAD (Vendas)' });
+  }
+  registrarNaFicha(phone, { tipo: 'tarefa', tarefa: { tipo: 'caso_exige_wesley', titulo: 'Caso exige o Dr. Wesley: entrar em contato', prazoDiasUteis: 1,
+    detalhe: 'A Iara disse ao lead que o Dr. Wesley vai entrar em contato e segue a entrevista curta. ' + (extra.detalhe || '') } }).catch(() => {});
+  console.log(`[vendas] ${phone}: caso exige o Dr. Wesley — ${saiu ? 'frase e pergunta da cidade enviadas' : 'para aprovação'}`);
+  return saiu;
+}
+
 async function deliverOrQueue(phone: string, draft: string, context: string, io: any, contactName?: string, soAprovacao = false): Promise<boolean> {
   // Em calibragem a resposta nunca é enviada: vai sempre para a fila de revisão,
   // onde Wesley edita e o resultado é gravado no banco de treinamento

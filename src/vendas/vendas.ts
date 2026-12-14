@@ -6,6 +6,7 @@
 import { criarMensagem } from '../ia';
 import { formatarHistorico } from '../responder/historico';
 import { blocoEspanto, ajustarEspanto } from '../responder/expressoes';
+import { jaEncaminhou, BLOCO_JA_ENCAMINHADO } from './encaminhar';
 import { buildSystemPrompt, aplicarGlossario } from '../persona';
 import { getSetting, setSetting, getRecentCorrections, getDb } from '../memory/db';
 import { fichaDoCRM, configDoCRM, FichaCRM, registrarNaFicha } from '../integrations/crm';
@@ -94,6 +95,8 @@ export interface RascunhoVendas {
   certeza?: 'alta' | 'baixa';
   // Regra de 14/12 (caso Leonir): a Iara não entendeu de que caso se trata (Proagro, seguro, dívida, juros)
   assuntoIndefinido?: boolean;
+  // Regra de 14/12 (caso Leonir): o caso exige o Dr. Wesley (análise/decisão dele, ou produtor com problema)
+  exigeWesley?: boolean;
   // Regra de 13/12: lavoura, safra e ano que ainda faltam no caso (Proagro e seguro de lavoura)
   faltamEssenciais?: string[];
   motivoCerteza?: string | null;
@@ -134,7 +137,7 @@ const ADIAMENTO_DIVIDAS_ENCERRAMENTO = `- LEAD QUE NÃO PODE AGORA ("não posso"
 const OBJETIVO_LEAD_NOVO = `OBJETIVO DA CONVERSA COM O LEAD (regra de 07/12, vale acima do roteiro de entrevista):
 1) Descobrir se ele é AGRICULTOR / PRODUTOR RURAL (o que planta, se continua na lavoura).
 2) Descobrir se teve QUALQUER problema com banco, dívida, financiamento, seguro ou Proagro.
-3) Sabendo que é produtor rural E que tem um problema desses, PARE a entrevista e já tente marcar uma LIGAÇÃO ou ATENDIMENTO com o Dr. Wesley: diga em uma frase que pelo que ele contou vale o Dr. Wesley conversar com ele, e pergunte qual o melhor dia e horário para a ligação (ou se pode ser agora). Não faça mais perguntas de roteiro antes disso; os detalhes o Dr. Wesley pega na ligação. Sugira a etapa "04".
+3) Sabendo que é produtor rural E que tem um problema desses, ou quando o caso depende da análise ou da decisão do Dr. Wesley, marque "exige_wesley": true (regra do Dr. Wesley de 14/12, caso Leonir). O sistema manda a frase fixa dele ("essa situação exige que seja realmente o Dr. Wesley pra responder, então vou pedir pra ele entrar em contato") e a pergunta da cidade; depois a entrevista continua com perguntas curtas (ver CASO JÁ ENCAMINHADO, quando aparecer). Não pergunte dia e horário de ligação. Sugira a etapa "04".
 4) LEAD FRIO também interessa (regra do Dr. Wesley de 14/12, caso Helio; vale acima do encerramento): quando ele diz que não tem problema agora ("o seguro já está acertado", "não tive problema", "só queria saber"), NÃO encerre e NÃO ofereça os serviços ainda. Primeiro descubra se é PÚBLICO-ALVO com perguntas CURTAS, UMA por mensagem, pulando o que ele já contou, nesta ordem: o que planta; em qual cidade ou região; há quanto tempo está na roça (ou se continua na atividade). Depois, uma pergunta-ponte: se tem financiamento ou custeio no banco, ou se já teve algum problema com banco, seguro ou Proagro em outra safra. Reaja em poucas palavras ao que ele respondeu e faça a próxima. Insista com naturalidade: se ele responder curto ou desviar, retome com outras palavras, sem cobrar. Só faça o ENCERRAMENTO (oferta dos serviços) quando ele já respondeu essas perguntas, disser que não quer seguir ou parar de responder. Nunca junte pergunta da entrevista com a oferta de serviços na mesma mensagem.
 5) ETAPA A SUGERIR (regra das etiquetas, 07/12): "02" (descartado) só para quem CONVERSOU e ficou claro que não é agricultor, ou que é agricultor mas sem caso viável agora; nunca "02" para quem apenas não respondeu ou respondeu pouco (esse é lead frio: fica como está e o sistema leva a "13 Sem resposta"). Ser agricultor é registrado no campo "perfil", não na etapa.`;
 
@@ -264,6 +267,7 @@ export async function redigirVendas(phone: string, mensagemCliente: string, hist
   const ficha: FichaCRM | null = sim && sim.produtoId ? ({ produto: sim.produtoId } as any) : ficha0;
   const produtos = ((cfg as any)?.produtos?.produtos || []) as Produto[];
   const textoConversa = historico.map(m => m.body).join(' ') + ' ' + mensagemCliente;
+  const encaminhado = jaEncaminhou(phone, historico);
   const produto = escolherProduto(ficha, produtos, textoConversa);
   const estruturada = toque ? null : motivoConversaEstruturada(sim ? 'simulador' : phone, historico, mensagemCliente, ficha);
 
@@ -318,6 +322,7 @@ ${exemplosParecidos(produto?.nome || null, mensagemCliente)}
 ${correcoes.length ? `\nCORREÇÕES RECENTES DO DR. WESLEY (prefira o estilo corrigido):\n${correcoes.map((c, i) => `${i + 1}. Original: "${c.original.slice(0, 400)}" → Corrigido: "${c.corrected.slice(0, 400)}"`).join('\n')}\n` : ''}
 ${estruturada ? CONVERSA_ESTRUTURADA(estruturada) : OBJETIVO_LEAD_NOVO}
 ${BLOCO_ESSENCIAIS(faltamEssenciais)}
+${encaminhado ? BLOCO_JA_ENCAMINHADO : ''}
 ${JEITO_DE_FALAR}
 ${blocoEspanto(historico, toque ? '' : mensagemCliente)}
 ${jaSeIdentificou(historico) ? 'NESTA CONVERSA você JÁ se identificou como secretária: pode citar o Dr. Wesley sem repetir a apresentação.' : 'NESTA CONVERSA você AINDA NÃO se identificou: se a mensagem citar o Dr. Wesley, comece dizendo que é a Iara, secretária dele.'}
@@ -362,6 +367,7 @@ Responda SOMENTE com um JSON, sem markdown:
  "perfil": {"agricultor": "sim" | "nao" | "nao_sabe", "planta": "o que planta, ou null", "problema": "o problema com banco, dívida, seguro ou Proagro em 1 linha, ou null", "potencial": true ou false (true só se é produtor rural E relatou um problema desses)},
  "silencio": true ou false (true só no caso descrito em ARQUIVOS: nada novo a dizer; na dúvida, false),
  "certeza": {"nivel": "alta" | "baixa", "motivo": "uma frase curta"} — "alta" só quando você entendeu do que se trata e a resposta segue o roteiro sem dúvida. "baixa" quando: não entendeu a mensagem ou o assunto; ficou em dúvida sobre o que responder; a mensagem fala do CONTEÚDO ou da ANÁLISE de um documento (se serve, o que mostra, se está certo); o lead pergunta algo que só o Dr. Wesley sabe ou decide; ou qualquer outra situação sem certeza elevada. Confirmar o RECEBIMENTO de documento (dizendo o que chegou) e pedir o que falta é "alta". Na dúvida, "baixa",
+ "exige_wesley": true ou false (item 3 do OBJETIVO, regra de 14/12: true quando é produtor rural com problema de banco, dívida, seguro ou Proagro, ou quando o caso depende da análise ou da decisão do Dr. Wesley; false se ainda não dá pra saber do que se trata, se a conversa já está estruturada com ele, ou se aparece CASO JÁ ENCAMINHADO),
  "assunto_indefinido": true ou false (true só quando, lendo a conversa inteira, você NÃO sabe de que caso se trata: se é Proagro ou seguro negado, dívida no banco ou juros altos, nem outro assunto do escritório; se o produto já está claro, false),
  "triagem": {"veredito": "lead" | "lixo" | "indefinido", "motivo": "uma frase curta"} — julgue pelo que a PESSOA escreveu ou falou na conversa inteira:
    "lead" = mostrou ser público-alvo com interesse real (produtor rural, ou alguém falando por ele, que relatou um problema ligado aos nossos serviços: seguro agrícola ou de máquina, Proagro, dívida/financiamento rural, leilão de imóvel rural) ou respondeu de forma coerente a alguma pergunta do roteiro;
@@ -407,6 +413,7 @@ Responda SOMENTE com um JSON, sem markdown:
     motivoCerteza: j?.certeza?.motivo ? String(j.certeza.motivo).slice(0, 200) : (j ? 'a Iara não informou a certeza' : 'resposta fora do formato'),
     silencio: j?.silencio === true,
     assuntoIndefinido: j?.assunto_indefinido === true,
+    exigeWesley: j?.exige_wesley === true && !encaminhado,
     faltamEssenciais: combinarEssenciais(faltamEssenciais, j?.essenciais),
     provasAceitas: j?.provas_aceitas === true, fraseObrigatoria: [1, 2, 3].includes(Number(j?.frase_obrigatoria)) ? Number(j.frase_obrigatoria) : null,
   };
@@ -497,7 +504,10 @@ Responda SOMENTE um JSON: {"ok": true|false, "problemas": ["regra N: explicaçã
   // Regras que a reescrita resolve sozinha (4, 7, 9) não pedem aprovação; as demais, sim (regra de 09/12)
   const graves = problemas.filter(p => { const n = Number((p.match(/regra\s*(\d+)/i) || [])[1]); return !n || ![4, 7, 9].includes(n); });
   // Regra 9 sem reescrita = não sobrou nada novo a dizer (ex.: pedido de documento que já foi feito ou já chegou)
-  const repetida = repete(msgFinal) || (problemas.some(p => /regra\s*9/i.test(p)) && !(res.reescrita && String(res.reescrita).trim()));
+  // Caso Leonir (14/12): só a palavra do revisor (sem o texto repetir de fato) não basta para calar a Iara; aí o rascunho
+  // vai para a fila e a frase de espera cobre o lead. Nada sai nem fica na fila só quando o texto repete mesmo.
+  const repetida = repete(msgFinal);
+  if (!repetida && problemas.some(p => /regra\s*9/i.test(p)) && !(res.reescrita && String(res.reescrita).trim())) graves.push('revisor diz que repete, sem texto novo: conferir');
   if (!res.ok && res.reescrita && String(res.reescrita).trim()) {
     const reescrita = semEspantoRepetido(aplicarGlossario(String(res.reescrita).trim(), { lead: true }), historico, problemas);
     return { ...rv, mensagem: reescrita, revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel, graves, repetida } };
