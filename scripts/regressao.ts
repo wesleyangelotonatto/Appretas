@@ -553,6 +553,19 @@ async function main() {
     confere('no máximo uma a cada 3 h', !esp.podeMandarEspera(tel) && esp.podeMandarEspera(tel, Date.now() + 3 * 3600 * 1000 + 1));
   }
 
+  console.log('Caso que exige o Dr. Wesley (14/12, caso Leonir)');
+  {
+    const enc = await import('../src/vendas/encaminhar');
+    confere('frase do Dr. Wesley (com a correção aprovada)', enc.FRASE_EXIGE_WESLEY === 'Entendi. Bem, essa situação exige que seja realmente o Dr. Wesley pra responder, então vou pedir pra ele entrar em contato. Combinado?');
+    confere('pergunta da cidade em mensagem separada', enc.perguntaCidade('M') === 'Mas aproveitando, o senhor é de qual cidade?' && enc.perguntaCidade('F').includes('a senhora'));
+    const telW = '5555900008888';
+    confere('ainda não encaminhado', !enc.jaEncaminhou(telW, [{ role: 'client', body: 'paguei tudo' }]));
+    confere('frase no histórico = já encaminhado', enc.jaEncaminhou(telW, [{ role: 'iara', body: 'Boa noite! ' + enc.FRASE_EXIGE_WESLEY }]));
+    enc.registrarEncaminhamento(telW);
+    confere('uma vez por conversa', enc.jaEncaminhou(telW, []));
+    confere('depois do encaminhamento o prompt pede só a entrevista curta', /SÓ a próxima pergunta CURTA/.test(enc.BLOCO_JA_ENCAMINHADO) && /não pergunte dia e horário/i.test(enc.BLOCO_JA_ENCAMINHADO));
+  }
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });

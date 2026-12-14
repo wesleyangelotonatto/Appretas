@@ -335,6 +335,26 @@ async function main() {
       console.log(`[responder-agora] ${tel}: ${'erro' in r ? 'não deu: ' + r.erro : 'resposta pedida (última mensagem: "' + r.mensagem.slice(0, 60) + '")'}`);
     }
   }, 30000);
+  // "Encaminhar ao Dr. Wesley" sem o painel (14/12, caso Leonir): variável ENCAMINHAR_WESLEY com os números. Manda a frase
+  // dele e a pergunta da cidade uma vez por valor da variável, e nunca a quem já recebeu a frase.
+  setTimeout(async () => {
+    const lista = String(process.env.ENCAMINHAR_WESLEY || '').split(',').map(t => t.replace(/\D/g, '')).filter(t => t.length >= 12);
+    if (!lista.length) return;
+    const { getSetting, setSetting, getHistory, getSession } = await import('./memory/db');
+    const { encaminharAoWesley } = await import('./flow/orchestrator');
+    const { jaEncaminhou } = await import('./vendas/encaminhar');
+    const { posicaoVendas } = await import('./vendas/vendas');
+    for (const tel of lista) {
+      const marca = 'encaminhar_wesley_env:' + tel, valor = String(process.env.ENCAMINHAR_WESLEY);
+      if (getSetting(marca) === valor) continue;
+      setSetting(marca, valor);
+      if (jaEncaminhou(tel, getHistory(tel, 30) as any)) { console.log(`[encaminhar-wesley] ${tel}: já recebeu a frase — nada enviado`); continue; }
+      const s: any = getSession(tel) || {};
+      const g = s.genero === 'F' || s.gender === 'F' ? 'F' : 'M';
+      const ok = await encaminharAoWesley(tel, g as any, s.name || '', null, posicaoVendas()).catch(e => { console.error('[encaminhar-wesley]', (e as Error).message); return false; });
+      console.log(`[encaminhar-wesley] ${tel}: ${ok ? 'enviado' : 'não saiu ou foi para aprovação'}`);
+    }
+  }, 35000);
   iniciarAuditoria();
   setTimeout(() => import('./flow/orchestrator').then(m => m.encurtarJanelasDeLeads()).catch(() => {}), 20000);
   // Contatos sem nome: procura no CRM e na planilha 2 min após subir e depois a cada 6 h
