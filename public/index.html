@@ -44,6 +44,9 @@
     .conv-item .name { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 6px; }
     .conv-item .phone { font-size: 11px; color: var(--text-muted); }
     .conv-item .last-msg { font-size: 12px; color: var(--text-muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chat-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+    .chat-tags:empty { display: none; }
+    .tag-sit { font-size: 11px; line-height: 16px; padding: 0 7px; border-radius: 9px; border: 1px solid; white-space: nowrap; cursor: default; }
     .type-badge { font-size: 9px; padding: 1px 5px; border-radius: 3px; font-weight: 700; text-transform: uppercase; }
     .type-PROCESSO_ATIVO { background: #1e3a5f; color: var(--blue); }
     .type-LEAD_NOVO { background: #2d1f0f; color: var(--orange); }
@@ -256,6 +259,7 @@
       <div class="contact-info">
         <h3 id="chat-name">Selecione uma conversa</h3>
         <p id="chat-phone" style="color:var(--text-muted)"></p>
+        <div id="chat-tags" class="chat-tags"></div>
       </div>
       <div class="chat-actions" id="chat-actions" style="display:none">
         <button class="btn btn-pause" onclick="pauseContact()">Pausar a Iara neste contato</button>
@@ -456,7 +460,7 @@
     ensureConv(phone);
     conversations[phone].messages.push({ role, body, mediaUrl, timestamp });
     renderConvList();
-    if (activePhone === phone) renderMessages();
+    if (activePhone === phone) { renderMessages(); SIT.em = 0; renderTags(); }
   });
 
   socket.on('session_update', (data) => {
@@ -467,11 +471,11 @@
     if (status) conversations[phone].status = status;
     if (processes) conversations[phone].processes = processes;
     renderConvList();
-    if (activePhone === phone) updateChatHeader();
+    if (activePhone === phone) { SIT.em = 0; updateChatHeader(); }
   });
 
-  socket.on('pending_approval', (data) => { pendingApprovals.push(data); renderApprovals(); });
-  socket.on('approval_sent', (data) => { pendingApprovals = pendingApprovals.filter(a => a.id !== data.id); renderApprovals(); });
+  socket.on('pending_approval', (data) => { pendingApprovals.push(data); renderApprovals(); SIT.em = 0; renderTags(); });
+  socket.on('approval_sent', (data) => { pendingApprovals = pendingApprovals.filter(a => a.id !== data.id); renderApprovals(); SIT.em = 0; renderTags(); });
   socket.on('approvals_cleared', () => { pendingApprovals = []; renderApprovals(); });
   socket.on('alert', addAlert);
   socket.on('urgent_alert', (data) => addAlert({ ...data, priority: 'high', type: 'URGÊNCIA' }));
@@ -596,7 +600,7 @@
     if (!activePhone) { bar.hidden = true; return; }
     if (CRM_OK === null) { try { CRM_OK = (await fetch('/api/eu')).ok; } catch (e) { CRM_OK = false; } }
     if (!CRM_OK) { bar.hidden = true; return; } // Iara aberta sozinha (sem o CRM): sem a barra
-    const tel = crmTel(); CRM = await crmApi('/api/crm/contato/' + tel); if (tel !== crmTel()) return;
+    const tel = crmTel(); CRM = await crmApi('/api/crm/contato/' + tel); if (tel !== crmTel()) return; CRM._tel = tel; renderTags();
     bar.hidden = false;
     if (CRM.erro) { bar.innerHTML = '<span style="color:var(--text-muted)">CRM: ' + escHtml(CRM.erro) + '</span>'; return; }
     const casos = (CRM.casos || []).map(c => c.cardUrl ? `<a href="${escHtml(c.cardUrl)}" target="_blank" rel="noopener" style="color:var(--blue)">${escHtml(c.titulo)} ↗</a>` : escHtml(c.titulo)).join(' · ');
@@ -718,6 +722,70 @@
     btn.textContent = conv.status === 'takeover' ? 'Devolver à Iara' : 'Eu respondo (a Iara para)';
     btn.className = 'btn ' + (conv.status === 'takeover' ? 'btn-handback' : 'btn-takeover');
     document.getElementById('takeover-bar').className = 'takeover-bar' + (conv.status === 'takeover' ? ' active' : '');
+    renderTags();
+  }
+
+  // ===== Tags de situação no topo da conversa (pedido do Dr. Wesley, 14/12) =====
+  // Resumo em poucas palavras de onde o lead está, calculado pela conversa e pelo CRM.
+  // Independe das etiquetas do WhatsApp: nada aqui aplica ou retira etiqueta.
+  let SIT = { phone: null, em: 0, dados: null };
+  const COR_TAG = { quente: '#f56565', morno: '#ecc94b', frio: '#63b3ed', verde: '#48bb78', laranja: '#ed8936', cinza: '#a0aec0', roxo: '#b794f4', azul: '#90cdf4' };
+  const ASSUNTO_PRODUTO = { proagro_negado: 'proagro negado', proagro_demorando: 'proagro demorando', seguro_agricola_de_lavoura: 'seguro lavoura', seguro_de_maquinas: 'seguro máquinas', revisao_de_cedulas_rurais: 'dívida / cédula', defesa_de_imovel_rural_em_leilao: 'leilão' };
+  function haQuanto(ms) {
+    const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+    if (m < 60) return m + ' min'; const h = Math.round(m / 60); if (h < 48) return h + 'h'; return Math.round(h / 24) + ' dias';
+  }
+  function tagsDaSituacao(s, crm) {
+    const t = [], add = (txt, cor, dica) => t.push(`<span class="tag-sit" style="color:${cor};border-color:${cor}" title="${escHtml(dica || '')}">${escHtml(txt)}</span>`);
+    const st = (crm && crm.situacao) || {};
+    // 1. Temperatura: a do CRM (etapa + última resposta); sem CRM, só pela última resposta
+    let temp = st.temperatura || null;
+    if (!temp && s.ultimaDoCliente) { const d = Date.now() - s.ultimaDoCliente; temp = d <= 48 * 3600000 && s.arquivosDoCliente ? 'quente' : d <= 7 * 86400000 ? 'morno' : 'frio'; }
+    if (!temp && !s.clienteEscreveu) temp = 'frio';
+    if (temp) add(temp === 'quente' ? '🔥 quente' : temp, COR_TAG[temp], { quente: 'Respondeu nas últimas 48h e está em etapa avançada ou mandou documento', morno: 'Respondeu nos últimos 7 dias', frio: 'Não responde há mais de 7 dias (ou nunca respondeu)' }[temp]);
+    // 2. Assunto: o produto do CRM manda; sem produto, o que o cliente falou na conversa
+    const prod = crm && crm.produto && ASSUNTO_PRODUTO[crm.produto];
+    if (prod) add(prod, COR_TAG.azul, 'Produto marcado no CRM');
+    else (s.assuntos || []).slice(0, 2).forEach(a => add(a, COR_TAG.azul, 'Assunto pelo que o cliente escreveu (ainda sem produto no CRM)'));
+    // 3. Conversa: quem falou por último
+    if (s.ultima && s.ultima.quem === 'cliente') {
+      add('respondeu', COR_TAG.verde, 'A última mensagem é do cliente (' + haQuanto(s.ultima.em) + ' atrás)');
+      if (Date.now() - s.ultima.em > 3600000 && !s.rascunhos && s.status !== 'takeover') add('esperando resposta há ' + haQuanto(s.ultima.em), COR_TAG.laranja, 'O cliente escreveu e ninguém respondeu ainda');
+    } else if (s.ultima && !s.clienteEscreveu) add('nunca respondeu', COR_TAG.cinza, 'O cliente ainda não escreveu nada');
+    else if (s.ultima) {
+      const d = Date.now() - s.ultima.em;
+      if (d >= 12 * 3600000) add('sem resposta há ' + haQuanto(s.ultima.em), COR_TAG.cinza, 'A última mensagem é do escritório e o cliente não respondeu');
+      else add('aguardando o cliente', COR_TAG.cinza, 'O escritório respondeu há ' + haQuanto(s.ultima.em));
+    }
+    // 4. Origem
+    if (s.anuncio) add('anúncio', COR_TAG.roxo, 'Chegou por clique no anúncio');
+    if (st.indicacao) add('indicação', COR_TAG.roxo, 'Veio por indicação');
+    if (s.potencial) add('produtor rural', COR_TAG.verde, 'A Iara identificou como produtor rural com problema');
+    // 5. Andamento
+    if (s.anuncio && s.anuncio.status === 'ativo') add('follow-up ' + s.anuncio.toques + '/5', COR_TAG.cinza, 'Toques do follow-up de anúncio já enviados');
+    if ((st.docs || 0) + (s.arquivosDoCliente || 0) > 0) add('mandou documentos', COR_TAG.verde, 'O cliente já enviou arquivo ou foto');
+    if (st.agendado) add('ligação ' + new Date(st.agendado).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + new Date(st.agendado).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), COR_TAG.verde, 'Atendimento marcado na agenda');
+    if (st.atrasado) add('parado há ' + st.diasNaEtapa + ' dias', COR_TAG.laranja, 'Está na mesma etapa além do prazo');
+    const tar = st.tarefas || [];
+    if (tar.some(x => /exige o dr/i.test(x))) add('exige o Dr. Wesley', COR_TAG.laranja, tar.join(' · '));
+    else if (tar.length) add(tar.length === 1 ? '1 tarefa' : tar.length + ' tarefas', COR_TAG.laranja, tar.join(' · '));
+    // 6. Iara
+    if (s.rascunhos) add('rascunho para aprovar', COR_TAG.laranja, 'A Iara deixou resposta esperando a sua aprovação');
+    if (s.status === 'pausado') add('Iara pausada', COR_TAG.cinza, 'A Iara não responde este contato');
+    if (crm && crm.clienteAtivo) add('cliente ativo', COR_TAG.verde, 'Cliente com processo ativo');
+    return t.join('');
+  }
+  async function renderTags() {
+    const el = document.getElementById('chat-tags'), phone = activePhone;
+    if (!el) return;
+    if (!phone || /@g\.us|-/.test(String(phone))) { el.innerHTML = ''; return; }
+    if (SIT.phone !== phone || Date.now() - SIT.em > 30000) {
+      if (SIT.phone !== phone) el.innerHTML = '';
+      try { const r = await fetch('/command/situacao/' + encodeURIComponent(phone)); if (!r.ok) return; SIT = { phone, em: Date.now(), dados: await r.json() }; } catch (e) { return; }
+    }
+    if (phone !== activePhone) return;
+    const crm = CRM && !CRM.erro && CRM._tel === crmTel() ? CRM : null;
+    el.innerHTML = tagsDaSituacao(SIT.dados, crm);
   }
 
   function renderMessages() {
@@ -754,6 +822,7 @@
     document.getElementById('chat-actions').style.display = 'none';
     document.getElementById('chat-name').textContent = 'Todos os rascunhos';
     document.getElementById('chat-phone').textContent = '';
+    document.getElementById('chat-tags').innerHTML = '';
     renderApprovals();
   }
 
