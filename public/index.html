@@ -736,7 +736,7 @@
     if (m < 60) return m + ' min'; const h = Math.round(m / 60); if (h < 48) return h + 'h'; return Math.round(h / 24) + ' dias';
   }
   // Revisão do Dr. Wesley (15/12): menos tags e ligadas ao caso. No máximo 4:
-  // temperatura · perfil do lead · assunto do caso · cultura e safra · próximo passo (grupos de 15/12).
+  // temperatura · perfil do lead · assunto do caso · cultura e safra · próximo passo · prazo (grupos de 15/12).
   function tagsDaSituacao(s, crm) {
     const t = [], add = (txt, cor, dica) => t.push(`<span class="tag-sit" style="color:${cor};border-color:${cor}" title="${escHtml(dica || '')}">${escHtml(txt)}</span>`);
     const st = (crm && crm.situacao) || {}, caso = st.caso || {};
@@ -758,8 +758,7 @@
     // 4. Uma tag só para o andamento: de quem depende o próximo passo
     const parado = st.atrasado ? ' (parado há ' + st.diasNaEtapa + ' dias)' : '';
     const ag = caso.aguardando, tar = st.tarefas || [];
-    if (s.rascunhos) add('aguarda sua aprovação', COR_TAG.laranja, 'A Iara deixou resposta esperando a sua aprovação');
-    else if (ag && ag.quem === 'cliente') add('aguarda documento do cliente', COR_TAG.cinza, (ag.oque ? 'Falta: ' + ag.oque : 'O próximo passo depende do cliente') + parado);
+    if (ag && ag.quem === 'cliente') add('aguarda documento do cliente', COR_TAG.cinza, (ag.oque ? 'Falta: ' + ag.oque : 'O próximo passo depende do cliente') + parado);
     else if (ag && ag.quem === 'escritorio') add('aguarda nós', COR_TAG.laranja, (ag.oque ? ag.oque : 'O próximo passo é do escritório') + parado);
     else if (ag && ag.quem === 'terceiro') add('aguarda terceiro' + (ag.oque ? ': ' + ag.oque : ''), COR_TAG.cinza, 'O próximo passo depende de outra parte' + parado);
     else if (tar.some(x => /exige o dr/i.test(x))) add('aguarda nós', COR_TAG.laranja, tar.join(' · '));
@@ -767,6 +766,16 @@
     else if (s.ultima && s.ultima.quem === 'cliente') add('respondeu', COR_TAG.verde, 'A última mensagem é do cliente (' + haQuanto(s.ultima.em) + ' atrás)');
     else if (s.ultima && !s.clienteEscreveu) add('nunca respondeu' + (s.anuncio && s.anuncio.status === 'ativo' && s.anuncio.toques ? ' · follow-up ' + s.anuncio.toques + '/5' : ''), COR_TAG.cinza, 'O cliente ainda não escreveu nada');
     else if (s.ultima && Date.now() - s.ultima.em >= 12 * 3600000) add('sem resposta', COR_TAG.cinza, 'Há ' + haQuanto(s.ultima.em) + ': ' + 'A última mensagem é do escritório e o cliente não respondeu');
+    // 5. Prazo (regra do Dr. Wesley, 11/12): seguro = 1 ano da negativa; Proagro = até 5 anos da resposta.
+    // Vencido não descarta o lead: com documento, pode haver saída para recuperar.
+    const ehSeguro = /seguro/.test(caso.assunto || prod || ''), ehProagro = /proagro/.test(caso.assunto || prod || '');
+    if (caso.dataNegativa && (ehSeguro || ehProagro)) {
+      const d0 = new Date(caso.dataNegativa + 'T12:00:00'), fim = new Date(d0); fim.setFullYear(fim.getFullYear() + (ehProagro ? 5 : 1));
+      const dias = Math.floor((fim - Date.now()) / 86400000), dataFim = fim.toLocaleDateString('pt-BR');
+      const dica = (ehProagro ? 'Proagro: até 5 anos da resposta (' : 'Seguro: 1 ano da negativa (') + (caso.dataNegativaTexto || caso.dataNegativa) + ')' + (/^\d{2}\/\d{2}\/\d{4}$/.test(caso.dataNegativaTexto || '') ? '' : '. Data aproximada: contei do 1º dia');
+      if (dias < 0) add('prazo vencido', COR_TAG.quente, dica + '. Venceu em ' + dataFim + '. Se tiver documento, pode haver saída para recuperar.');
+      else add('prazo ' + dataFim, dias <= 60 ? COR_TAG.quente : dias <= 180 ? COR_TAG.laranja : COR_TAG.verde, dica + '. Faltam ' + dias + ' dias.');
+    }
     if (s.status === 'pausado') add('Iara pausada', COR_TAG.cinza, 'A Iara não responde este contato');
     return t.join('');
   }
