@@ -63,14 +63,14 @@ export async function cronAudiencias(): Promise<void> {
       // 2º aviso: sexta-feira, audiências da próxima semana (7 dias)
       if (dayOfWeek === 5 && daysUntil > 0 && daysUntil <= 7 && !segundaVistaDaSexta) {
         const msg = formatAudienciaAlert(card, audienciaDate, clientName, 2);
-        const resultado = await sendMessage(phone, msg, { rotulo: '2º aviso de audiência' });
+        const resultado = await sendMessage(phone, msg, { rotulo: '2º aviso de audiência', contexto: 'decidir', proativo: true });
         anotarNoTrelloAoConfirmar(phone, resultado, card.id, `[IARA] 2º aviso de audiência enviado ao cliente em ${new Date().toLocaleDateString('pt-BR')}`, '2º aviso de audiência');
       }
 
       // 3º aviso: véspera (1 dia antes) — ou sexta, para audiência de segunda
       if (daysUntil === 1 || segundaVistaDaSexta) {
         const msg = formatAudienciaAlert(card, audienciaDate, clientName, 3, segundaVistaDaSexta);
-        const resultado = await sendMessage(phone, msg, { rotulo: '3º aviso de audiência' });
+        const resultado = await sendMessage(phone, msg, { rotulo: '3º aviso de audiência', contexto: 'decidir', proativo: true });
         anotarNoTrelloAoConfirmar(phone, resultado, card.id, `[IARA] 3º aviso de audiência enviado ao cliente em ${new Date().toLocaleDateString('pt-BR')}`, '3º aviso de audiência');
       }
     } catch (err) {

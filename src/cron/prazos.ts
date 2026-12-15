@@ -75,7 +75,7 @@ export async function cronPrazos(): Promise<void> {
         continue;
       }
 
-      const resultado = await sendMessage(phone, msg, { rotulo: 'aviso de prazo' });
+      const resultado = await sendMessage(phone, msg, { rotulo: 'aviso de prazo', contexto: 'decidir', proativo: true });
       // Só anota no Trello depois que o WhatsApp confirmar que a mensagem saiu
       anotarNoTrelloAoConfirmar(phone, resultado, card.id, `[IARA] Aviso de prazo enviado ao cliente em ${today.toLocaleDateString('pt-BR')}${ato.ato ? ' (' + ato.ato + ')' : ''}`, 'aviso de prazo');
 

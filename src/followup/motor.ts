@@ -259,6 +259,8 @@ export async function rodarFollowups(): Promise<{ status: string; tipo?: string;
       if ((m.link === 'grupo' && !links().grupo) || (m.link === 'avaliacao' && !links().avaliacao)) continue; // link não cadastrado
       const texto = await escrever(f.t, m, s.phone, f.c?.nome || null, s.msgs).catch(() => null);
       if (!texto) continue;
+      // Escrito pela IA lendo a conversa: não passa de novo pela leitura do caso no envio (15/12)
+      (await import('../responder/contexto')).registrarEscritoPeloContexto(s.phone, texto);
       const ultima = s.indice === f.t.mensagens.length - 1;
       const registrar = (status: string) => db().prepare('INSERT INTO fu_envios (phone, tipo, indice, base, status, texto) VALUES (?, ?, ?, ?, ?, ?)').run(s.phone, f.t.id, s.indice, s.base, status, texto.slice(0, 2000));
       const aoFim = ultima && f.t.aoFim ? f.t.aoFim.slice(3) : null;
@@ -275,7 +277,7 @@ export async function rodarFollowups(): Promise<{ status: string; tipo?: string;
       }
       const r = await enviarProativo(s.phone, texto, { prioridade: cliente ? 'posvenda' : 'lead_ativo', tipo: tipoEnvio, retomada: s.indice === 0 && !m.link, grupo, linha });
       if (r.status === 'enviado' || r.status === 'na_fila') {
-        saveMessage(s.phone, 'iara', texto); registrar(r.status); extras();
+        saveMessage(s.phone, 'iara', (r as any).texto || texto); registrar(r.status); extras();
         if (aoFim) await sugerirEtapa(s.phone, aoFim, { observacao: 'Follow-up "' + f.t.nome + '": sem resposta' });
         return { status: r.status, tipo: f.t.id, phone: s.phone };
       }

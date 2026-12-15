@@ -4,6 +4,7 @@
 // o POP e a regra usada. Sem efeitos colaterais (não muda etiqueta, não dispara
 // follow-up, não anota no Trello): ela só SUGERE etapa e próximo passo.
 import { criarMensagem } from '../ia';
+import { blocoQuemConduz, ritmoDeRobo, extrairJson, MENSAGENS_LIDAS } from '../responder/contexto';
 import { formatarHistorico } from '../responder/historico';
 import { blocoEspanto, ajustarEspanto } from '../responder/expressoes';
 import { jaEncaminhou, BLOCO_JA_ENCAMINHADO } from './encaminhar';
@@ -116,7 +117,7 @@ export interface RascunhoVendas {
   revisao?: { ok: boolean; problemas: string[]; reescrito: boolean; faltamFrases: number[]; sensivel?: string | null;
     // graves: problemas que só o Dr. Wesley resolve (regras 1, 2, 3, 5, 6, 8 ou revisor fora do ar)
     // repetida: mesmo depois da revisão, o texto repete o que o escritório já disse nesta conversa
-    graves?: string[]; repetida?: boolean };
+    graves?: string[]; repetida?: boolean; avisoRevisor?: string | null };
   // Regra de 09/12: só vai para aprovação o que a Iara não tem certeza elevada
   certeza?: 'alta' | 'baixa';
   // Regra de 14/12 (caso Leonir): a Iara não entendeu de que caso se trata (Proagro, seguro, dívida, juros)
@@ -130,6 +131,8 @@ export interface RascunhoVendas {
   motivoCerteza?: string | null;
   // Nada novo a dizer (só chegaram mais arquivos do mesmo tipo, já confirmados): a Iara não manda nada
   silencio?: boolean;
+  // Mensagem de espera escrita pela Iara lendo a conversa (15/12): sai quando o rascunho precisa da aprovação
+  mensagemEspera?: string | null;
   mensagem: string;
   etapaSugerida: string | null;
   proximoPasso: string | null;
@@ -189,7 +192,9 @@ const RE_PROMETEU_DOCUMENTO = /\b(vou|vamos|irei|posso|consigo)\s+(te\s+|lhe\s+)
 // a lavoura (o que plantou), a safra e o ano. Valem mesmo em conversa já estruturada; só se pulam quando já
 // aparecem no que o contato disse, nos documentos dele ou nas respostas da entrevista na ficha.
 const RE_LAVOURA = /\b(soja|milho|trigo|feij[aã]o|caf[eé]|arroz|aveia|cevada|algod[aã]o|sorgo|cana|mandioca|fumo|tabaco|uva|laranja|tomate|batata|canola|girassol|amendoim|triticale|centeio|pastagem|hortali\w*|fruta\w*|lavoura de \w+)\b/i;
-const RE_SAFRA = /\bsafr(a|inha)\s+(de\s+|d[ao]\s+)?((19|20)?\d\d\s*\/\s*(19|20)?\d\d|(19|20)\d\d|ver[aã]o|inverno|passada|retrasada|atual|dess?e ano|dest?e ano)|\b(19|20)\d\d\s*\/\s*(19|20)?\d\d\b|\bsafrinha\b/i;
+// Caso Marcio (14/12) e Leandro (15/12): "26/26", "23/24" e "safra 24/25" não eram reconhecidos (só "2023/24"), e o
+// rascunho ia para a fila por "falta qual safra" com a safra já dita. Agora qualquer par de anos com barra conta.
+const RE_SAFRA = /\bsafr(a|inha)\s+(de\s+|d[ao]\s+)?((19|20)?\d\d\s*\/\s*(19|20)?\d\d|(19|20)\d\d|ver[aã]o|inverno|passada|retrasada|atual|dess?e ano|dest?e ano)|\b(19|20)?\d\d\s*\/\s*(19|20)?\d\d\b|\bsafrinha\b|\bsafra (de )?(ver[aã]o|inverno)\b/i;
 const RE_ANO = /\b20[0-3]\d\b|\bano passado\b|\bano retrasado\b|\b(ess?e|est?e|ness?e|nest?e) ano\b|\bh[aá] \d+ anos?\b|\b(faz|fazem) \d+ anos?\b/i;
 export function dadosEssenciaisQueFaltam(produtoId: string | null | undefined, textoDoContato: string, ficha: FichaCRM | null): string[] {
   if (!produtoId || !/proagro|seguro_agricola/i.test(produtoId)) return [];
@@ -209,6 +214,12 @@ const BLOCO_ESSENCIAIS = (faltam: string[]) => faltam.length ? `DADOS ESSENCIAIS
 - Se você ou o Dr. Wesley já perguntou e ele respondeu, use a resposta. Se já perguntou e ele ainda não respondeu porque falou de outra coisa, responda ao que ele disse e retome a pergunta com naturalidade, com outras palavras, sem cobrar.
 - O que realmente faltar, pergunte antes de pedir documento, falar de análise ou marcar ligação: UMA pergunta por mensagem e com naturalidade (ex.: "E foi em qual lavoura, soja ou milho?", "Isso foi em qual safra, de que ano?"; safra e ano podem ir juntos). Nunca pule o que falta.
 - No JSON, informe "essenciais": {"lavoura": "o que identificou ou null", "safra": "... ou null", "ano": "... ou null"}.` : '';
+
+// Ritmo natural (pedido de 15/12): a IA vê como ela mesma abriu as últimas mensagens, para não repetir o jeito
+export function blocoRitmo(historico: Array<{ role: string; body: string }>): string {
+  const aberturas = historico.filter(m => m.role === 'iara').slice(-4).map(m => String(m.body || '').replace(/^\*_[^\n]*_\*\n/, '').split(/[.!?]/)[0].slice(0, 60)).filter(Boolean);
+  return `LINGUAGEM NATURAL (regra do Dr. Wesley de 15/12, vale acima dos exemplos): nenhum advogado fala "Certo", "Anotado", "Entendi", "Beleza, X, anotado" em toda mensagem nem repete de volta o que o cliente acabou de dizer ("Anotado, safra 2023/2024 em Camaquã."; "Caixa, anotado."; "Certo, Mauro, milho do plantio de dezembro de 2025."). Mostrar que anotou pode, mas de vez em quando (no máximo uma vez a cada 3 ou 4 mensagens) e de jeito variado. Na maioria das vezes vá direto ao próximo ponto, ou reaja em poucas palavras ao que ele contou sem devolver o dado dele.${aberturas.length ? `\nComo você abriu as últimas mensagens (não repita esse jeito): ${aberturas.map(a => '"' + a + '"').join(' / ')}` : ''}`;
+}
 
 /** Contato com histórico: o Dr. Wesley já falou com ele ou há mensagens dele de antes das últimas 24 h. */
 export function contatoComHistorico(phone: string, historico: Array<{ role: string; body: string }>): boolean {
@@ -416,6 +427,9 @@ ${escadaTxt}
 HISTÓRICO DA CONVERSA:
 ${hist}
 
+${blocoQuemConduz(historico.concat(toque ? [] : [{ role: 'client', body: mensagemCliente }]))}
+${blocoRitmo(historico)}
+
 ${toque ? `O LEAD NÃO RESPONDEU. Esta é uma mensagem de RETOMADA (follow-up), não uma resposta.
 TOQUE DESTA VEZ: ${toque}
 Regras do follow-up: traga algo NOVO e útil (nunca "só passando para saber"), não repita frases já enviadas, curta, termine com uma pergunta fácil de responder.
@@ -469,11 +483,12 @@ Responda SOMENTE com um JSON, sem markdown:
  "indicios": {"<tese do produto>": "sim" | "nao" | "nao_sabe"} — só quando o lead deu informação sobre a tese (ex.: no leilão: intimação pessoal, valor da avaliação, bem de família, pequena propriedade); {} se nenhum,
  "negociacao": null ou {"rodada": número da rodada da escada usada NESTA mensagem (1 a 5), "forma_aceita": "ex.: cartão 10x, boleto 10x, 1º vencimento após o protocolo" — só se o lead ACEITOU agora uma forma de pagamento, senão null},
  "perfil": {"agricultor": "sim" | "nao" | "nao_sabe", "planta": "o que planta, ou null", "problema": "o problema com banco, dívida, seguro ou Proagro em 1 linha, ou null", "potencial": true ou false (true só se é produtor rural E relatou um problema desses)},
- "silencio": true ou false (true só no caso descrito em ARQUIVOS: nada novo a dizer; na dúvida, false),
+ "silencio": true ou false (true só quando não há nada novo a responder: o caso descrito em ARQUIVOS, ou a última fala da Iara no histórico já respondeu tudo o que o lead disse depois dela; na dúvida, false),
+ "mensagem_espera": "SEMPRE preencha (regra do Dr. Wesley de 15/12). Se esta resposta precisar da aprovação do Dr. Wesley antes de sair, é esta mensagem curta que o lead recebe na hora. Ela responde ao que ELE acabou de dizer (lendo a conversa: o que ele contou, a que pergunta respondeu, se mandou áudio ou documento), diz com naturalidade que vai ver direitinho e já retorna, sem prometer nada sobre o caso, sem análise, sem pergunta de entrevista, sem 'Certo'/'Anotado' e sem repetir o que ele falou. Nunca diga que vai olhar o que ele 'mandou' se ele não mandou arquivo; nunca diga 'recebi seu áudio' se não veio áudio. Uma ou duas frases curtas. Modelos de jeito (não copie igual, adapte): 'Opa, estamos aqui pra isso. Vou ver direitinho aqui e te retorno, combinado?' / 'Deixa eu ver direitinho aqui o que dá pra fazer e já te respondo, pode ser?' / 'Recebi o documento aqui! Vou olhar com atenção e já te dou um retorno.'",
  "certeza": {"nivel": "alta" | "baixa", "motivo": "uma frase curta"} — "alta" só quando você entendeu do que se trata e a resposta segue o roteiro sem dúvida. "baixa" quando: não entendeu a mensagem ou o assunto; ficou em dúvida sobre o que responder; a mensagem fala do CONTEÚDO ou da ANÁLISE de um documento (se serve, o que mostra, se está certo); o lead pergunta algo que só o Dr. Wesley sabe ou decide; ou qualquer outra situação sem certeza elevada. Confirmar o RECEBIMENTO de documento (dizendo o que chegou) e pedir o que falta é "alta". Na dúvida, "baixa",
  "estrelas_faltam": [números das perguntas ★ do ROTEIRO DO PRODUTO que ainda faltam depois desta mensagem, sem contar a que você pergunta agora; [] se nenhuma ou se não há roteiro],
  "exige_wesley": true ou false (item 3 do OBJETIVO, regra de 14/12: true quando é produtor rural com problema de banco, dívida, seguro ou Proagro, ou quando o caso depende da análise ou da decisão do Dr. Wesley; false se ainda não dá pra saber do que se trata, se a conversa já está estruturada com ele, ou se aparece CASO JÁ ENCAMINHADO),
- "assunto_indefinido": true ou false (true só quando, lendo a conversa inteira, você NÃO sabe de que caso se trata: se é Proagro ou seguro negado, dívida no banco ou juros altos, nem outro assunto do escritório; se o produto já está claro, false),
+ "assunto_indefinido": true ou false (true só quando, lendo a conversa inteira, você NÃO sabe de que caso se trata: se é Proagro ou seguro negado, dívida no banco ou juros altos, nem outro assunto do escritório; se o produto já está claro, false. Quando for true e o lead CONTOU alguma coisa (ex.: emprestou o nome para financiar um carro), a "mensagem" é UMA pergunta curta de esclarecimento em cima do que ele contou, para saber se é assunto do escritório (ex.: "O Bradesco já tá cobrando as parcelas do senhor?"), e não a lista de opções Proagro/seguro/dívida/juros, que só serve para quem não contou nada),
  "triagem": {"veredito": "lead" | "lixo" | "indefinido", "motivo": "uma frase curta"} — julgue pelo que a PESSOA escreveu ou falou na conversa inteira:
    "lead" = mostrou ser público-alvo com interesse real (produtor rural, ou alguém falando por ele, que relatou um problema ligado aos nossos serviços: seguro agrícola ou de máquina, Proagro, dívida/financiamento rural, leilão de imóvel rural) ou respondeu de forma coerente a alguma pergunta do roteiro;
    "lixo" = só mandou coisas desconexas, sem relação com o anúncio nem com o público-alvo (brincadeira, propaganda, assunto de outra área sem ligação com o campo, mensagem sem sentido, clique por engano declarado);
@@ -517,6 +532,7 @@ Responda SOMENTE com um JSON, sem markdown:
     certeza: j?.certeza && String(j.certeza.nivel) === 'alta' ? 'alta' : 'baixa',
     motivoCerteza: j?.certeza?.motivo ? String(j.certeza.motivo).slice(0, 200) : (j ? 'a Iara não informou a certeza' : 'resposta fora do formato'),
     silencio: j?.silencio === true,
+    mensagemEspera: typeof j?.mensagem_espera === 'string' && j.mensagem_espera.trim() ? aplicarGlossario(j.mensagem_espera.trim(), { lead: true }) : null,
     assuntoIndefinido: j?.assunto_indefinido === true,
     exigeWesley: j?.exige_wesley === true && !encaminhado,
     faltamEssenciais: combinarEssenciais(faltamEssenciais, j?.essenciais),
@@ -583,19 +599,26 @@ nem a oferta de provas, de que os honorários são no êxito, ou de que a procur
 Dizer que "o caso pode ter fundamento" ou "vale o Dr. Wesley analisar" também NÃO é promessa.
 
 ÚLTIMAS MENSAGENS:
-${compactarArquivos(historico).slice(-10).map(m => `${m.role === 'client' ? 'Lead' : 'Escritório'}: ${m.body}`).join('\n')}
+${compactarArquivos(historico).slice(-MENSAGENS_LIDAS).map(m => `${m.role === 'client' ? 'Lead' : m.role === 'iara' ? 'Escritório (Iara)' : 'Escritório (Dr. Wesley)'}: ${m.body}`).join('\n')}
 
 MENSAGEM PROPOSTA:
 "${rv.mensagem}"
 
 Responda SOMENTE um JSON: {"ok": true|false, "problemas": ["regra N: explicação curta"], "reescrita": "a mensagem corrigida, mantendo o sentido e o tom, ou null se ok",
  "sensivel": null ou "assunto: trecho do lead" quando o LEAD fala de preço/valor de honorários, contrato, reclamação, ameaça de desistir ou negociação delicada}`;
-  let res: any = { ok: true, problemas: [], reescrita: null };
-  try {
-    const r = await criarMensagem('rapido', { max_tokens: 700, messages: [{ role: 'user', content: pedido }] });
-    const b = r.content[0];
-    res = JSON.parse(((b && b.type === 'text' ? b.text : '').match(/\{[\s\S]*\}/) || ['{}'])[0]);
-  } catch (err) { console.error('[vendas] revisor:', (err as Error).message); return { ...rv, revisao: { ok: false, problemas: ['revisor indisponível — conferir à mão'], reescrito: false, faltamFrases: [], sensivel: null, graves: ['revisor indisponível'], repetida: false } }; }
+  let res: any = null;
+  // Revisor fora do ar ou com resposta fora do formato (texto depois do JSON): tenta de novo uma vez. Se ainda falhar,
+  // a mensagem segue sem revisão (15/12): a falha é técnica, não é dúvida da Iara, e não pode trocar a resposta dela
+  // por uma frase de espera. As checagens que rodam no código (repetição, identificação, espanto) continuam valendo.
+  for (let tentativa = 0; tentativa < 2 && !res; tentativa++) {
+    try {
+      const r = await criarMensagem('rapido', { max_tokens: 700, messages: [{ role: 'user', content: pedido }] });
+      const b = r.content[0];
+      res = extrairJson(b && b.type === 'text' ? b.text : '');
+    } catch (err) { console.error('[vendas] revisor:', (err as Error).message); }
+  }
+  let revisorFora = false;
+  if (!res) { revisorFora = true; res = { ok: true, problemas: [], reescrita: null }; console.warn('[vendas] revisor indisponível duas vezes — segue sem revisão da IA'); }
   // Frases obrigatórias: no momento da proposta/fechamento (07–10) ou hesitação, as que ainda não foram ditas
   const ditas = frasesJaDitas(historico).concat(rv.fraseObrigatoria ? [rv.fraseObrigatoria] : []);
   const faltam = etapa && ['07', '08', '09', '10'].includes(etapa) ? [1, 2, 3].filter(i => !ditas.includes(i)) : [];
@@ -613,14 +636,50 @@ Responda SOMENTE um JSON: {"ok": true|false, "problemas": ["regra N: explicaçã
   // Caso Leonir (14/12): só a palavra do revisor (sem o texto repetir de fato) não basta para calar a Iara; aí o rascunho
   // vai para a fila e a frase de espera cobre o lead. Nada sai nem fica na fila só quando o texto repete mesmo.
   const repetida = repete(msgFinal);
-  if (!repetida && problemas.some(p => /regra\s*9/i.test(p)) && !(res.reescrita && String(res.reescrita).trim())) graves.push('revisor diz que repete, sem texto novo: conferir');
+  // Só a palavra do revisor, sem o texto repetir de fato: vira aviso para a Iara reler (15/12), não segura a resposta
+  const avisoRevisor = !repetida && problemas.some(p => /regra\s*9/i.test(p)) && !(res.reescrita && String(res.reescrita).trim()) ? 'o revisor achou que a mensagem repete o que já foi dito' : null;
+  if (revisorFora) problemas.push('revisor indisponível: saiu sem a revisão da IA');
   if (!res.ok && res.reescrita && String(res.reescrita).trim()) {
     const reescrita = semEspantoRepetido(aplicarGlossario(String(res.reescrita).trim(), { lead: true }), historico, problemas);
-    return { ...rv, mensagem: reescrita, revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel, graves, repetida } };
+    return { ...rv, mensagem: reescrita, revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel, graves, repetida, avisoRevisor } };
   }
   const msgAjustada = semEspantoRepetido(rv.mensagem, historico, problemas);
-  if (msgAjustada !== rv.mensagem) return { ...rv, mensagem: msgAjustada, revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel, graves, repetida } };
-  return { ...rv, revisao: { ok: !!res.ok && !problemas.length, problemas, reescrito: false, faltamFrases: faltam, sensivel, graves, repetida } };
+  if (msgAjustada !== rv.mensagem) return { ...rv, mensagem: msgAjustada, revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel, graves, repetida, avisoRevisor } };
+  return { ...rv, revisao: { ok: !!res.ok && !problemas.length, problemas, reescrito: false, faltamFrases: faltam, sensivel, graves, repetida, avisoRevisor } };
+}
+
+/**
+ * Travas viram aviso (15/12, casos Leandro e Marcio): quando a checagem do código vê um problema (falta perguntar
+ * lavoura/safra/ano ou uma ★ antes de pedir documento, ritmo de robô, revisor achando repetição), a Iara relê a
+ * conversa e reescreve UMA vez, em vez de a resposta dela ser trocada por uma frase pronta.
+ */
+export async function reescreverPorAvisos(rv: RascunhoVendas, historico: Array<{ role: string; body: string }>, avisos: string[]): Promise<string | null> {
+  const pedido = `Você é a Iara, secretária do escritório do Dr. Wesley (advocacia do agro), e vai reescrever a sua próxima mensagem de WhatsApp a um lead.
+Leia a conversa inteira antes (regra absoluta do Dr. Wesley de 15/12: observar o contexto, entender o caso, e só então responder).
+
+CONVERSA (a mais recente por último):
+${formatarHistorico(compactarArquivos(historico), MENSAGENS_LIDAS)}
+
+${blocoQuemConduz(historico)}
+
+A MENSAGEM QUE VOCÊ IA MANDAR:
+"${rv.mensagem}"
+
+O QUE A CONFERÊNCIA APONTOU:
+${avisos.map(a => '- ' + a).join('\n')}
+
+Reescreva respondendo ao que o lead acabou de dizer, no assunto que a conversa estava tratando.
+- Se falta perguntar algo obrigatório (lavoura, safra, ano ou pergunta ★), não peça documento nem marque ligação nesta mensagem: responda ao que ele disse e faça a pergunta que falta, com naturalidade, só se ela já não foi respondida na conversa (com outras palavras também conta: "2024", "26/26", "da soja"). Se ele está respondendo outra coisa (por exemplo, uma pergunta do Dr. Wesley sobre o gerente ou um documento), responda a isso e faça a pergunta que falta de um jeito que caiba.
+- Nada de "Certo", "Anotado", "Entendi" de novo, nem devolver o dado que ele acabou de dizer.
+- Curta: no máximo 2 frases e UMA pergunta. Não invente fatos, valores, prazos ou promessas.
+Responda SOMENTE um JSON: {"mensagem": "texto reescrito"}`;
+  try {
+    const r = await criarMensagem('resposta', { tarefa: 'resposta_vendas_aviso', max_tokens: 500, messages: [{ role: 'user', content: pedido }] });
+    const b = r.content[0];
+    const j = extrairJson(b && b.type === 'text' ? b.text : '');
+    const t = j && typeof j.mensagem === 'string' ? j.mensagem.trim() : '';
+    return t ? aplicarGlossario(t, { lead: true }) : null;
+  } catch (err) { console.error('[vendas] reescrita por avisos:', (err as Error).message); return null; }
 }
 
 // Expressão de espanto repetida (regra de 11/12): sai no código, sem depender do revisor nem de aprovação

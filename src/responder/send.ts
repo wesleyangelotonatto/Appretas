@@ -8,8 +8,9 @@ import { adicionarNotaCard } from '../integrations/trello';
 
 // Resultado de um envio: só 'enviado' e 'na_fila' significam que a mensagem vai
 // (ou já foi) para o cliente. Pausa, calibragem e duplicada nunca saem.
-export type StatusEnvio = 'enviado' | 'na_fila' | 'bloqueado' | 'calibragem' | 'duplicado';
-export interface ResultadoEnvio { status: StatusEnvio; corpo: string; }
+export type StatusEnvio = 'enviado' | 'na_fila' | 'bloqueado' | 'calibragem' | 'duplicado' | 'retido';
+// texto: o texto que saiu, sem cabeçalho (pode ter sido adaptado à conversa pela leitura do caso)
+export interface ResultadoEnvio { status: StatusEnvio; corpo: string; texto?: string; }
 
 const API_URL = () => process.env.WASPEED_API_URL || 'https://api-whatsapp.wascript.com.br';
 import { tokenWaspeed, idWhatsapp } from '../config/linhas';
@@ -98,11 +99,48 @@ function interceptadoParaCalibragem(phone: string, texto: string, rotulo: string
   return true;
 }
 
+// Opções de envio sobre a leitura do caso (regra absoluta do Dr. Wesley de 15/12, ver responder/contexto.ts):
+// contexto 'literal' = texto que não pode passar pela leitura (dado do PIX/e-mail, confirmação de descadastro, texto
+//   aprovado ou mandado pelo Dr. Wesley, abertura de lead já decidida pela triagem que leu a 1ª mensagem);
+// contexto 'decidir' = aviso cujo texto não pode mudar (prazo, audiência, golpe): a leitura só decide se sai;
+// proativo = envio por iniciativa do escritório (follow-up, aviso): se não couber na conversa, não sai e não vira rascunho.
+export type OpcoesEnvio = { assinar?: boolean; rotulo?: string; interno?: boolean; contexto?: 'literal' | 'decidir'; proativo?: boolean };
+
+function alertarPainel(phone: string, mensagem: string) {
+  import('../server').then(({ io }: any) => io?.emit('alert', { phone, type: 'texto_segurado', message: mensagem, priority: 'high' })).catch(() => {});
+}
+
 export async function sendMessage(
   phone: string,
   text: string,
-  opts: { assinar?: boolean; rotulo?: string; interno?: boolean } = {}
+  opts: OpcoesEnvio = {}
 ): Promise<ResultadoEnvio> {
+  // Porta única de saída (15/12): todo texto a cliente que NÃO foi escrito lendo a conversa (frase fixa, aviso
+  // automático, qualquer ponto de envio novo) passa pela leitura do caso antes de sair. Pausa e calibragem vêm antes,
+  // para não gastar IA com o que não vai sair.
+  const ehDoEscritorio = opts.interno === true || (opts.assinar === false && opts.rotulo !== 'aviso de golpe');
+  if (!ehDoEscritorio && !sistemaPausado() && !modoCalibragem() && opts.contexto !== 'literal') {
+    try {
+      const ctx = await import('./contexto');
+      if (!ctx.foiEscritoPeloContexto(phone, text)) {
+        const c = await ctx.conferirSaida(phone, text, { rotulo: opts.rotulo, modo: opts.contexto === 'decidir' ? 'decidir' : 'adaptar', proativo: opts.proativo });
+        if (c.acao === 'nao_enviar') {
+          console.log(`[send] texto automático SEGURADO pela leitura do caso (${opts.rotulo || 'mensagem'}) — ${phone}: ${c.motivo}`);
+          if (!opts.proativo) {
+            // Resposta a cliente nunca some: vai para a fila de aprovação com o motivo, e o painel avisa
+            const { savePendingApproval } = require('../memory/db');
+            savePendingApproval(phone, text, JSON.stringify({ regra: 'texto automático segurado pela leitura do caso (15/12)', rotulo: opts.rotulo || null, motivoAprovacao: [c.motivo] }));
+            alertarPainel(phone, `Texto automático não combinava com a conversa e foi para a sua aprovação: ${c.motivo}`);
+          }
+          return { status: 'retido', corpo: text };
+        }
+        if (c.acao === 'adaptar') {
+          console.log(`[send] texto automático adaptado à conversa (${opts.rotulo || 'mensagem'}) — ${phone}: ${c.motivo}`);
+          text = c.texto;
+        }
+      }
+    } catch (err) { console.error('[send] leitura do caso:', (err as Error).message); }
+  }
   // Lead em atendimento de Vendas: a mensagem sai SEM o cabeçalho "Iara - Secretária" (decisão de 05/12:
   // ninguém assina cada mensagem no WhatsApp; para o lead isso denuncia sistema). Clientes continuam com ele.
   let semCabecalho = false;
@@ -136,7 +174,7 @@ export async function sendMessage(
   try {
     await postarTexto(phone, corpo);
     if (semCabecalho && /\bsecret[aá]ria\b/i.test(corpo)) { try { require('./identificacao').marcarIdentificacao(phone); } catch { /* segue */ } }
-    return { status: 'enviado', corpo };
+    return { status: 'enviado', corpo, texto: text };
   } catch (err: any) {
     const detalhe = descreverErro(err);
     if (erroTransitorio(err)) {
@@ -144,7 +182,7 @@ export async function sendMessage(
       const id = enfileirarEnvio(phone, corpo, opts.rotulo || 'mensagem', detalhe, ESPERAS_REENVIO_SEG[0]);
       if (semCabecalho && /\bsecret[aá]ria\b/i.test(corpo)) { try { require('./identificacao').marcarIdentificacao(phone); } catch { /* segue */ } }
       console.warn(`[send] falha temporária para ${phone} (${detalhe}) — na fila de reenvio #${id}`);
-      return { status: 'na_fila', corpo };
+      return { status: 'na_fila', corpo, texto: text };
     }
     // Erro definitivo (número inválido, requisição recusada): não adianta repetir
     registrarEnvioFalho(phone, corpo, opts.rotulo || 'mensagem', detalhe);

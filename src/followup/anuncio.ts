@@ -211,8 +211,8 @@ export async function rodarFollowupAnuncio(agora = Date.now()): Promise<{ status
         return { status: 'rascunho', phone, toque: indice + 1 };
       }
       const linha = (await import('../config/linhas')).linhaDe(phone); // mesma conversa em que ele recebeu a abertura
-      const r = await enviarProativo(phone, texto, { prioridade: 'lead_ativo', tipo: 'followup', linha, permitirRepetido: true });
-      if (r.status === 'enviado' || r.status === 'na_fila') { saveMessage(phone, 'iara', texto); registrar(r.status); return { status: r.status, phone, toque: indice + 1 }; }
+      const r = await enviarProativo(phone, texto, { prioridade: 'lead_ativo', tipo: 'followup', linha, permitirRepetido: true, contexto: 'decidir' });
+      if (r.status === 'enviado' || r.status === 'na_fila') { saveMessage(phone, 'iara', (r as any).texto || texto); registrar(r.status); return { status: r.status, phone, toque: indice + 1 }; }
       if (r.status === 'descadastrado') { desarmar(a.phone, 'descadastro', 'pediu para não receber mensagens'); continue; }
       if (['freio', 'limite', 'aguardando_intervalo', 'fora_da_janela'].includes(r.status)) return { status: r.status };
       console.log(`[fu-anuncio] ${phone}: toque ${indice + 1} não saiu (${r.status}${r.motivo ? ': ' + r.motivo : ''})`);

@@ -190,8 +190,10 @@ export async function cronNaoRespondidos(): Promise<void> {
     try {
       const primeiroNome = conv.name ? conv.name.split(' ')[0] : '';
       const mensagem = escolherVariacao(conv.phone, primeiroNome);
-      await sendMessage(conv.phone, mensagem);
-      saveMessage(conv.phone, 'iara', mensagem);
+      const r = await sendMessage(conv.phone, mensagem, { rotulo: 'aviso de mensagem não respondida', proativo: true });
+      // Só grava o que saiu (a leitura do caso pode ter adaptado o texto ou segurado o aviso: 15/12)
+      if (r.status !== 'enviado' && r.status !== 'na_fila') { console.log(`[cron-naorespondido] não saiu (${r.status}) — ${conv.phone}`); continue; }
+      saveMessage(conv.phone, 'iara', r.texto || mensagem);
       console.log(`[cron-naorespondido] aviso enviado para ${conv.phone}`);
       enviados++;
     } catch (err) {
