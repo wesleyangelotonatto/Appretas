@@ -77,9 +77,9 @@ export function parecida(a: string, b: string): boolean {
 
 export function soltarFreio() { setSetting('disparo_freio', 'null'); setSetting('disparo_falhas', '0'); }
 
-export interface ResultadoDisparo { status: string; motivo?: string }
+export interface ResultadoDisparo { status: string; motivo?: string; texto?: string }
 
-export async function enviarProativo(phone: string, texto: string, o: { prioridade: Prioridade; tipo: string; retomada?: boolean; grupo?: string | null; linha?: string | null; permitirRepetido?: boolean; soIdentico?: boolean; enviar?: () => Promise<ResultadoEnvio> }): Promise<ResultadoDisparo> {
+export async function enviarProativo(phone: string, texto: string, o: { prioridade: Prioridade; tipo: string; retomada?: boolean; grupo?: string | null; linha?: string | null; permitirRepetido?: boolean; soIdentico?: boolean; enviar?: () => Promise<ResultadoEnvio>; contexto?: 'decidir' }): Promise<ResultadoDisparo> {
   tabela();
   const db = getDb(), d = hoje();
   if (descadastrado(phone)) return { status: 'descadastrado' };
@@ -109,7 +109,7 @@ export async function enviarProativo(phone: string, texto: string, o: { priorida
   if (h < c.config.inicio || h >= c.config.fim) return { status: 'fora_da_janela' };
   if (o.prioridade !== 'lead_ativo' && (ds === 0 || ds === 6)) return { status: 'fora_da_janela' };
 
-  const r: ResultadoEnvio = o.enviar ? await o.enviar() : await sendMessage(phone, texto);
+  const r: ResultadoEnvio = o.enviar ? await o.enviar() : await sendMessage(phone, texto, { rotulo: 'envio proativo: ' + o.tipo, proativo: true, contexto: o.contexto });
   db.prepare('INSERT INTO disparos (phone, dia, prioridade, tipo, texto, status) VALUES (?, ?, ?, ?, ?, ?)').run(phone, d, o.prioridade, o.tipo, texto.slice(0, 2000), r.status);
   setSetting('disparo_proximo_em', String(Date.now() + (c.config.intervaloMin + Math.random() * (c.config.intervaloMax - c.config.intervaloMin)) * 60000));
   // Item 8: freio automático após 3 falhas seguidas
@@ -124,5 +124,5 @@ export async function enviarProativo(phone: string, texto: string, o: { priorida
       sendMessage(PH, '⚠️ Envios automáticos (follow-up e outros) PARADOS: 3 falhas seguidas no Waspeed. Confira a sessão do WhatsApp e solte o freio no painel (Follow-up automático).', { assinar: false, interno: true, rotulo: 'aviso de sistema' }).catch(() => {});
     }
   }
-  return { status: r.status };
+  return { status: r.status, texto: r.texto };
 }

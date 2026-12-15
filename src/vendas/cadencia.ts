@@ -148,7 +148,7 @@ export async function rodarCadencias(): Promise<{ enviados: number; analisados: 
       if (!['enviado', 'na_fila'].includes(s.status)) { if (s.status === 'freio' || s.status === 'limite') break; continue; }
       db.prepare('INSERT INTO vendas_toques (phone, cadencia, indice, base, status) VALUES (?, ?, ?, ?, ?)').run(phone, chaveCad, feitos, base, s.status);
       if (s.status === 'enviado' || s.status === 'na_fila') {
-        saveMessage(phone, 'iara', p.texto);
+        saveMessage(phone, 'iara', (s as any).texto || p.texto);
         enviados++;
         if (t.depois) await sugerirEtapa(phone, t.depois, { observacao: regra + ': sem resposta' });
       }
@@ -201,7 +201,7 @@ async function cobrarDocumentos(leads: Array<{ tel: string; nome: string | null 
       if (!['enviado', 'na_fila'].includes(s.status)) { if (s.status === 'freio' || s.status === 'limite') break; continue; }
       db.prepare('INSERT INTO vendas_toques (phone, cadencia, indice, base, status) VALUES (?, ?, ?, ?, ?)').run(phone, 'docs', feitos, base, s.status);
       if (s.status === 'enviado' || s.status === 'na_fila') {
-        saveMessage(phone, 'iara', texto); enviados++;
+        saveMessage(phone, 'iara', (s as any).texto || texto); enviados++;
         registrarNaFicha(phone, { tipo: 'nota_iara', titulo: 'Cobrança de documentos nº ' + (feitos + 1), detalhe: texto }).catch(() => {});
         if (feitos + 1 >= 4) registrarNaFicha(phone, { tipo: 'tarefa', tarefa: { tipo: 'docs_sem_resposta', titulo: 'Documentos: 4 cobranças sem resposta', prazoDiasUteis: 2, detalhe: 'Faltam: ' + docs.faltam.join(', ') + '. Decidir: ligar, mudar etapa ou encerrar.' } }).catch(() => {});
       }

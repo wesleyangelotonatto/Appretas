@@ -4,6 +4,7 @@
 // o POP e a regra usada. Sem efeitos colaterais (não muda etiqueta, não dispara
 // follow-up, não anota no Trello): ela só SUGERE etapa e próximo passo.
 import { criarMensagem } from '../ia';
+import { blocoQuemConduz, ritmoDeRobo, extrairJson, MENSAGENS_LIDAS } from '../responder/contexto';
 import { formatarHistorico } from '../responder/historico';
 import { blocoEspanto, ajustarEspanto } from '../responder/expressoes';
 import { jaEncaminhou, BLOCO_JA_ENCAMINHADO } from './encaminhar';
@@ -67,18 +68,44 @@ export function ehDaFuncaoVendas(ficha: FichaCRM | null, tipoClassificacao?: str
 
 interface Produto { id: string; nome: string; origem?: string; textoCompleto?: string; ativo?: boolean; perguntas?: string[] }
 
-// Produto da conversa: o da ficha; senão, pela origem do anúncio ou pelas palavras
-function escolherProduto(ficha: FichaCRM | null, produtos: Produto[], texto: string): Produto | null {
+// Produto pela conversa (POP de 14/12, causa 4): a Iara entende o contexto do que o CONTATO disse e corrige o
+// produto do anúncio ou da ficha quando ele não bate (ex.: anúncio de seguro, mas "foi o banco que negou o
+// Proagro"; ficha "Proagro demorando", mas "negaram"). Só o que o contato escreveu conta: as perguntas do
+// escritório ("foi Proagro ou seguro?") não mudam o produto.
+const RE_DIVIDA = /divid|devend|devo (no|pro|ao|a) |financiamento (atrasad|vencid|em atraso)|parcela (atrasad|vencid|pesad|alta)|nao (consigo|to conseguindo|estou conseguindo) pagar|cooperativa|prorroga|alonga|renegocia|juros|cedula|revis/;
+export function produtoPelaConversa(textoDoContato: string): string | null {
+  const t = String(textoDoContato || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (!t.trim()) return null;
+  if (/leil[a]o|edital|arremat|vao tomar (a|minha) terra/.test(t)) return 'defesa_de_imovel_rural_em_leilao';
+  if (/proagro/.test(t)) {
+    const negado = /neg(ou|aram|ado|ada|aram)|indeferi|recus|nao (quis|quiseram) pagar|pag(ou|aram) (menos|pouco|so)|mixaria/.test(t);
+    const demora = /demor|espera|esperando|ainda nao|sem resposta|parado|nao (deram|deu|tive|tenho) resposta|nada ainda/.test(t);
+    if (negado && !demora) return 'proagro_negado';
+    if (demora && !negado) return 'proagro_demorando';
+    return negado ? 'proagro_negado' : null;
+  }
+  if (/seguro|seguradora|apolice|sinistro/.test(t)) {
+    if (/maquina|trator|colheitadeira|plantadeira|pulverizador|caminhao|implemento/.test(t)) return 'seguro_de_maquinas';
+    return 'seguro_agricola_de_lavoura';
+  }
+  if (RE_DIVIDA.test(t)) return 'revisao_de_cedulas_rurais';
+  return null;
+}
+
+// Produto da conversa: o que o contato contou (quando dá para saber) vale acima do da ficha e do anúncio
+function escolherProduto(ficha: FichaCRM | null, produtos: Produto[], texto: string, textoDoContato = ''): Produto | null {
   const ativos = produtos.filter(p => p.ativo !== false);
+  const pelaConversa = produtoPelaConversa(textoDoContato);
+  if (pelaConversa) { const p = ativos.find(x => x.id === pelaConversa); if (p) return p; }
   if (ficha?.produto) return ativos.find(p => p.id === ficha.produto) || null;
-  const t = texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const t = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const regras: Array<[RegExp, string]> = [
     [/leil[a]o|edital|arremat/, 'defesa_de_imovel_rural_em_leilao'],
-    [/revis|juros|cedula|renegocia/, 'revisao_de_cedulas_rurais'],
     [/proagro.*(demor|espera|ainda nao|sem resposta)|(demor|espera).*proagro/, 'proagro_demorando'],
     [/proagro/, 'proagro_negado'],
     [/maquina|trator|colheitadeira|plantadeira|pulverizador/, 'seguro_de_maquinas'],
     [/seguro|seguradora/, 'seguro_agricola_de_lavoura'],
+    [RE_DIVIDA, 'revisao_de_cedulas_rurais'],
   ];
   for (const [re, id] of regras) if (re.test(t)) { const p = ativos.find(x => x.id === id); if (p) return p; }
   return null;
@@ -90,7 +117,7 @@ export interface RascunhoVendas {
   revisao?: { ok: boolean; problemas: string[]; reescrito: boolean; faltamFrases: number[]; sensivel?: string | null;
     // graves: problemas que só o Dr. Wesley resolve (regras 1, 2, 3, 5, 6, 8 ou revisor fora do ar)
     // repetida: mesmo depois da revisão, o texto repete o que o escritório já disse nesta conversa
-    graves?: string[]; repetida?: boolean };
+    graves?: string[]; repetida?: boolean; avisoRevisor?: string | null };
   // Regra de 09/12: só vai para aprovação o que a Iara não tem certeza elevada
   certeza?: 'alta' | 'baixa';
   // Regra de 14/12 (caso Leonir): a Iara não entendeu de que caso se trata (Proagro, seguro, dívida, juros)
@@ -100,9 +127,13 @@ export interface RascunhoVendas {
   exigeWesley?: boolean;
   // Regra de 13/12: lavoura, safra e ano que ainda faltam no caso (Proagro e seguro de lavoura)
   faltamEssenciais?: string[];
+  // POP de 14/12: perguntas ★ do roteiro que ainda faltam (pela Iara, olhando conversa, documentos e ficha)
+  faltamEstrelas?: string[];
   motivoCerteza?: string | null;
   // Nada novo a dizer (só chegaram mais arquivos do mesmo tipo, já confirmados): a Iara não manda nada
   silencio?: boolean;
+  // Mensagem de espera escrita pela Iara lendo a conversa (15/12): sai quando o rascunho precisa da aprovação
+  mensagemEspera?: string | null;
   mensagem: string;
   etapaSugerida: string | null;
   proximoPasso: string | null;
@@ -132,23 +163,23 @@ function resumoFicha(f: FichaCRM | null): string {
 // Regras do Dr. Wesley de 11/12: lead sem tempo, lead com muitas dívidas e encerramento/descarte. Valem acima da
 // objeção 5.18 do plano ("o caso tem prazo e depois não dá mais"), que soava como pressão.
 const ADIAMENTO_DIVIDAS_ENCERRAMENTO = `- LEAD QUE NÃO PODE AGORA ("não posso", "tô sem tempo", "tô na lavoura", "sou de outra cidade", "depois a gente vê", regra de 11/12): nunca deixe sem resposta e não pressione com prazo. Seja flexível: diga que entende a correria e que a gente vai se falando até dar certo, e que ele pode chamar a qualquer hora pra conversar, até depois das 18h e no final de semana. Varie as palavras a cada vez (nunca a mesma frase pronta). Exemplos do sentido: "Entendo a correria, fica tranquilo. A gente vai se falando até dar certo, e pode me chamar a qualquer hora, até depois das 18h ou no fim de semana."; "Sem problema nenhum, sei como é a lida. Quando tiver um tempinho, me chama aqui, pode ser de noite ou no sábado também."; "Imagina, cada um tem a sua correria. Fica à vontade pra me chamar quando der, inclusive fora do horário." Se ele ainda não mandou documento, pode terminar com um convite leve pra mandar uma foto quando puder; sem cobrança.
-- LEAD QUE DIZ TER MUITAS DÍVIDAS (banco, financiamento, cooperativa, regra de 11/12): diga que o escritório trabalha com isso também, inclusive com defesa, alongamento e prorrogação da dívida, e pergunte com qual banco. Depois siga a triagem da dívida, UMA pergunta por mensagem e pulando o que ele já contou, nesta ordem: com qual banco; qual o valor aproximado; se já está vencida; se tem garantia de imóvel, fiador ou maquinário; o que financiou. Com essas respostas (ou se ele não souber responder), diga que o correto é marcar uma ligação pra entender melhor e pergunte o melhor dia e horário; sugira a etapa "04". Isso vale acima do item 3 do OBJETIVO DA CONVERSA (que manda parar a entrevista logo). Não prometa resultado.
-- ENCERRAMENTO OU LEAD DESCARTADO (regra de 11/12; com LEAD FRIO, só depois das perguntas curtas do item 4 do OBJETIVO, regra de 14/12): quando a conversa estiver acabando sem caso (não tem caso viável agora, não é o que o escritório faz no produto do anúncio, desistiu, não quer seguir) ou você for sugerir a etapa "02", SEMPRE ofereça os serviços do escritório antes de encerrar: diga que infelizmente dessa vez não deu pra ajudar, mas que ele pode contar com a gente pra qualquer dúvida de questões bancárias, seguros, Proagro e dívidas rurais, porque o escritório também faz revisão de juros, aposentadoria rural, inventário, ações de cobrança e outras, com mais de 10 advogados em todas as áreas. Peça pra ele salvar o número e mandar qualquer dúvida quando tiver, sem nenhum custo. Varie as palavras. Exemplo do sentido: "Que pena que dessa vez não deu pra ajudar, Seu João. Mas conta com a gente pra qualquer dúvida de banco, seguro, Proagro ou dívida rural; o escritório também faz revisão de juros, aposentadoria rural, inventário e cobrança, com mais de 10 advogados em todas as áreas. Salva esse número e manda sua dúvida quando quiser, sem nenhum custo." Essa mensagem pode passar de 2 frases. Diga isso UMA vez por conversa: se já ofereceu, não repita.`;
+- LEAD QUE FALA DE DÍVIDA (banco, financiamento, cooperativa, parcela; regras de 11/12 e do POP de 14/12): diga que o escritório trabalha com isso também, inclusive com defesa, alongamento e prorrogação da dívida, e siga o ROTEIRO DO PRODUTO de dívida (as ★), UMA pergunta por mensagem e pulando o que ele já contou. A primeira costuma ser: "O senhor comentou sobre dívida, mas ela já está vencida?". Se ele falar de aviso do cartório ou de leilão, é urgente: marque "exige_wesley": true na hora. Com as ★ respondidas (ou se ele não souber responder), marque "exige_wesley": true; não pergunte dia e horário de ligação. Não prometa resultado.
+- ENCERRAMENTO OU LEAD DESCARTADO (regra de 11/12; com LEAD FRIO, só depois das perguntas curtas do item 4 do OBJETIVO, regra de 14/12): quando a conversa estiver acabando sem caso (não tem caso viável agora, não é o que o escritório faz no produto do anúncio, desistiu, não quer seguir) ou você for sugerir a etapa "02", SEMPRE ofereça os serviços do escritório antes de encerrar: diga que infelizmente dessa vez não deu pra ajudar, mas que ele pode contar com a gente pra qualquer dúvida de questões bancárias, seguros, Proagro e dívidas rurais, porque o escritório também faz revisão de juros, aposentadoria rural, inventário, ações de cobrança e outras, com mais de 10 advogados em todas as áreas. Peça pra ele salvar o número e mandar qualquer dúvida quando tiver, sem nenhum custo. Varie as palavras. Exemplo do sentido: "Que pena que dessa vez não deu pra ajudar, Seu João. Mas conta com a gente pra qualquer dúvida de banco, seguro, Proagro ou dívida rural; o escritório também faz revisão de juros, aposentadoria rural, inventário e cobrança, com mais de 10 advogados em todas as áreas. Salva esse número e manda sua dúvida quando quiser, sem nenhum custo." Essa mensagem pode passar de 2 frases. Vale a regra de OFERTA DE OUTROS SERVIÇOS abaixo (no máximo uma por etapa).`;
 
-const OBJETIVO_LEAD_NOVO = `OBJETIVO DA CONVERSA COM O LEAD (regra de 07/12, vale acima do roteiro de entrevista):
+const OBJETIVO_LEAD_NOVO = `OBJETIVO DA CONVERSA COM O LEAD (regras de 07/12 e do POP de 14/12; anda JUNTO com o ROTEIRO DO PRODUTO, nunca no lugar dele):
 1) Descobrir se ele é AGRICULTOR / PRODUTOR RURAL (o que planta, se continua na lavoura).
 2) Descobrir se teve QUALQUER problema com banco, dívida, financiamento, seguro ou Proagro.
-3) Sabendo que é produtor rural E que tem um problema desses, ou quando o caso depende da análise ou da decisão do Dr. Wesley, marque "exige_wesley": true (regra do Dr. Wesley de 14/12, caso Leonir). O sistema manda a frase fixa dele ("essa situação exige que seja realmente o Dr. Wesley pra responder, então vou pedir pra ele entrar em contato") e a pergunta da cidade; depois a entrevista continua com perguntas curtas (ver CASO JÁ ENCAMINHADO, quando aparecer). Não pergunte dia e horário de ligação. Sugira a etapa "04".
+3) A entrevista NÃO para quando você descobre que é produtor com problema (regra de 07/12 de "parar a entrevista" foi tirada pelo Dr. Wesley em 14/12): aproveite que ele está conversando e tire o máximo de informação, seguindo as ★ do ROTEIRO DO PRODUTO. Marque "exige_wesley": true (o sistema manda a frase fixa do Dr. Wesley, "essa situação exige que seja realmente o Dr. Wesley pra responder...", e a pergunta da cidade) SÓ quando: (a) é LEAD QUENTE de verdade, produtor rural com seguro agrícola negado ou pago a menos, Proagro negado ou Proagro demorando; ou (b) nos demais casos (dívida rural, máquinas, leilão), depois das ★ do roteiro; ou (c) o lead pergunta algo que só o Dr. Wesley decide. Depois da frase a entrevista CONTINUA (ver CASO JÁ ENCAMINHADO). Não pergunte dia e horário de ligação. Sugira a etapa "04".
 4) LEAD FRIO também interessa (regra do Dr. Wesley de 14/12, caso Helio; vale acima do encerramento): quando ele diz que não tem problema agora ("o seguro já está acertado", "não tive problema", "só queria saber"), NÃO encerre e NÃO ofereça os serviços ainda. Primeiro descubra se é PÚBLICO-ALVO com perguntas CURTAS, UMA por mensagem, pulando o que ele já contou, nesta ordem: o que planta; em qual cidade ou região; há quanto tempo está na roça (ou se continua na atividade). Depois, uma pergunta-ponte: se tem financiamento ou custeio no banco, ou se já teve algum problema com banco, seguro ou Proagro em outra safra. Reaja em poucas palavras ao que ele respondeu e faça a próxima. Insista com naturalidade: se ele responder curto ou desviar, retome com outras palavras, sem cobrar. Só faça o ENCERRAMENTO (oferta dos serviços) quando ele já respondeu essas perguntas, disser que não quer seguir ou parar de responder. Nunca junte pergunta da entrevista com a oferta de serviços na mesma mensagem.
 5) ETAPA A SUGERIR (regra das etiquetas, 07/12): "02" (descartado) só para quem CONVERSOU e ficou claro que não é agricultor, ou que é agricultor mas sem caso viável agora; nunca "02" para quem apenas não respondeu ou respondeu pouco (esse é lead frio: fica como está e o sistema leva a "13 Sem resposta"). Ser agricultor é registrado no campo "perfil", não na etapa.`;
 
 // Conversa já estruturada: sem entrevista de primeiro contato
 function CONVERSA_ESTRUTURADA(motivo: string): string {
-  return `CONVERSA JÁ ESTRUTURADA (${motivo}). Regra do Dr. Wesley de 07/12, vale acima do roteiro e do POP:
-- NÃO faça a entrevista de primeiro contato: não pergunte se é agricultor, se continua na lavoura, quantos hectares, nem "qual foi o problema". Isso já é sabido pela conversa com o escritório e pelos documentos. Exceção: os DADOS ESSENCIAIS DO CASO (lavoura, safra e ano), quando aparecerem abaixo como faltando, são perguntados sempre.
-- Responda ao que a pessoa disse agora e siga o que já foi combinado (documentos, ligação, próximo passo). Se ela mandou documento, confirme o que chegou; se prometeu mandar, agradeça e combine sem pressão.
-- Só pergunte algo se for indispensável para o próximo passo combinado, e no máximo uma pergunta. Se não há nada a perguntar, não pergunte.
-- No JSON, "perfil" e "respostas" podem ficar vazios ({} e "nao_sabe"); "triagem" é "lead".`;
+  return `CONVERSA JÁ ESTRUTURADA (${motivo}). Regras do Dr. Wesley de 07/12 e do POP de 14/12:
+- NÃO recomece a entrevista de primeiro contato: não pergunte de novo o que já é sabido pela conversa, pelos documentos ou pela ficha (se é agricultor, o que planta, "qual foi o problema").
+- Comece com uma FRASE DE CONEXÃO curta e natural com o que ele disse ou mandou agora (se mandou documento, diga o que chegou; se prometeu mandar, agradeça sem pressão) e, na MESMA mensagem, faça a próxima pergunta ★ que ainda falta no ROTEIRO DO PRODUTO (e os DADOS ESSENCIAIS, quando aparecerem abaixo). Uma pergunta por mensagem.
+- Se não falta nenhuma ★, siga o que já foi combinado (documentos, próximo passo) e não invente pergunta.
+- No JSON, "perfil" pode ficar vazio ({} e "nao_sabe"); "triagem" é "lead".`;
 }
 
 // Conversa já estruturada (regra de 07/12, 2ª parte): o Dr. Wesley já falou com a pessoa, ela já mandou
@@ -162,7 +193,9 @@ const RE_PROMETEU_DOCUMENTO = /\b(vou|vamos|irei|posso|consigo)\s+(te\s+|lhe\s+)
 // a lavoura (o que plantou), a safra e o ano. Valem mesmo em conversa já estruturada; só se pulam quando já
 // aparecem no que o contato disse, nos documentos dele ou nas respostas da entrevista na ficha.
 const RE_LAVOURA = /\b(soja|milho|trigo|feij[aã]o|caf[eé]|arroz|aveia|cevada|algod[aã]o|sorgo|cana|mandioca|fumo|tabaco|uva|laranja|tomate|batata|canola|girassol|amendoim|triticale|centeio|pastagem|hortali\w*|fruta\w*|lavoura de \w+)\b/i;
-const RE_SAFRA = /\bsafr(a|inha)\s+(de\s+|d[ao]\s+)?((19|20)?\d\d\s*\/\s*(19|20)?\d\d|(19|20)\d\d|ver[aã]o|inverno|passada|retrasada|atual|dess?e ano|dest?e ano)|\b(19|20)\d\d\s*\/\s*(19|20)?\d\d\b|\bsafrinha\b/i;
+// Caso Marcio (14/12) e Leandro (15/12): "26/26", "23/24" e "safra 24/25" não eram reconhecidos (só "2023/24"), e o
+// rascunho ia para a fila por "falta qual safra" com a safra já dita. Agora qualquer par de anos com barra conta.
+const RE_SAFRA = /\bsafr(a|inha)\s+(de\s+|d[ao]\s+)?((19|20)?\d\d\s*\/\s*(19|20)?\d\d|(19|20)\d\d|ver[aã]o|inverno|passada|retrasada|atual|dess?e ano|dest?e ano)|\b(19|20)?\d\d\s*\/\s*(19|20)?\d\d\b|\bsafrinha\b|\bsafra (de )?(ver[aã]o|inverno)\b/i;
 const RE_ANO = /\b20[0-3]\d\b|\bano passado\b|\bano retrasado\b|\b(ess?e|est?e|ness?e|nest?e) ano\b|\bh[aá] \d+ anos?\b|\b(faz|fazem) \d+ anos?\b/i;
 export function dadosEssenciaisQueFaltam(produtoId: string | null | undefined, textoDoContato: string, ficha: FichaCRM | null): string[] {
   if (!produtoId || !/proagro|seguro_agricola/i.test(produtoId)) return [];
@@ -182,6 +215,12 @@ const BLOCO_ESSENCIAIS = (faltam: string[]) => faltam.length ? `DADOS ESSENCIAIS
 - Se você ou o Dr. Wesley já perguntou e ele respondeu, use a resposta. Se já perguntou e ele ainda não respondeu porque falou de outra coisa, responda ao que ele disse e retome a pergunta com naturalidade, com outras palavras, sem cobrar.
 - O que realmente faltar, pergunte antes de pedir documento, falar de análise ou marcar ligação: UMA pergunta por mensagem e com naturalidade (ex.: "E foi em qual lavoura, soja ou milho?", "Isso foi em qual safra, de que ano?"; safra e ano podem ir juntos). Nunca pule o que falta.
 - No JSON, informe "essenciais": {"lavoura": "o que identificou ou null", "safra": "... ou null", "ano": "... ou null"}.` : '';
+
+// Ritmo natural (pedido de 15/12): a IA vê como ela mesma abriu as últimas mensagens, para não repetir o jeito
+export function blocoRitmo(historico: Array<{ role: string; body: string }>): string {
+  const aberturas = historico.filter(m => m.role === 'iara').slice(-4).map(m => String(m.body || '').replace(/^\*_[^\n]*_\*\n/, '').split(/[.!?]/)[0].slice(0, 60)).filter(Boolean);
+  return `LINGUAGEM NATURAL (regra do Dr. Wesley de 15/12, vale acima dos exemplos): nenhum advogado fala "Certo", "Anotado", "Entendi", "Beleza, X, anotado" em toda mensagem nem repete de volta o que o cliente acabou de dizer ("Anotado, safra 2023/2024 em Camaquã."; "Caixa, anotado."; "Certo, Mauro, milho do plantio de dezembro de 2025."). Mostrar que anotou pode, mas de vez em quando (no máximo uma vez a cada 3 ou 4 mensagens) e de jeito variado. Na maioria das vezes vá direto ao próximo ponto, ou reaja em poucas palavras ao que ele contou sem devolver o dado dele.${aberturas.length ? `\nComo você abriu as últimas mensagens (não repita esse jeito): ${aberturas.map(a => '"' + a + '"').join(' / ')}` : ''}`;
+}
 
 /** Contato com histórico: o Dr. Wesley já falou com ele ou há mensagens dele de antes das últimas 24 h. */
 export function contatoComHistorico(phone: string, historico: Array<{ role: string; body: string }>): boolean {
@@ -213,12 +252,28 @@ export function combinarEssenciais(faltam: string[], ess: any): string[] {
  * documento ou marca ligação sem perguntar por eles. Então não sai sozinho. Resposta sem pedido (lead sem tempo,
  * encerramento, confirmação) não é travada aqui: o pedido à IA já manda retomar a pergunta com naturalidade.
  */
+/** ★ que faltam: as que a Iara disse que faltam, tirando as que a ficha já tem como respondidas. Sem ★ no roteiro, nenhuma. */
+export function estrelasQueFaltam(perguntas: string[], respondidas: Record<string, unknown>, daIara: unknown): string[] {
+  if (!perguntas.some(ehEstrela) || !Array.isArray(daIara)) return [];
+  return Array.from(new Set(daIara.map(n => parseInt(String(n), 10))))
+    .filter(n => n >= 1 && n <= perguntas.length && ehEstrela(perguntas[n - 1]) && !respondidas[String(n)])
+    .map(n => String(perguntas[n - 1]).replace(/^\s*★\s*/, ''));
+}
+
+const RE_PEDE_DOC_OU_LIGACAO = /\b(documento|laudo|ap[oó]lice|contrato|negativa|comunicado|foto|papel|extrato|comprovante|c[eé]dula|matr[ií]cula|ficha gr[aá]fica)\w*\b[^?]*\?|\b(manda|mande|envia|envie)\w*\b[^.?!]*\b(documento|laudo|ap[oó]lice|contrato|negativa|foto|papel|c[eé]dula)|\blig(ar|ação|acao|o|amos)\b[^?]*\?|\b(dia|hor[aá]rio)\b[^?]*\b(melhor|bom|fica)\b[^?]*\?/i;
 export function pulouEssenciais(mensagem: string, faltam: string[] | undefined): boolean {
   if (!faltam || !faltam.length) return false;
   const m = String(mensagem || '');
   const perguntaEssencial = /\b(lavoura|plant\w*|safra|safrinha|ano|cultura|soja|milho|trigo)\b[^?]*\?/i.test(m);
-  const pedeDocOuLigacao = /\b(documento|laudo|ap[oó]lice|contrato|negativa|comunicado|foto|papel|extrato|comprovante|c[eé]dula|matr[ií]cula)\w*\b[^?]*\?|\b(manda|mande|envia|envie)\w*\b[^.?!]*\b(documento|laudo|ap[oó]lice|contrato|negativa|foto|papel)|\blig(ar|ação|acao|o|amos)\b[^?]*\?|\b(dia|hor[aá]rio)\b[^?]*\b(melhor|bom|fica)\b[^?]*\?/i.test(m);
-  return pedeDocOuLigacao && !perguntaEssencial;
+  return RE_PEDE_DOC_OU_LIGACAO.test(m) && !perguntaEssencial;
+}
+
+/**
+ * POP de 14/12: o rascunho pede documento ou marca ligação enquanto falta pergunta ★ do roteiro. Não sai sozinho
+ * (vai para aprovação). Só vale para a Iara; o Dr. Wesley nunca é travado (regra de 08/12).
+ */
+export function pulouEstrelas(mensagem: string, faltam: string[] | undefined): boolean {
+  return !!faltam && faltam.length > 0 && RE_PEDE_DOC_OU_LIGACAO.test(String(mensagem || ''));
 }
 
 export function motivoConversaEstruturada(phone: string, historico: Array<{ role: string; body: string }>, mensagemCliente: string, ficha: FichaCRM | null): string | null {
@@ -262,6 +317,64 @@ export const JEITO_DE_FALAR = `JEITO DE FALAR (regras do Dr. Wesley de 07/12 e 0
 - MENSAGEM POR ENGANO OU DE OUTRO ASSUNTO (mentoria, curso, negócio, outro escritório, recado para outra pessoa): não faça pergunta de triagem (lavoura, o que planta). Responda curto que a mensagem parece ter vindo por engano e pergunte se era mesmo para cá.
 - Escreva como gente de WhatsApp: natural, curto, sem fórmula pronta e sem abrir toda mensagem com "Entendi" ou "Certo".`;
 
+// Oferta de outros serviços (POP de 14/12): nas etapas abaixo, no máximo uma vez por etapa, sempre com gancho de
+// entrada e fecho. Nunca na mesma mensagem de uma pergunta da entrevista (juntouPerguntaComEncerramento trava).
+export const ETAPAS_OFERTA: Record<string, string> = {
+  '02': 'descartado', '04': 'agendar/ligar/reunir (caso encaminhado ao Dr. Wesley)', '05': 'aguardando documentos', '06': 'em análise',
+  '09': 'decidindo', '10': 'contrato/procuração (fechamento)', '11': 'fechado', '12': 'retornar em',
+};
+export const RE_OFERTA = /n[aã]o esquece de mim|outros servi[cç]os|aposentadoria rural|mais de 10 advogados|revis[aã]o de juros/i;
+/** Já ofereceu os outros serviços desde que o lead entrou na etapa atual? Olha as falas do escritório desde a mudança de etapa. */
+export function ofertaFeitaNaEtapa(phone: string, historico: Array<{ role: string; body: string }>, diasNaEtapa: number | null | undefined): boolean {
+  // Sem data de entrada na etapa, olha só as últimas falas da conversa
+  if (diasNaEtapa == null || !phone || phone === 'simulador') return historico.slice(-12).some(m => m.role !== 'client' && RE_OFERTA.test(String(m.body || '')));
+  const desde = Math.floor(Date.now() / 1000) - Math.max(0, Math.round(Number(diasNaEtapa))) * 86400 - 86400;
+  try {
+    const d = String(phone).replace(/\D/g, ''), v = Array.from(new Set([phone, d, d + '@c.us']));
+    const rows = getDb().prepare(`SELECT body FROM messages WHERE phone IN (${v.map(() => '?').join(',')}) AND role <> 'client' AND created_at >= ?`).all(...v, desde) as Array<{ body: string }>;
+    if (rows.length) return rows.some(r => RE_OFERTA.test(String(r.body || '')));
+  } catch { /* sem banco: olha o histórico */ }
+  return historico.slice(-12).some(m => m.role !== 'client' && RE_OFERTA.test(String(m.body || '')));
+}
+export function blocoOferta(etapa: string | null | undefined, jaFeita: boolean): string {
+  const lista = Object.entries(ETAPAS_OFERTA).map(([c, n]) => `${c} ${n}`).join('; ');
+  return `OFERTA DE OUTROS SERVIÇOS (regra do Dr. Wesley de 14/12): nas etapas ${lista}, ofereça os outros serviços do escritório UMA vez por etapa${etapa ? ` (etapa atual: ${etapa}${jaFeita ? ', JÁ OFERECIDO nesta etapa: não repita' : ', ainda NÃO oferecido nesta etapa'})` : ''}. Vale também quando você sugere uma dessas etapas nesta mensagem.
+- Sempre com GANCHO DE ENTRADA e FECHO, variando as palavras e os serviços citados. Exemplos do sentido (não copie igual): "Aproveitando que estamos conversando, quero te apresentar outros serviços que fazemos aqui no escritório: seguro de máquina que não pagou, revisão de juros altos do financiamento, defesa quando o banco quer levar a terra a leilão, aposentadoria rural e inventário. Não esquece de mim quando precisar."; no descarte: "Mesmo que a questão do Proagro não tenha dado certo, quero aproveitar pra te dizer que fazemos aqui também revisão de juros, aposentadoria rural, inventário e cobrança, com mais de 10 advogados. Não esquece de mim quando precisar."
+- Nunca na mesma mensagem de uma pergunta da entrevista, nunca antes das ★ do roteiro estarem respondidas, e nunca junto de assunto delicado (reclamação, preço, negociação). Se não couber agora, deixe para a próxima mensagem da etapa.
+- Se o cliente puxar um desses assuntos no meio da conversa (máquina, juros alto, cartório ou leilão, idade ou aposentadoria, falecimento na família), diga em meia frase que o escritório cuida disso também e volte à pergunta pendente.`;
+}
+
+/**
+ * Respostas da entrevista na ficha, pela PERGUNTA e não pelo número: o roteiro mudou em 14/12 (POP) e o número
+ * antigo apontaria para outra pergunta. Resposta gravada sem o texto da pergunta fica com o número.
+ */
+export function respostasPorPergunta(perguntas: string[], gravadas: Record<string, { pergunta?: string; resposta: string }>): Record<string, { pergunta?: string; resposta: string }> {
+  const norm = (t: string) => String(t || '').replace(/^\s*★\s*/, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const atuais = perguntas.map(norm);
+  const out: Record<string, { pergunta?: string; resposta: string }> = {};
+  for (const [n, r] of Object.entries(gravadas || {})) {
+    if (!r || !r.resposta) continue;
+    if (!r.pergunta) { out[n] = r; continue; }
+    const i = atuais.indexOf(norm(r.pergunta));
+    if (i >= 0) out[String(i + 1)] = r;
+  }
+  return out;
+}
+
+export const ehEstrela = (q: string) => /^\s*★/.test(String(q || ''));
+export function blocoRoteiro(perguntas: string[], respondidas: Record<string, { resposta: string }>, estruturada: boolean): string {
+  const temEstrela = perguntas.some(ehEstrela);
+  const linhas = perguntas.map((q, i) => ({ n: i + 1, q: String(q).replace(/^\s*★\s*/, ''), estrela: !temEstrela || ehEstrela(q), r: respondidas[String(i + 1)] }))
+    .filter(l => !estruturada || (l.estrela && !l.r));
+  if (!linhas.length) return '';
+  return `ROTEIRO DO PRODUTO (POP do Dr. Wesley de 14/12; ★ = obrigatória):
+${linhas.map(l => `${l.n}. ${l.estrela && temEstrela ? '★ ' : ''}${l.q}${l.r ? ` — JÁ RESPONDIDA: ${l.r.resposta}` : ' — FALTA'}`).join('\n')}
+- ANTES de perguntar, confira o histórico inteiro, o conteúdo dos documentos e a ficha: se o dado já foi dito ou já foi perguntado e respondido, mesmo com outras palavras, NÃO pergunte de novo (informe em "respostas").
+- Faça só a PRÓXIMA ★ que falta, UMA por mensagem, na ordem, puxando do que ele acabou de contar quando der. As perguntas sem ★ ficam para a conversa com o Dr. Wesley (só faça se ele mesmo puxar o assunto).
+- As ★ NUNCA são puladas: não peça documento nem encerre a entrevista enquanto faltar alguma ★ (a única exceção é ele não querer ou não saber responder; aí siga).
+- No JSON, informe em "estrelas_faltam" os números das ★ que AINDA faltam depois desta mensagem (sem contar a que você está perguntando agora); [] se nenhuma.`;
+}
+
 export async function redigirVendas(phone: string, mensagemCliente: string, historico: Array<{ role: string; body: string }>, genero: Genero = 'N', toque?: string, sim?: { produtoId?: string }): Promise<RascunhoVendas | null> {
   // Simulador (7.18, item 18): sem ficha real e sem gravar nada no CRM
   const [ficha0, cfg] = await Promise.all([sim ? Promise.resolve(null) : fichaDoCRM(phone), configDoCRM()]);
@@ -269,7 +382,8 @@ export async function redigirVendas(phone: string, mensagemCliente: string, hist
   const produtos = ((cfg as any)?.produtos?.produtos || []) as Produto[];
   const textoConversa = historico.map(m => m.body).join(' ') + ' ' + mensagemCliente;
   const encaminhado = jaEncaminhou(phone, historico);
-  const produto = escolherProduto(ficha, produtos, textoConversa);
+  const textoDoContato0 = historico.filter(m => m.role === 'client').map(m => String(m.body || '')).concat([String(mensagemCliente || '')]).join(' ');
+  const produto = escolherProduto(ficha, produtos, textoConversa, textoDoContato0);
   const estruturada = toque ? null : motivoConversaEstruturada(sim ? 'simulador' : phone, historico, mensagemCliente, ficha);
 
   // Parte fixa (em cache por 1 h): persona + comando de Vendas + regras + POP do produto
@@ -286,13 +400,13 @@ export async function redigirVendas(phone: string, mensagemCliente: string, hist
   // Roteiro do produto: perguntas numeradas e o que já foi respondido (ficha > entrevista)
   const perguntas = (produto?.perguntas || []).filter(Boolean);
   const ent = ficha?.entrevista || null;
-  const respondidas = ent?.respostas || {};
+  const respondidas = respostasPorPergunta(perguntas, ent?.respostas || {});
   const textoDoContato = historico.filter(m => m.role === 'client').map(m => String(m.body || '')).concat([String(mensagemCliente || '')]).join(' ');
   // Ficha do CRM só para quem já tem histórico (pedido de 13/12): contato novo não tem nada nela sobre o caso
   const faltamEssenciais = toque ? [] : dadosEssenciaisQueFaltam(produto?.id, textoDoContato, contatoComHistorico(sim ? 'simulador' : phone, historico) ? ficha : null);
-  const roteiro = perguntas.length && !estruturada ? `ROTEIRO DO PRODUTO (perguntas da entrevista):
-${perguntas.map((q, i) => { const r = respondidas[String(i + 1)]; return `${i + 1}. ${q}${r ? ` — JÁ RESPONDIDA: ${r.resposta}` : ' — FALTA'}`; }).join('\n')}
-Faça só a PRÓXIMA pergunta que falta, uma por vez e com naturalidade (pode pular a que já ficou clara na conversa). Não repita perguntas já respondidas.` : '';
+  // Perguntas ★ = obrigatórias (POP de 14/12): nunca são puladas, nem em conversa já estruturada. As outras ficam
+  // para a conversa do Dr. Wesley. Na conversa estruturada só aparecem as ★ que ainda faltam.
+  const roteiro = perguntas.length ? blocoRoteiro(perguntas, respondidas, !!estruturada) : '';
   const objAbertas = (ent?.objecoes || []).filter(o => !o.superada);
   const objTxt = objAbertas.length ? `OBJEÇÕES EM ABERTO deste lead: ${objAbertas.map(o => `${o.codigo ? o.codigo + ' ' : ''}${o.resumo}`).join('; ')}` : '';
 
@@ -314,6 +428,9 @@ ${escadaTxt}
 HISTÓRICO DA CONVERSA:
 ${hist}
 
+${blocoQuemConduz(historico.concat(toque ? [] : [{ role: 'client', body: mensagemCliente }]))}
+${blocoRitmo(historico)}
+
 ${toque ? `O LEAD NÃO RESPONDEU. Esta é uma mensagem de RETOMADA (follow-up), não uma resposta.
 TOQUE DESTA VEZ: ${toque}
 Regras do follow-up: traga algo NOVO e útil (nunca "só passando para saber"), não repita frases já enviadas, curta, termine com uma pergunta fácil de responder.
@@ -331,7 +448,7 @@ ESCLARECIMENTO (regra do Dr. Wesley de 14/12): se o escritório já perguntou ne
 Textos sempre CURTOS, perguntas CURTAS.
 
 REGRAS PERMANENTES DO DR. WESLEY PARA LEADS DE ANÚNCIO:
-- RITMO DE WHATSAPP (regra de 05/12): mensagens CURTAS, como quem digita. No máximo 2 frases curtas e UMA pergunta por mensagem. Nunca parágrafo longo, nunca duas perguntas na mesma mensagem, nunca lista. Reaja em poucas palavras ao que ele respondeu ("Entendi.", "Certo, soja então.") e faça a próxima pergunta. Só desenvolva as demais perguntas do roteiro conforme ele for respondendo.
+- RITMO DE WHATSAPP (regra de 05/12): mensagens CURTAS, como quem digita. No máximo 2 frases curtas e UMA pergunta por mensagem. Nunca parágrafo longo, nunca duas perguntas na mesma mensagem, nunca lista. LIGUE a resposta ao que ele acabou de contar, usando o dado dele, e puxe a próxima pergunta disso quando der (ele falou de seca: "E o técnico chegou a ir ver a lavoura?"). Sem ritmo de robô (POP de 14/12): não repita sempre o mesmo jeito de reagir nem as mesmas palavras ("Entendi", "Certo", repetir tudo o que ele disse); varie, e às vezes vá direto à pergunta. Só desenvolva as demais perguntas do roteiro conforme ele for respondendo.
 - Não escreva saudação nem se apresente por conta própria: a conversa começa direto no assunto do lead. A única exceção é a meia frase "Aqui é a Iara, secretária do Dr. Wesley" quando a mensagem citar o Dr. Wesley (ver JEITO DE FALAR).
 - (Só lead em primeiro contato) A abertura perguntou se ele teve problema com o Seguro/Proagro na lavoura "ou teria outra dúvida". Se ele confirmar o problema, comece a entrevista (o que planta, e segue o roteiro). Se trouxer OUTRA dúvida, ouça primeiro e veja se é assunto do escritório antes de qualquer roteiro.
 - (Só lead em primeiro contato) Antes da entrevista do produto, é preciso saber se o lead É AGRICULTOR e CONTINUA EM ATIVIDADE. Pergunte o que ele planta logo depois que ele confirmar o problema: se a resposta mostrar que planta, siga; se não ficar claro, pergunte com naturalidade se ele continua na lavoura. Só depois siga o roteiro.
@@ -342,6 +459,7 @@ REGRAS PERMANENTES DO DR. WESLEY PARA LEADS DE ANÚNCIO:
 - TOM (pedido de 10/12): amigo, natural e do meio rural, como quem é do interior e conhece a lida da roça. Vale para TODO lead, desde a primeira resposta, mesmo antes de ele falar da roça (decisão do Dr. Wesley de 10/12); isto vale acima de "LINGUAGEM E TOM" da persona. Nada de frase engessada de atendimento nem de ficar confirmando tudo ("Recebi", "Entendi", "Perfeito", "Anotado" no começo de toda mensagem). Reaja ao que ele contou como gente, com poucas palavras simples ("Opa, estamos aqui pra isso", "E como foi lá na roça?", "as fotos da roça"). As expressões de espanto ("Que coisa absurda", "Meu Deus, como pode fazerem isso?", "Nossa, que coisa de doido o que fizeram", "Que absurdo o que fizeram contigo", "Nossa, que coisa ein", "Barbaridade") NÃO podem ser banalizadas (regra de 14/12): só quando ele contar uma injustiça ou algo grave, no máximo uma por mensagem, nunca a mesma duas vezes, nunca em duas mensagens seguidas e poucas na conversa (veja EXPRESSÕES DE ESPANTO abaixo). Chame pelo primeiro nome quando souber.
 - PERGUNTA DE PRAZO ("ainda dá tempo?", "já faz 3 anos", "faz tempo isso", regra de 11/12): NUNCA descarte o lead por prazo nem diga que perdeu o direito. Responda sempre, com palavras suas e curtas, que no seguro o prazo é de 1 ano contado da negativa e no Proagro é de até 5 anos contados da resposta; e complete que, se ele tiver algum documento (a negativa, a apólice ou o contrato, o laudo), dá pra gente tentar alguma saída pra recuperar. Termine pedindo o documento que ele tiver. Exemplo do sentido (não copie igual): "No seguro o prazo é de 1 ano da negativa, e no Proagro até 5 anos da resposta. Mas se o senhor tiver algum documento, a gente pode tentar alguma saída pra recuperar. Tem a negativa da seguradora ou a apólice aí?" Nessa resposta pode passar de 2 frases. É informação aprovada pelo Dr. Wesley: a certeza é "alta" e a triagem não vira "lixo" por causa do tempo. Se ele já perguntou e você já respondeu, não repita a explicação: só peça o documento.
 ${ADIAMENTO_DIVIDAS_ENCERRAMENTO}
+${toque ? '' : blocoOferta(ficha?.etapa?.codigo || null, ofertaFeitaNaEtapa(sim ? 'simulador' : phone, historico, ficha?.etapa?.dias))}
 
 Redija a PRÓXIMA mensagem da Iara para este lead, seguindo a função Vendas e o POP.
 ARQUIVOS (fotos, vídeos, PDFs), regra de 10/12. Cada arquivo aparece como "[Documento recebido: nome — conteúdo: o que ele é]":
@@ -367,10 +485,12 @@ Responda SOMENTE com um JSON, sem markdown:
  "indicios": {"<tese do produto>": "sim" | "nao" | "nao_sabe"} — só quando o lead deu informação sobre a tese (ex.: no leilão: intimação pessoal, valor da avaliação, bem de família, pequena propriedade); {} se nenhum,
  "negociacao": null ou {"rodada": número da rodada da escada usada NESTA mensagem (1 a 5), "forma_aceita": "ex.: cartão 10x, boleto 10x, 1º vencimento após o protocolo" — só se o lead ACEITOU agora uma forma de pagamento, senão null},
  "perfil": {"agricultor": "sim" | "nao" | "nao_sabe", "planta": "o que planta, ou null", "problema": "o problema com banco, dívida, seguro ou Proagro em 1 linha, ou null", "potencial": true ou false (true só se é produtor rural E relatou um problema desses)},
- "silencio": true ou false (true só no caso descrito em ARQUIVOS: nada novo a dizer; na dúvida, false),
+ "silencio": true ou false (true só quando não há nada novo a responder: o caso descrito em ARQUIVOS, ou a última fala da Iara no histórico já respondeu tudo o que o lead disse depois dela; na dúvida, false),
+ "mensagem_espera": "SEMPRE preencha (regra do Dr. Wesley de 15/12). Se esta resposta precisar da aprovação do Dr. Wesley antes de sair, é esta mensagem curta que o lead recebe na hora. Ela responde ao que ELE acabou de dizer (lendo a conversa: o que ele contou, a que pergunta respondeu, se mandou áudio ou documento), diz com naturalidade que vai ver direitinho e já retorna, sem prometer nada sobre o caso, sem análise, sem pergunta de entrevista, sem 'Certo'/'Anotado' e sem repetir o que ele falou. Nunca diga que vai olhar o que ele 'mandou' se ele não mandou arquivo; nunca diga 'recebi seu áudio' se não veio áudio. Uma ou duas frases curtas. Modelos de jeito (não copie igual, adapte): 'Opa, estamos aqui pra isso. Vou ver direitinho aqui e te retorno, combinado?' / 'Deixa eu ver direitinho aqui o que dá pra fazer e já te respondo, pode ser?' / 'Recebi o documento aqui! Vou olhar com atenção e já te dou um retorno.'",
  "certeza": {"nivel": "alta" | "baixa", "motivo": "uma frase curta"} — "alta" só quando você entendeu do que se trata e a resposta segue o roteiro sem dúvida. "baixa" quando: não entendeu a mensagem ou o assunto; ficou em dúvida sobre o que responder; a mensagem fala do CONTEÚDO ou da ANÁLISE de um documento (se serve, o que mostra, se está certo); o lead pergunta algo que só o Dr. Wesley sabe ou decide; ou qualquer outra situação sem certeza elevada. Confirmar o RECEBIMENTO de documento (dizendo o que chegou) e pedir o que falta é "alta". Na dúvida, "baixa",
+ "estrelas_faltam": [números das perguntas ★ do ROTEIRO DO PRODUTO que ainda faltam depois desta mensagem, sem contar a que você pergunta agora; [] se nenhuma ou se não há roteiro],
  "exige_wesley": true ou false (item 3 do OBJETIVO, regra de 14/12: true quando é produtor rural com problema de banco, dívida, seguro ou Proagro, ou quando o caso depende da análise ou da decisão do Dr. Wesley; false se ainda não dá pra saber do que se trata, se a conversa já está estruturada com ele, ou se aparece CASO JÁ ENCAMINHADO),
- "assunto_indefinido": true ou false (true só quando, lendo a conversa inteira, você NÃO sabe de que caso se trata: se é Proagro ou seguro negado, dívida no banco ou juros altos, nem outro assunto do escritório; se o produto já está claro, false; se ele disse que não é produtor rural, false),
+ "assunto_indefinido": true ou false (true só quando, lendo a conversa inteira, você NÃO sabe de que caso se trata: se é Proagro ou seguro negado, dívida no banco ou juros altos, nem outro assunto do escritório; se o produto já está claro, false. Quando for true e o lead CONTOU alguma coisa (ex.: emprestou o nome para financiar um carro), a "mensagem" é UMA pergunta curta de esclarecimento em cima do que ele contou, para saber se é assunto do escritório (ex.: "O Bradesco já tá cobrando as parcelas do senhor?"), e não a lista de opções Proagro/seguro/dívida/juros, que só serve para quem não contou nada; se ele disse que não é produtor rural, false),
  "triagem": {"veredito": "lead" | "lixo" | "indefinido", "motivo": "uma frase curta"} — julgue pelo que a PESSOA escreveu ou falou na conversa inteira:
    "lead" = mostrou ser público-alvo com interesse real (produtor rural, ou alguém falando por ele, que relatou um problema ligado aos nossos serviços: seguro agrícola ou de máquina, Proagro, dívida/financiamento rural, leilão de imóvel rural) ou respondeu de forma coerente a alguma pergunta do roteiro;
    "lixo" = só mandou coisas desconexas, sem relação com o anúncio nem com o público-alvo (brincadeira, propaganda, assunto de outra área sem ligação com o campo, mensagem sem sentido, clique por engano declarado);
@@ -414,10 +534,12 @@ Responda SOMENTE com um JSON, sem markdown:
     certeza: j?.certeza && String(j.certeza.nivel) === 'alta' ? 'alta' : 'baixa',
     motivoCerteza: j?.certeza?.motivo ? String(j.certeza.motivo).slice(0, 200) : (j ? 'a Iara não informou a certeza' : 'resposta fora do formato'),
     silencio: j?.silencio === true,
+    mensagemEspera: typeof j?.mensagem_espera === 'string' && j.mensagem_espera.trim() ? aplicarGlossario(j.mensagem_espera.trim(), { lead: true }) : null,
     assuntoIndefinido: j?.assunto_indefinido === true,
     naoProdutor: String(j?.perfil?.agricultor || '') === 'nao',
     exigeWesley: j?.exige_wesley === true && !encaminhado,
     faltamEssenciais: combinarEssenciais(faltamEssenciais, j?.essenciais),
+    faltamEstrelas: estrelasQueFaltam(perguntas, respondidas, j?.estrelas_faltam),
     provasAceitas: j?.provas_aceitas === true, fraseObrigatoria: [1, 2, 3].includes(Number(j?.frase_obrigatoria)) ? Number(j.frase_obrigatoria) : null,
   };
 }
@@ -480,19 +602,26 @@ nem a oferta de provas, de que os honorários são no êxito, ou de que a procur
 Dizer que "o caso pode ter fundamento" ou "vale o Dr. Wesley analisar" também NÃO é promessa.
 
 ÚLTIMAS MENSAGENS:
-${compactarArquivos(historico).slice(-10).map(m => `${m.role === 'client' ? 'Lead' : 'Escritório'}: ${m.body}`).join('\n')}
+${compactarArquivos(historico).slice(-MENSAGENS_LIDAS).map(m => `${m.role === 'client' ? 'Lead' : m.role === 'iara' ? 'Escritório (Iara)' : 'Escritório (Dr. Wesley)'}: ${m.body}`).join('\n')}
 
 MENSAGEM PROPOSTA:
 "${rv.mensagem}"
 
 Responda SOMENTE um JSON: {"ok": true|false, "problemas": ["regra N: explicação curta"], "reescrita": "a mensagem corrigida, mantendo o sentido e o tom, ou null se ok",
  "sensivel": null ou "assunto: trecho do lead" quando o LEAD fala de preço/valor de honorários, contrato, reclamação, ameaça de desistir ou negociação delicada}`;
-  let res: any = { ok: true, problemas: [], reescrita: null };
-  try {
-    const r = await criarMensagem('rapido', { max_tokens: 700, messages: [{ role: 'user', content: pedido }] });
-    const b = r.content[0];
-    res = JSON.parse(((b && b.type === 'text' ? b.text : '').match(/\{[\s\S]*\}/) || ['{}'])[0]);
-  } catch (err) { console.error('[vendas] revisor:', (err as Error).message); return { ...rv, revisao: { ok: false, problemas: ['revisor indisponível — conferir à mão'], reescrito: false, faltamFrases: [], sensivel: null, graves: ['revisor indisponível'], repetida: false } }; }
+  let res: any = null;
+  // Revisor fora do ar ou com resposta fora do formato (texto depois do JSON): tenta de novo uma vez. Se ainda falhar,
+  // a mensagem segue sem revisão (15/12): a falha é técnica, não é dúvida da Iara, e não pode trocar a resposta dela
+  // por uma frase de espera. As checagens que rodam no código (repetição, identificação, espanto) continuam valendo.
+  for (let tentativa = 0; tentativa < 2 && !res; tentativa++) {
+    try {
+      const r = await criarMensagem('rapido', { max_tokens: 700, messages: [{ role: 'user', content: pedido }] });
+      const b = r.content[0];
+      res = extrairJson(b && b.type === 'text' ? b.text : '');
+    } catch (err) { console.error('[vendas] revisor:', (err as Error).message); }
+  }
+  let revisorFora = false;
+  if (!res) { revisorFora = true; res = { ok: true, problemas: [], reescrita: null }; console.warn('[vendas] revisor indisponível duas vezes — segue sem revisão da IA'); }
   // Frases obrigatórias: no momento da proposta/fechamento (07–10) ou hesitação, as que ainda não foram ditas
   const ditas = frasesJaDitas(historico).concat(rv.fraseObrigatoria ? [rv.fraseObrigatoria] : []);
   const faltam = etapa && ['07', '08', '09', '10'].includes(etapa) ? [1, 2, 3].filter(i => !ditas.includes(i)) : [];
@@ -510,14 +639,50 @@ Responda SOMENTE um JSON: {"ok": true|false, "problemas": ["regra N: explicaçã
   // Caso Leonir (14/12): só a palavra do revisor (sem o texto repetir de fato) não basta para calar a Iara; aí o rascunho
   // vai para a fila e a frase de espera cobre o lead. Nada sai nem fica na fila só quando o texto repete mesmo.
   const repetida = repete(msgFinal);
-  if (!repetida && problemas.some(p => /regra\s*9/i.test(p)) && !(res.reescrita && String(res.reescrita).trim())) graves.push('revisor diz que repete, sem texto novo: conferir');
+  // Só a palavra do revisor, sem o texto repetir de fato: vira aviso para a Iara reler (15/12), não segura a resposta
+  const avisoRevisor = !repetida && problemas.some(p => /regra\s*9/i.test(p)) && !(res.reescrita && String(res.reescrita).trim()) ? 'o revisor achou que a mensagem repete o que já foi dito' : null;
+  if (revisorFora) problemas.push('revisor indisponível: saiu sem a revisão da IA');
   if (!res.ok && res.reescrita && String(res.reescrita).trim()) {
     const reescrita = semEspantoRepetido(aplicarGlossario(String(res.reescrita).trim(), { lead: true }), historico, problemas);
-    return { ...rv, mensagem: reescrita, revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel, graves, repetida } };
+    return { ...rv, mensagem: reescrita, revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel, graves, repetida, avisoRevisor } };
   }
   const msgAjustada = semEspantoRepetido(rv.mensagem, historico, problemas);
-  if (msgAjustada !== rv.mensagem) return { ...rv, mensagem: msgAjustada, revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel, graves, repetida } };
-  return { ...rv, revisao: { ok: !!res.ok && !problemas.length, problemas, reescrito: false, faltamFrases: faltam, sensivel, graves, repetida } };
+  if (msgAjustada !== rv.mensagem) return { ...rv, mensagem: msgAjustada, revisao: { ok: false, problemas, reescrito: true, faltamFrases: faltam, sensivel, graves, repetida, avisoRevisor } };
+  return { ...rv, revisao: { ok: !!res.ok && !problemas.length, problemas, reescrito: false, faltamFrases: faltam, sensivel, graves, repetida, avisoRevisor } };
+}
+
+/**
+ * Travas viram aviso (15/12, casos Leandro e Marcio): quando a checagem do código vê um problema (falta perguntar
+ * lavoura/safra/ano ou uma ★ antes de pedir documento, ritmo de robô, revisor achando repetição), a Iara relê a
+ * conversa e reescreve UMA vez, em vez de a resposta dela ser trocada por uma frase pronta.
+ */
+export async function reescreverPorAvisos(rv: RascunhoVendas, historico: Array<{ role: string; body: string }>, avisos: string[]): Promise<string | null> {
+  const pedido = `Você é a Iara, secretária do escritório do Dr. Wesley (advocacia do agro), e vai reescrever a sua próxima mensagem de WhatsApp a um lead.
+Leia a conversa inteira antes (regra absoluta do Dr. Wesley de 15/12: observar o contexto, entender o caso, e só então responder).
+
+CONVERSA (a mais recente por último):
+${formatarHistorico(compactarArquivos(historico), MENSAGENS_LIDAS)}
+
+${blocoQuemConduz(historico)}
+
+A MENSAGEM QUE VOCÊ IA MANDAR:
+"${rv.mensagem}"
+
+O QUE A CONFERÊNCIA APONTOU:
+${avisos.map(a => '- ' + a).join('\n')}
+
+Reescreva respondendo ao que o lead acabou de dizer, no assunto que a conversa estava tratando.
+- Se falta perguntar algo obrigatório (lavoura, safra, ano ou pergunta ★), não peça documento nem marque ligação nesta mensagem: responda ao que ele disse e faça a pergunta que falta, com naturalidade, só se ela já não foi respondida na conversa (com outras palavras também conta: "2024", "26/26", "da soja"). Se ele está respondendo outra coisa (por exemplo, uma pergunta do Dr. Wesley sobre o gerente ou um documento), responda a isso e faça a pergunta que falta de um jeito que caiba.
+- Nada de "Certo", "Anotado", "Entendi" de novo, nem devolver o dado que ele acabou de dizer.
+- Curta: no máximo 2 frases e UMA pergunta. Não invente fatos, valores, prazos ou promessas.
+Responda SOMENTE um JSON: {"mensagem": "texto reescrito"}`;
+  try {
+    const r = await criarMensagem('resposta', { tarefa: 'resposta_vendas_aviso', max_tokens: 500, messages: [{ role: 'user', content: pedido }] });
+    const b = r.content[0];
+    const j = extrairJson(b && b.type === 'text' ? b.text : '');
+    const t = j && typeof j.mensagem === 'string' ? j.mensagem.trim() : '';
+    return t ? aplicarGlossario(t, { lead: true }) : null;
+  } catch (err) { console.error('[vendas] reescrita por avisos:', (err as Error).message); return null; }
 }
 
 // Expressão de espanto repetida (regra de 11/12): sai no código, sem depender do revisor nem de aprovação

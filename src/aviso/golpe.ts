@@ -256,7 +256,7 @@ async function envioCompleto(phone: string, texto: string, m: MidiaAviso, opts: 
   const temMidia = !!(m.tipo && m.arquivo);
   if (temMidia && m.ordem === 'antes') { await enviarMidia(phone, m); if (texto) await new Promise(r => setTimeout(r, 4000)); }
   // Sem a assinatura da Iara (pedido de 10/12): o aviso sai como mensagem do escritório
-  const r = texto ? await sendMessage(phone, texto, { rotulo: 'aviso de golpe', interno: opts.interno, assinar: false }) : { status: 'enviado' as const, corpo: '' };
+  const r = texto ? await sendMessage(phone, texto, { rotulo: 'aviso de golpe', interno: opts.interno, assinar: false, contexto: 'decidir', proativo: true }) : { status: 'enviado' as const, corpo: '' };
   if (temMidia && m.ordem === 'depois' && (r.status === 'enviado' || r.status === 'na_fila')) { if (texto) await new Promise(r2 => setTimeout(r2, 4000)); await enviarMidia(phone, m); }
   return r;
 }

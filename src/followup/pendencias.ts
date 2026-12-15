@@ -114,13 +114,15 @@ export async function rodarPendencias(): Promise<{ status: string; id?: number; 
       if (await bloqueioDeLinha(p.phone, 'pendencia', null, p.linha)) continue;
       const texto = await escrever(p, msgs).catch(() => null);
       if (!texto) continue;
+      // Escrito pela IA lendo a conversa: não passa de novo pela leitura do caso no envio (15/12)
+      (await import('../responder/contexto')).registrarEscritoPeloContexto(p.phone, texto);
       const marcar = () => d.prepare('UPDATE fu_pendencias SET enviados = enviados + 1, ultimo_envio = ? WHERE id = ?').run(agora, p.id);
       if (p.aprovar || modoCalibragem()) {
         savePendingApproval(p.phone, texto, JSON.stringify({ funcao: 'pendencia', pendencia: p.id, regra: 'Pendência: ' + p.assunto.slice(0, 80) + ' — lembrete ' + (p.enviados + 1) + ' de ' + p.maximo, mensagemCliente: '' }));
         marcar(); return { status: 'rascunho', id: p.id, phone: p.phone };
       }
       const r = await enviarProativo(p.phone, texto, { prioridade: 'lead_ativo', tipo: 'pendencia', linha: p.linha });
-      if (r.status === 'enviado' || r.status === 'na_fila') { saveMessage(p.phone, 'iara', texto); marcar(); return { status: r.status, id: p.id, phone: p.phone }; }
+      if (r.status === 'enviado' || r.status === 'na_fila') { saveMessage(p.phone, 'iara', (r as any).texto || texto); marcar(); return { status: r.status, id: p.id, phone: p.phone }; }
       if (['freio', 'limite', 'aguardando_intervalo', 'fora_da_janela'].includes(r.status)) return { status: r.status };
     } catch (e) { console.error('[pendencias]', p.phone, (e as Error).message); }
   }

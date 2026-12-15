@@ -122,7 +122,7 @@ commandRouter.post('/approve/:id', async (req: Request, res: Response) => {
     }
 
     // Aprovado com o Atendimento pausado (confirmado acima): sai como ação do Dr. Wesley, que a pausa não segura
-    const r = await sendMessage(phone, draft, forcarPausa && sistemaPausado() ? { interno: true, rotulo: 'rascunho aprovado' } : { rotulo: 'rascunho aprovado' });
+    const r = await sendMessage(phone, draft, forcarPausa && sistemaPausado() ? { interno: true, rotulo: 'rascunho aprovado' } : { rotulo: 'rascunho aprovado', contexto: 'literal' });
     if (r.status !== 'enviado' && r.status !== 'na_fila') {
       // Não saiu: o rascunho fica na fila e nada entra na conversa como se tivesse sido enviado
       return res.status(502).json({ ok: false, status: r.status, error: 'A mensagem não saiu (' + r.status + '). O rascunho continua na fila.' });
@@ -231,7 +231,7 @@ commandRouter.post('/avisos/:id/aprovar', async (req: Request, res: Response) =>
     if (sistemaPausado() && !modoCalibragem() && !forcarAviso) {
       return res.status(409).json({ error: 'O Atendimento está Pausado: nenhuma mensagem automática sai para clientes.', podeForcar: true });
     }
-    const rAviso = await sendMessage(destino, texto, forcarAviso && sistemaPausado() ? { interno: true, rotulo: 'aviso aprovado' } : { rotulo: 'aviso aprovado' });
+    const rAviso = await sendMessage(destino, texto, forcarAviso && sistemaPausado() ? { interno: true, rotulo: 'aviso aprovado' } : { rotulo: 'aviso aprovado', contexto: 'literal' });
     if (rAviso.status === 'bloqueado' || rAviso.status === 'duplicado') {
       return res.status(502).json({ error: 'O aviso não saiu (' + rAviso.status + '). Continua na fila.' });
     }
@@ -396,6 +396,36 @@ commandRouter.get('/conversa/:phone', (req, res) => {
   const s = db.prepare('SELECT * FROM sessions WHERE phone = ?').get(phone) as any;
   const msgs = (db.prepare('SELECT role, body, media_url as mediaUrl, created_at as timestamp FROM messages WHERE phone = ? ORDER BY created_at DESC LIMIT 800').all(phone) as any[]).reverse();
   res.json({ phone, name: s?.name || null, type: s?.type || null, status: s?.status || 'ativo', messages: msgs });
+});
+
+// GET /command/situacao/:phone — pedido do Dr. Wesley (14/12): o que a Iara sabe da situação
+// do contato, para as tags no topo da conversa (independe das etiquetas do WhatsApp)
+commandRouter.get('/situacao/:phone', (req, res) => {
+  const db = getDb(), phone = String(req.params.phone), dig = phone.replace(/@.*/, '').replace(/\D/g, '');
+  const ult = db.prepare("SELECT role, created_at AS em FROM messages WHERE phone = ? AND role IN ('client','iara','wesley') ORDER BY created_at DESC, id DESC LIMIT 1").get(phone) as any;
+  const cli = db.prepare("SELECT COUNT(*) n, MAX(created_at) em, SUM(CASE WHEN media_url IS NOT NULL THEN 1 ELSE 0 END) midias FROM messages WHERE phone = ? AND role = 'client'").get(phone) as any;
+  const textos = (db.prepare("SELECT body FROM messages WHERE phone = ? AND role = 'client' ORDER BY created_at DESC LIMIT 80").all(phone) as any[]).map(m => semAcento(m.body)).join(' \n ');
+  const assuntos: string[] = [];
+  if (/proagro/.test(textos)) assuntos.push('proagro');
+  if (/\bsegur(o|adora)|apolice|sinistro/.test(textos)) assuntos.push('seguro');
+  if (/divida|cedula|custeio|prorroga|alongament|renegoci|execuc|financiamento|parcela/.test(textos)) assuntos.push('dívida');
+  if (/\bjuros/.test(textos)) assuntos.push('juros');
+  if (/leilao/.test(textos)) assuntos.push('leilão');
+  let anuncio: any = null;
+  try {
+    const v = [dig]; if (dig.length === 13) v.push(dig.slice(0, 4) + dig.slice(5)); if (dig.length === 12) v.push(dig.slice(0, 4) + '9' + dig.slice(4));
+    const marca = v.map(() => '?').join(',');
+    const a = db.prepare(`SELECT status FROM fu_anuncio WHERE phone IN (${marca}) LIMIT 1`).get(...v) as any;
+    if (a) anuncio = { status: a.status, toques: (db.prepare(`SELECT COUNT(DISTINCT indice) n FROM fu_envios WHERE tipo = 'anuncio' AND phone IN (${marca}) AND status IN ('enviado','na_fila')`).get(...v) as any).n };
+  } catch { /* follow-up de anúncio ainda não usado */ }
+  const sess = db.prepare('SELECT status FROM sessions WHERE phone = ?').get(phone) as any;
+  res.json({
+    ultima: ult ? { quem: ult.role === 'client' ? 'cliente' : 'escritorio', em: ult.em * 1000 } : null,
+    clienteEscreveu: (cli?.n || 0) > 0, ultimaDoCliente: cli?.em ? cli.em * 1000 : null, arquivosDoCliente: cli?.midias || 0,
+    assuntos, anuncio, potencial: getSetting('lead_potencial:' + dig) === '1',
+    rascunhos: (db.prepare('SELECT COUNT(*) n FROM pending_approvals WHERE phone = ?').get(phone) as any).n,
+    status: sess?.status || 'ativo',
+  });
 });
 
 commandRouter.get('/conversations', (_req, res) => {
@@ -646,7 +676,7 @@ async function executeCommand(parsed: any, io: any): Promise<any> {
     case 'send_message': {
       // Ordem do Dr. Wesley pelo painel: só entra na conversa se de fato saiu (com o Atendimento pausado
       // a mensagem era descartada e mesmo assim aparecia como enviada — revisão de 09/12)
-      const r = await sendMessage(params.phone, params.message);
+      const r = await sendMessage(params.phone, params.message, { rotulo: 'ordem do Dr. Wesley', contexto: 'literal' });
       if (r.status !== 'enviado' && r.status !== 'na_fila') return { sent: false, status: r.status };
       saveMessage(params.phone, 'iara', params.message);
       io?.emit('message', { phone: params.phone, role: 'iara', body: params.message, timestamp: Date.now() });

@@ -143,7 +143,7 @@ export async function rodarProspeccao(): Promise<{ status: string; lista?: numbe
       marcar('enviado'); return { status: 'rascunho', lista: l.id, phone: alvo.phone };
     }
     const r = await enviarProativo(alvo.phone, texto, { prioridade: 'campanha', tipo: 'prospeccao', retomada: true });
-    if (r.status === 'enviado' || r.status === 'na_fila') { saveMessage(alvo.phone, 'iara', texto); marcar('enviado'); return { status: r.status, lista: l.id, phone: alvo.phone }; }
+    if (r.status === 'enviado' || r.status === 'na_fila') { saveMessage(alvo.phone, 'iara', (r as any).texto || texto); marcar('enviado'); return { status: r.status, lista: l.id, phone: alvo.phone }; }
     if (r.status === 'link_na_retomada' || r.status === 'duplicado_no_dia') continue;
     return { status: r.status };
   }

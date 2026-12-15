@@ -91,16 +91,25 @@ export async function marcarClientesDaPlanilha(aplicar: boolean): Promise<any> {
   const r = { inicio: Date.now(), fim: 0, total: clientes.length, aplicadas: 0, jaTinham: 0, ignoradosDesmarcadosAMao: 0, semWhatsApp: 0, erros: 0 };
   (async () => {
     const { registrarNaFicha } = await import('../integrations/crm');
-    for (const c of clientes) {
-      try {
-        const x: any = await registrarNaFicha(c.phone, { tipo: 'etiqueta', nome: 'Clientes Processos ativos', motivo: 'Telefone na planilha de processos' + (c.name ? ' (' + c.name + ')' : '') + (c.processes.length ? ': ' + c.processes.slice(0, 2).join(', ') : '') });
-        if (!x) r.erros++;
-        else if (x.ignorado) r.ignoradosDesmarcadosAMao++;
-        else if (x.jaTinha) r.jaTinham++;
-        else if (x.ok) { r.aplicadas++; await new Promise(z => setTimeout(z, 2500)); } // etiqueta nova no WhatsApp: sem pressa
-        else { r.semWhatsApp++; await new Promise(z => setTimeout(z, 300)); }           // marcado no CRM; a etiqueta do WhatsApp fica para a próxima rodada
-        if (ehNome(c.name)) aprenderNome(c.phone, [c.name]);
-      } catch { r.erros++; }
+    // Quem falhou (o CRM ou o Waspeed demorou a responder) é tentado de novo na mesma rodada, 5 e 15 min
+    // depois, em vez de esperar o dia seguinte (15/12: 2 clientes falhavam todo dia e ficavam sem etiqueta).
+    let fila = clientes.slice();
+    for (let volta = 0; volta < 3 && fila.length; volta++) {
+      if (volta) { await new Promise(z => setTimeout(z, (volta === 1 ? 5 : 10) * 60 * 1000)); r.erros = 0; }
+      const falharam: typeof clientes = [];
+      for (const c of fila) {
+        try {
+          const x: any = await registrarNaFicha(c.phone, { tipo: 'etiqueta', nome: 'Clientes Processos ativos', motivo: 'Telefone na planilha de processos' + (c.name ? ' (' + c.name + ')' : '') + (c.processes.length ? ': ' + c.processes.slice(0, 2).join(', ') : '') });
+          if (!x) { r.erros++; falharam.push(c); }
+          else if (x.ignorado) r.ignoradosDesmarcadosAMao++;
+          else if (x.jaTinha) r.jaTinham++;
+          else if (x.ok) { r.aplicadas++; await new Promise(z => setTimeout(z, 2500)); } // etiqueta nova no WhatsApp: sem pressa
+          else { r.semWhatsApp++; await new Promise(z => setTimeout(z, 300)); }           // marcado no CRM; a etiqueta do WhatsApp fica para a próxima rodada
+          if (ehNome(c.name)) aprenderNome(c.phone, [c.name]);
+        } catch { r.erros++; falharam.push(c); }
+      }
+      if (falharam.length) console.log(`[cliente-ativo] ${falharam.length} falha(s) na tentativa ${volta + 1}: ${falharam.map(c => (c.name || '?') + ' ' + c.phone).join('; ')}`);
+      fila = falharam;
     }
     r.fim = Date.now(); ultimaMarcacao = r; marcando = false;
     console.log(`[cliente-ativo] planilha: ${r.total} cliente(s) | etiquetas novas ${r.aplicadas} | já tinham ${r.jaTinham} | sem WhatsApp agora ${r.semWhatsApp} | desmarcados à mão ${r.ignoradosDesmarcadosAMao} | erros ${r.erros}`);

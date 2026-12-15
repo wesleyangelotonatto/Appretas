@@ -571,7 +571,94 @@ async function main() {
     confere('frase no histórico = já encaminhado', enc.jaEncaminhou(telW, [{ role: 'iara', body: 'Boa noite! ' + enc.FRASE_EXIGE_WESLEY }]));
     enc.registrarEncaminhamento(telW);
     confere('uma vez por conversa', enc.jaEncaminhou(telW, []));
-    confere('depois do encaminhamento o prompt pede só a entrevista curta', /SÓ a próxima pergunta CURTA/.test(enc.BLOCO_JA_ENCAMINHADO) && /não pergunte dia e horário/i.test(enc.BLOCO_JA_ENCAMINHADO));
+    confere('depois do encaminhamento a entrevista segue as ★ e sem marcar ligação', /★ do ROTEIRO DO PRODUTO/.test(enc.BLOCO_JA_ENCAMINHADO) && /não pergunte dia e horário/i.test(enc.BLOCO_JA_ENCAMINHADO) && /OFERTA DE OUTROS SERVIÇOS/.test(enc.BLOCO_JA_ENCAMINHADO));
+  }
+
+  console.log('POP da entrevista (revisão do Dr. Wesley, 14/12)');
+  {
+    const vd = await import('../src/vendas/vendas');
+    confere('dívida no banco vira roteiro de dívida', vd.produtoPelaConversa('Tô devendo no Sicredi, não consigo pagar a parcela do trator') === 'revisao_de_cedulas_rurais');
+    confere('"cooperativa" e "prorrogação" também', vd.produtoPelaConversa('tenho uma dívida na cooperativa, queria a prorrogação') === 'revisao_de_cedulas_rurais');
+    confere('ficha "demorando", mas ele diz que negaram = Proagro negado', vd.produtoPelaConversa('o banco negou meu proagro') === 'proagro_negado');
+    confere('Proagro sem resposta = demorando', vd.produtoPelaConversa('meu proagro tá parado, sem resposta até agora') === 'proagro_demorando');
+    confere('anúncio de seguro, mas o banco negou o Proagro = Proagro', vd.produtoPelaConversa('não foi seguro não, foi o proagro que o banco negou') !== 'seguro_agricola_de_lavoura');
+    confere('seguro da máquina = seguro de máquinas', vd.produtoPelaConversa('o seguro do trator não pagou') === 'seguro_de_maquinas');
+    confere('só cumprimento não muda o produto', vd.produtoPelaConversa('Boa tarde') === null);
+    const pergs = ['★ O que plantou?', '★ Em qual banco?', 'Quanto foi o financiamento?'];
+    const r1 = vd.blocoRoteiro(pergs, {}, false);
+    confere('roteiro marca as ★', /1\. ★ O que plantou\?/.test(r1) && /3\. Quanto foi/.test(r1) && !/3\. ★/.test(r1));
+    const r2 = vd.blocoRoteiro(pergs, { '1': { resposta: 'soja' } }, true);
+    confere('conversa estruturada mostra só as ★ que faltam', /Em qual banco/.test(r2) && !/O que plantou/.test(r2) && !/Quanto foi/.test(r2));
+    confere('conversa estruturada sem ★ faltando = sem roteiro', vd.blocoRoteiro(pergs, { '1': { resposta: 'soja' }, '2': { resposta: 'BB' } }, true) === '');
+    confere('roteiro sem ★ (ainda não editado no CRM) trata todas como obrigatórias', /1\. O que plantou/.test(vd.blocoRoteiro(['O que plantou?'], {}, false)));
+    const remap = vd.respostasPorPergunta(['★ Já está vencida?', '★ Com qual banco?'], { '1': { pergunta: 'Qual banco?', resposta: 'Sicredi' }, '2': { pergunta: 'Com qual banco?', resposta: 'BB' } });
+    confere('resposta antiga vai pela pergunta, não pelo número', !remap['1'] && remap['2']?.resposta === 'BB');
+    const falt = vd.estrelasQueFaltam(pergs, {}, [2, 3, 9]);
+    confere('★ que faltam: só ★ válidas', falt.length === 1 && falt[0] === 'Em qual banco?');
+    confere('★ respondida na ficha não conta', vd.estrelasQueFaltam(pergs, { '2': { resposta: 'BB' } }, [2]).length === 0);
+    confere('pedir documento faltando ★ = vai para aprovação', vd.pulouEstrelas('Me manda a foto do contrato?', falt));
+    confere('perguntar a ★ = sai normal', !vd.pulouEstrelas('E foi em qual banco o financiamento?', falt));
+    confere('sem ★ faltando, pedir documento sai normal', !vd.pulouEstrelas('Me manda a foto do contrato?', []));
+    const b = vd.blocoOferta('05', false);
+    confere('oferta nas etapas do Dr. Wesley', ['02', '04', '05', '06', '09', '11', '12'].every(c => b.includes(c + ' ')) && /Não esquece de mim quando precisar/.test(b));
+    confere('oferta já feita na etapa = não repete', /JÁ OFERECIDO nesta etapa/.test(vd.blocoOferta('05', true)));
+    const telO = '5555900007777';
+    confere('oferta no histórico recente = já feita', vd.ofertaFeitaNaEtapa(telO, [{ role: 'iara', body: 'Aproveitando, fazemos também aposentadoria rural. Não esquece de mim quando precisar.' }], null) && vd.ofertaFeitaNaEtapa(telO, [{ role: 'iara', body: 'Não esquece de mim quando precisar.' }], 3));
+    confere('sem oferta = ainda não feita', !vd.ofertaFeitaNaEtapa(telO, [{ role: 'iara', body: 'E foi em qual safra?' }], 0));
+    confere('oferta junto com pergunta da entrevista continua travada', vd.juntouPerguntaComEncerramento('Fazemos também revisão de juros, conta com a gente. E o senhor planta o quê?'));
+  }
+
+  console.log('Leitura do caso antes de responder (15/12: Leandro, 19 99962-0759, Marcio, Camaquã)');
+  {
+    const ctx = await import('../src/responder/contexto');
+    const vd = await import('../src/vendas/vendas');
+    // Trava de safra: "26/26" (Marcio) e "23/24" contam; ano sozinho não é safra
+    const falta = (t: string) => vd.dadosEssenciaisQueFaltam('proagro_negado', t, null);
+    confere('safra "26/26" reconhecida (Marcio)', !falta('Custei na cultura de trigo. 26/26').includes('qual safra'));
+    confere('safra "23/24" reconhecida', !falta('soja 23/24 em 2024').includes('qual safra'));
+    confere('"safra de verão" reconhecida', !falta('soja da safra de verão de 2024').includes('qual safra'));
+    // Quem conduz: o Dr. Wesley falou por último antes da resposta do Leandro
+    const leandro = [
+      { role: 'wesley', body: 'pedi pra ele já' }, { role: 'wesley', body: 'mas até agora não me respondeu' },
+      { role: 'wesley', body: 'Bom diaa' }, { role: 'wesley', body: '[áudio do Dr. Wesley] O gerente te mandou alguma coisa?' },
+      { role: 'client', body: 'Bom dia, doutor, tudo bem? Não, pois sim, mas eu também pedi aquele mesmo dia que você pediu, e ele' },
+    ];
+    const q = ctx.quadroDaConversa(leandro);
+    confere('Leandro: conversa conduzida pelo Dr. Wesley', q.conduz === 'wesley' && /gerente/.test(q.respondendoA || ''));
+    confere('Leandro: o pedido à IA diz a que ele está respondendo', /próprio Dr\. Wesley/.test(ctx.blocoQuemConduz(leandro)) && /Bom diaa/.test(ctx.blocoQuemConduz(leandro)));
+    confere('sem fala do escritório, sem bloco', ctx.blocoQuemConduz([{ role: 'client', body: 'oi' }]) === '');
+    // Ritmo de robô, com mensagens reais dos registros
+    const cama = [{ role: 'iara', body: 'E foi em qual safra?' }, { role: 'client', body: 'Safra 2023/2024 em Camaquã' }];
+    confere('"Anotado, safra 2023/2024 em Camaquã." = eco', ctx.ritmoDeRobo('Anotado, safra 2023/2024 em Camaquã. Só pra completar: o financiamento da lavoura foi por qual banco?', cama).length > 0);
+    const cama2 = cama.concat([{ role: 'iara', body: 'Anotado, safra 2023/2024 em Camaquã. Só pra completar: o financiamento foi por qual banco?' }, { role: 'client', body: 'Caixa' }]);
+    confere('"Caixa, anotado." depois de outro "anotado" = robô', ctx.ritmoDeRobo('Caixa, anotado. E essa negativa foi só a carta de ciência de 26/06/2024?', cama2).length > 0);
+    confere('"Beleza, 2 de agosto de 2026, anotado." = eco', ctx.ritmoDeRobo('Beleza, 2 de agosto de 2026, anotado. E a cebola era plantio de muda ou de semente?', [{ role: 'client', body: 'foi 2 de agosto de 2026' }]).length > 0);
+    confere('"Certo, Mauro, milho do plantio de dezembro de 2025." = eco', ctx.ritmoDeRobo('Certo, Mauro, milho do plantio de dezembro de 2025. Obrigado.', [{ role: 'client', body: 'milho plantio de dezembro de 2025' }]).length > 0);
+    confere('direto à pergunta = natural', ctx.ritmoDeRobo('E o financiamento dessa lavoura foi por qual banco?', cama).length === 0);
+    confere('reação curta sem devolver o dado = natural', ctx.ritmoDeRobo('Constantina, boa terra de trigo. E o banco negou o Proagro quando, mais ou menos?', [{ role: 'client', body: 'Constantina/RS' }]).length === 0);
+    confere('"Entendi" depois de outra mensagem que abriu com "Entendi" = robô', ctx.ritmoDeRobo('Entendi. E isso foi em qual banco?', [{ role: 'iara', body: 'Entendi, Marcio, foi no trigo. E o problema foi com a seguradora?' }, { role: 'client', body: 'Cresol' }]).length > 0);
+    confere('uma confirmação de vez em quando passa', ctx.ritmoDeRobo('Entendi. E isso foi em qual banco?', [{ role: 'iara', body: 'E qual era a lavoura?' }, { role: 'client', body: 'soja' }]).length === 0);
+    // Esclarecimento: quem contou o caso não recebe a lista pronta
+    confere('só a frase do anúncio = não contou nada', !ctx.contatoContouAlgo(['Olá! Vi o anúncio sobre Proagro negado ou atrasado e quero entender o caso.']));
+    confere('áudio do carro = contou (19 99962-0759)', ctx.contatoContouAlgo(['Olá! Vi o anúncio sobre Proagro negado ou atrasado e quero entender o caso.', 'Eu emprestei meu nome, doutor, no banco Banespa, no banco Bradesco, para um rapaz tirar um automóvel']));
+    // Registro do que foi escrito lendo a conversa (com cumprimento e apresentação na frente)
+    ctx.registrarEscritoPeloContexto('5551998475482', 'Tranquilo, então vamos cobrar o gerente de novo por aqui.');
+    confere('texto escrito pela IA não passa de novo pela leitura', ctx.foiEscritoPeloContexto('555198475482', 'Bom dia, Leandro! Tranquilo, então vamos cobrar o gerente de novo por aqui.'));
+    confere('frase pronta passa pela leitura', !ctx.foiEscritoPeloContexto('555198475482', 'Opa, estamos aqui pra isso. Vou dar uma olhada com calma no que você mandou e te retorno. Combinado?'));
+    confere('JSON com texto depois é lido (revisor indisponível)', ctx.extrairJson('{"ok": true, "problemas": []}\nObservação: {nada}')?.ok === true);
+    // Mensagem que chega enquanto a Iara envia não é dada como "conversa do Wesley"
+    const telR = '5519999620759';
+    db.saveMessage(telR, 'client', 'Eu emprestei meu nome no Bradesco');
+    db.saveMessage(telR, 'client', 'ele foi preso e o carro também não');
+    db.saveMessage(telR, 'iara', 'Opa, acho que não peguei bem o que aconteceu.');
+    confere('Iara falou por último ≠ conversa do Dr. Wesley', !(db as any).wesleyFalouPorUltimo(telR));
+    db.saveMessage(telR, 'wesley', 'Boa tarde, me conta melhor');
+    confere('Dr. Wesley falou por último = conversa dele', (db as any).wesleyFalouPorUltimo(telR));
+    // Porta única: sem IA disponível, a frase pronta sai como está (único caso em que vale) e nada quebra
+    const send = await import('../src/responder/send');
+    const antes = enviados.length;
+    const r = await send.sendMessage(telR, 'Recebi aqui, já retorno.', { rotulo: 'teste' });
+    confere('leitura do caso indisponível: texto pronto mantido e enviado', (r.status === 'enviado' || r.status === 'na_fila') && enviados.length === antes + 1 && r.texto === 'Recebi aqui, já retorno.', r);
   }
 
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
