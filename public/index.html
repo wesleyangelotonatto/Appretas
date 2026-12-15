@@ -735,44 +735,37 @@
     const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
     if (m < 60) return m + ' min'; const h = Math.round(m / 60); if (h < 48) return h + 'h'; return Math.round(h / 24) + ' dias';
   }
+  // Revisão do Dr. Wesley (15/12): menos tags e ligadas ao caso. No máximo 4:
+  // temperatura · assunto do caso · cultura e safra · de quem depende o próximo passo.
   function tagsDaSituacao(s, crm) {
     const t = [], add = (txt, cor, dica) => t.push(`<span class="tag-sit" style="color:${cor};border-color:${cor}" title="${escHtml(dica || '')}">${escHtml(txt)}</span>`);
-    const st = (crm && crm.situacao) || {};
+    const st = (crm && crm.situacao) || {}, caso = st.caso || {};
     // 1. Temperatura: a do CRM (etapa + última resposta); sem CRM, só pela última resposta
     let temp = st.temperatura || null;
     if (!temp && s.ultimaDoCliente) { const d = Date.now() - s.ultimaDoCliente; temp = d <= 48 * 3600000 && s.arquivosDoCliente ? 'quente' : d <= 7 * 86400000 ? 'morno' : 'frio'; }
     if (!temp && !s.clienteEscreveu) temp = 'frio';
     if (temp) add(temp === 'quente' ? '🔥 quente' : temp, COR_TAG[temp], { quente: 'Respondeu nas últimas 48h e está em etapa avançada ou mandou documento', morno: 'Respondeu nos últimos 7 dias', frio: 'Não responde há mais de 7 dias (ou nunca respondeu)' }[temp]);
-    // 2. Assunto: o produto do CRM manda; sem produto, o que o cliente falou na conversa
+    // 2. Assunto: o caso lido na ficha manda; depois o produto do CRM; por último o que o cliente escreveu
     const prod = crm && crm.produto && ASSUNTO_PRODUTO[crm.produto];
-    if (prod) add(prod, COR_TAG.azul, 'Produto marcado no CRM');
-    else (s.assuntos || []).slice(0, 2).forEach(a => add(a, COR_TAG.azul, 'Assunto pelo que o cliente escreveu (ainda sem produto no CRM)'));
-    // 3. Conversa: quem falou por último
-    if (s.ultima && s.ultima.quem === 'cliente') {
-      add('respondeu', COR_TAG.verde, 'A última mensagem é do cliente (' + haQuanto(s.ultima.em) + ' atrás)');
-      if (Date.now() - s.ultima.em > 3600000 && !s.rascunhos && s.status !== 'takeover') add('esperando resposta há ' + haQuanto(s.ultima.em), COR_TAG.laranja, 'O cliente escreveu e ninguém respondeu ainda');
-    } else if (s.ultima && !s.clienteEscreveu) add('nunca respondeu', COR_TAG.cinza, 'O cliente ainda não escreveu nada');
-    else if (s.ultima) {
-      const d = Date.now() - s.ultima.em;
-      if (d >= 12 * 3600000) add('sem resposta há ' + haQuanto(s.ultima.em), COR_TAG.cinza, 'A última mensagem é do escritório e o cliente não respondeu');
-      else add('aguardando o cliente', COR_TAG.cinza, 'O escritório respondeu há ' + haQuanto(s.ultima.em));
-    }
-    // 4. Origem
-    if (s.anuncio) add('anúncio', COR_TAG.roxo, 'Chegou por clique no anúncio');
-    if (st.indicacao) add('indicação', COR_TAG.roxo, 'Veio por indicação');
-    if (s.potencial) add('produtor rural', COR_TAG.verde, 'A Iara identificou como produtor rural com problema');
-    // 5. Andamento
-    if (s.anuncio && s.anuncio.status === 'ativo') add('follow-up ' + s.anuncio.toques + '/5', COR_TAG.cinza, 'Toques do follow-up de anúncio já enviados');
-    if ((st.docs || 0) + (s.arquivosDoCliente || 0) > 0) add('mandou documentos', COR_TAG.verde, 'O cliente já enviou arquivo ou foto');
-    if (st.agendado) add('ligação ' + new Date(st.agendado).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + new Date(st.agendado).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), COR_TAG.verde, 'Atendimento marcado na agenda');
-    if (st.atrasado) add('parado há ' + st.diasNaEtapa + ' dias', COR_TAG.laranja, 'Está na mesma etapa além do prazo');
-    const tar = st.tarefas || [];
-    if (tar.some(x => /exige o dr/i.test(x))) add('exige o Dr. Wesley', COR_TAG.laranja, tar.join(' · '));
-    else if (tar.length) add(tar.length === 1 ? '1 tarefa' : tar.length + ' tarefas', COR_TAG.laranja, tar.join(' · '));
-    // 6. Iara
-    if (s.rascunhos) add('rascunho para aprovar', COR_TAG.laranja, 'A Iara deixou resposta esperando a sua aprovação');
+    if (caso.assunto) add(caso.assunto, COR_TAG.azul, 'Caso lido na ficha' + (prod && prod !== caso.assunto ? ' (no CRM o produto está como "' + prod + '")' : ''));
+    else if (prod) add(prod, COR_TAG.azul, 'Produto marcado no CRM');
+    else if ((s.assuntos || [])[0]) add(s.assuntos[0], COR_TAG.azul, 'Pelo que o cliente escreveu (ficha ainda sem o caso)');
+    // 3. Cultura e safra do caso
+    const cs = [caso.cultura, caso.safra].filter(Boolean).join(' ');
+    if (cs) add(cs, COR_TAG.verde, 'Cultura e safra do caso (ficha)');
+    // 4. Uma tag só para o andamento: de quem depende o próximo passo
+    const parado = st.atrasado ? ' (parado há ' + st.diasNaEtapa + ' dias)' : '';
+    const ag = caso.aguardando, tar = st.tarefas || [];
+    if (s.rascunhos) add('aguarda sua aprovação', COR_TAG.laranja, 'A Iara deixou resposta esperando a sua aprovação');
+    else if (ag && ag.quem === 'terceiro') add('aguarda terceiro' + (ag.oque ? ': ' + ag.oque : ''), COR_TAG.cinza, 'O próximo passo depende de outra parte' + parado);
+    else if (ag && ag.quem === 'cliente') add('aguarda cliente' + (ag.oque ? ': ' + ag.oque : ''), COR_TAG.cinza, 'O próximo passo depende do cliente' + parado);
+    else if (ag && ag.quem === 'escritorio') add('aguarda o escritório' + (ag.oque ? ': ' + ag.oque : ''), COR_TAG.laranja, 'O próximo passo é nosso' + parado);
+    else if (tar.some(x => /exige o dr/i.test(x))) add('exige o Dr. Wesley', COR_TAG.laranja, tar.join(' · '));
+    else if (s.ultima && s.ultima.quem === 'cliente' && Date.now() - s.ultima.em > 3600000 && s.status !== 'takeover') add('esperando resposta há ' + haQuanto(s.ultima.em), COR_TAG.laranja, 'O cliente escreveu e ninguém respondeu ainda');
+    else if (s.ultima && s.ultima.quem === 'cliente') add('respondeu', COR_TAG.verde, 'A última mensagem é do cliente (' + haQuanto(s.ultima.em) + ' atrás)');
+    else if (s.ultima && !s.clienteEscreveu) add('nunca respondeu' + (s.anuncio && s.anuncio.status === 'ativo' && s.anuncio.toques ? ' · follow-up ' + s.anuncio.toques + '/5' : ''), COR_TAG.cinza, 'O cliente ainda não escreveu nada');
+    else if (s.ultima && Date.now() - s.ultima.em >= 12 * 3600000) add('sem resposta há ' + haQuanto(s.ultima.em), COR_TAG.cinza, 'A última mensagem é do escritório e o cliente não respondeu');
     if (s.status === 'pausado') add('Iara pausada', COR_TAG.cinza, 'A Iara não responde este contato');
-    if (crm && crm.clienteAtivo) add('cliente ativo', COR_TAG.verde, 'Cliente com processo ativo');
     return t.join('');
   }
   async function renderTags() {
