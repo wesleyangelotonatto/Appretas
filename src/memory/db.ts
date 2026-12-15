@@ -797,6 +797,14 @@ export function wesleyFoiOUltimoAResponder(phone: string): boolean {
   return row?.role === 'wesley' || row?.role === 'iara';
 }
 
+// A última mensagem da conversa, de qualquer lado, foi do Dr. Wesley (15/12). Diferente de wesleyFoiOUltimoAResponder,
+// que também conta a Iara: usada na hora de responder a janela, para não deixar sem resposta o que o cliente mandou
+// enquanto a Iara enviava a resposta anterior.
+export function wesleyFalouPorUltimo(phone: string): boolean {
+  const row = getDb().prepare(`SELECT role FROM messages WHERE phone = ? ORDER BY created_at DESC, id DESC LIMIT 1`).get(phone) as { role: string } | undefined;
+  return row?.role === 'wesley';
+}
+
 // Reivindica o aviso de ausência do dia de forma ATÔMICA: retorna true só para a
 // primeira chamada do dia para esse telefone. Duas mensagens do mesmo contato
 // chegando juntas (ex.: duas fotos no mesmo segundo) passavam as duas pela

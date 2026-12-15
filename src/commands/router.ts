@@ -122,7 +122,7 @@ commandRouter.post('/approve/:id', async (req: Request, res: Response) => {
     }
 
     // Aprovado com o Atendimento pausado (confirmado acima): sai como ação do Dr. Wesley, que a pausa não segura
-    const r = await sendMessage(phone, draft, forcarPausa && sistemaPausado() ? { interno: true, rotulo: 'rascunho aprovado' } : { rotulo: 'rascunho aprovado' });
+    const r = await sendMessage(phone, draft, forcarPausa && sistemaPausado() ? { interno: true, rotulo: 'rascunho aprovado' } : { rotulo: 'rascunho aprovado', contexto: 'literal' });
     if (r.status !== 'enviado' && r.status !== 'na_fila') {
       // Não saiu: o rascunho fica na fila e nada entra na conversa como se tivesse sido enviado
       return res.status(502).json({ ok: false, status: r.status, error: 'A mensagem não saiu (' + r.status + '). O rascunho continua na fila.' });
@@ -231,7 +231,7 @@ commandRouter.post('/avisos/:id/aprovar', async (req: Request, res: Response) =>
     if (sistemaPausado() && !modoCalibragem() && !forcarAviso) {
       return res.status(409).json({ error: 'O Atendimento está Pausado: nenhuma mensagem automática sai para clientes.', podeForcar: true });
     }
-    const rAviso = await sendMessage(destino, texto, forcarAviso && sistemaPausado() ? { interno: true, rotulo: 'aviso aprovado' } : { rotulo: 'aviso aprovado' });
+    const rAviso = await sendMessage(destino, texto, forcarAviso && sistemaPausado() ? { interno: true, rotulo: 'aviso aprovado' } : { rotulo: 'aviso aprovado', contexto: 'literal' });
     if (rAviso.status === 'bloqueado' || rAviso.status === 'duplicado') {
       return res.status(502).json({ error: 'O aviso não saiu (' + rAviso.status + '). Continua na fila.' });
     }
@@ -676,7 +676,7 @@ async function executeCommand(parsed: any, io: any): Promise<any> {
     case 'send_message': {
       // Ordem do Dr. Wesley pelo painel: só entra na conversa se de fato saiu (com o Atendimento pausado
       // a mensagem era descartada e mesmo assim aparecia como enviada — revisão de 09/12)
-      const r = await sendMessage(params.phone, params.message);
+      const r = await sendMessage(params.phone, params.message, { rotulo: 'ordem do Dr. Wesley', contexto: 'literal' });
       if (r.status !== 'enviado' && r.status !== 'na_fila') return { sent: false, status: r.status };
       saveMessage(params.phone, 'iara', params.message);
       io?.emit('message', { phone: params.phone, role: 'iara', body: params.message, timestamp: Date.now() });

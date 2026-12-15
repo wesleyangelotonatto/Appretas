@@ -1,11 +1,11 @@
 import { criarMensagem } from '../ia';
 import { io as getIo } from '../server';
-import { acumularNaJanela, devolverParaJanela, janelasVencidas, removerJanela, getSession, upsertSession, saveMessage, isBlacklisted, getContactInstruction, cancelFollowUpsOnReply, getSetting, setSetting, getHistory, jaEnviouTipo, registrarTipoEnviado, getAusenciaNotice, marcarAusenciaPendente, reivindicarAusencia, liberarAusencia, houveRespostaDeWesley, wesleyFoiOUltimoAResponder, temHistoricoAnterior } from '../memory/db';
+import { acumularNaJanela, devolverParaJanela, janelasVencidas, removerJanela, getSession, upsertSession, saveMessage, isBlacklisted, getContactInstruction, cancelFollowUpsOnReply, getSetting, setSetting, getHistory, jaEnviouTipo, registrarTipoEnviado, getAusenciaNotice, marcarAusenciaPendente, reivindicarAusencia, liberarAusencia, houveRespostaDeWesley, wesleyFoiOUltimoAResponder, wesleyFalouPorUltimo, temHistoricoAnterior } from '../memory/db';
 import { classifyContact, ClassificationType } from '../classifier/groq';
 import { lookupSheets } from '../lookup/sheets';
 import { lookupTrello } from '../lookup/trello';
 import { draftResponse, MARCA_INCOMPLETO } from '../responder/claude';
-import { sendMessage, createNote, sistemaPausado, modoCalibragem } from '../responder/send';
+import { sendMessage, createNote, sistemaPausado, modoCalibragem, type OpcoesEnvio } from '../responder/send';
 import { savePendingApproval, substituirRascunhosDeVendas } from '../memory/db';
 import { consultarDjen } from '../integrations/djen';
 import { buscarCardTrello, buscarCardPorNomes, criarCardLead } from '../integrations/trello';
@@ -22,7 +22,7 @@ import { texto, MSG_ASSISTENTE_VIRTUAL_PADRAO } from '../textos/textos';
 import { contemDaLista } from '../config/ajustes';
 import { pedidoDeDescadastro, descadastrar, descadastrado } from '../vendas/disparo';
 import { lerArquivo, textoDoAnexo } from './leitorDeArquivo';
-import { posicaoVendas, posicaoParaLead, secretariaLigada, ehDaFuncaoVendas, redigirVendas, revisar, atualizarPerfilENota, pulouEssenciais, pulouEstrelas, juntouPerguntaComEncerramento } from '../vendas/vendas';
+import { posicaoVendas, posicaoParaLead, secretariaLigada, ehDaFuncaoVendas, redigirVendas, revisar, reescreverPorAvisos, atualizarPerfilENota, pulouEssenciais, pulouEstrelas, juntouPerguntaComEncerramento } from '../vendas/vendas';
 import { fichaDoCRM, registrarNaFicha , enviarTranscricaoAoCRM } from '../integrations/crm';
 import { ehSoCumprimento, saudacaoInicialOuFinal } from './saudacao';
 
@@ -380,7 +380,7 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
       const conf = pedidoSair === 'exclusao'
         ? 'Tudo certo, registrei o seu pedido. Não vou mais mandar mensagens automáticas, e o Dr. Wesley vai cuidar da exclusão dos seus dados. Se precisar de algo, é só chamar aqui.'
         : 'Tudo certo, não vou mais mandar mensagens automáticas. Se precisar de algo, é só chamar aqui que eu atendo.';
-      await sendMessage(phone, conf, { rotulo: 'confirmação de descadastro' });
+      await sendMessage(phone, conf, { rotulo: 'confirmação de descadastro', contexto: 'literal' });
       saveMessage(phone, 'iara', conf);
       return;
     }
@@ -419,7 +419,9 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     // Arquivo (foto, vídeo, documento): espera pelo menos SEGUNDOS_ARQUIVO de silêncio, para responder uma vez
     // pelo lote inteiro (caso de 10/12: com 6 s saíram "Recebi tudo", "Recebi esse vídeo", "Recebi essas também").
     const ehArquivo = ['document', 'image', 'video'].includes(String(messageType));
-    agendarResposta(phone, textBody, io, waName, minutosEsperaJanela, ehArquivo ? JANELA_MIN_ARQUIVO : 0);
+    const ehAudio = ['audio', 'ptt'].includes(String(messageType));
+    if (ehAudio) setSetting('ultimo_audio_em:' + phone.replace(/\D/g, ''), String(Date.now()));
+    agendarResposta(phone, textBody, io, waName, minutosEsperaJanela, ehArquivo ? JANELA_MIN_ARQUIVO : ehAudio ? JANELA_MIN_AUDIO : 0);
 
   } catch (err) {
     console.error('[orchestrator] erro ao processar mensagem:', err);
@@ -441,6 +443,11 @@ const JANELA_MIN_EM_ANDAMENTO  = parseInt(process.env.MINUTOS_AGRUPAMENTO_ATIVO 
 // 60 s. A Iara espera 90 s sem nenhum arquivo novo e responde uma vez só pelo lote.
 const SEGUNDOS_ARQUIVO = parseInt(process.env.SEGUNDOS_AGRUPAMENTO_ARQUIVO || '') || 90;
 const JANELA_MIN_ARQUIVO = SEGUNDOS_ARQUIVO / 60;
+// Áudios (caso 5519999620759, 15/12): quem manda áudio costuma mandar vários, e gravar o seguinte leva mais que os
+// 6 s do lead. Com 6 s a Iara respondeu no meio da história (5 áudios em 2 minutos, 2 respostas no meio). Depois de
+// um áudio ela espera SEGUNDOS_AUDIO de silêncio; cada áudio novo recomeça a contagem, e a resposta é uma só.
+const SEGUNDOS_AUDIO = parseInt(process.env.SEGUNDOS_AGRUPAMENTO_AUDIO || '') || 40;
+const JANELA_MIN_AUDIO = SEGUNDOS_AUDIO / 60;
 
 function agendarResposta(phone: string, texto: string, _io: any, waName?: string, minutosEspera?: number, minimoArquivo = 0) {
   const mins = Math.max(minutosEspera ?? JANELA_MIN_PRIMEIRO_HOJE, minimoArquivo);
@@ -516,7 +523,7 @@ export function mensagemIlegivel(phone: string, waName: string | undefined, io: 
         // Vendas em Treino: a abordagem vai para aprovação, não sai direto (revisão de 09/12)
         const soAprovar = posicaoParaLead(phone, null) !== 'ligada';
         if (!soAprovar) rec.marcarAberturaDeLead(phone);
-        await deliverOrQueue(phone, rec.recepcaoLeadDeAnuncio(waName), JSON.stringify({ funcao: 'vendas', modo: soAprovar ? 'treino' : 'ligada', regra: 'abordagem de lead (mensagem inicial ilegível)' }), io, waName, soAprovar);
+        await deliverOrQueue(phone, rec.recepcaoLeadDeAnuncio(waName), JSON.stringify({ funcao: 'vendas', modo: soAprovar ? 'treino' : 'ligada', regra: 'abordagem de lead (mensagem inicial ilegível)' }), io, waName, soAprovar, { contexto: 'literal' });
         registrarTipoEnviado(phone, 'saudacao');
         console.log(`[orchestrator] mensagem ilegível de LEAD DE ANÚNCIO (${phone}): abordagem de lead enviada`);
         return;
@@ -615,7 +622,10 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     // "a conversa é dele", que existe para a Iara não entrar sozinha onde ele está atendendo.
     const ordemDeResponder = Date.now() - Number(getSetting('responder_agora:' + phone.replace(/\D/g, '')) || 0) < 10 * 60000;
     if (ordemDeResponder) setSetting('responder_agora:' + phone.replace(/\D/g, ''), null);
-    if (!calibrando && !ordemDeResponder && (wesleyFoiOUltimoAResponder(phone) || houveRespostaDeWesley(MINUTOS_ATIVIDADE_WESLEY, phone))) {
+    // Caso 5519999620759 (15/12): aqui valia "a última mensagem é da Iara" como "a conversa é do Wesley". O áudio que
+    // chegou 3 s antes do envio da Iara ficou sem nenhuma ação. Agora só o Dr. Wesley ter falado por último (ou nos
+    // últimos 90 min) segura a Iara; se a Iara falou por último, ela lê a conversa e responde só o que ainda não respondeu.
+    if (!calibrando && !ordemDeResponder && (wesleyFalouPorUltimo(phone) || houveRespostaDeWesley(MINUTOS_ATIVIDADE_WESLEY, phone))) {
       console.log(`[orchestrator] janela expirou mas Wesley é o dono de ${phone} — nenhuma ação`);
       return;
     }
@@ -813,7 +823,8 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
 
     // 12. Detecta recusa à secretária / pedido para falar com advogado
     const recusaSecretaria = /(não\s+quero|recuso|não\s+aceito).*(secretár|robô|bot|ia\b|inteligência)/i.test(textBody);
-    const pedidoAdvogado = /(falar|fala|quero|preciso|chama|passa).*(advogado|doutor|dr\.?|wesley)/i.test(textBody);
+    // "dr" casava dentro de outras palavras ("quadro", "pedra"); agora só a palavra inteira (15/12)
+    const pedidoAdvogado = /(falar|fala|quero|preciso|chama|passa)\b.*\b(advogado|doutor|dr\.?|wesley)\b/i.test(textBody);
 
     if (recusaSecretaria || pedidoAdvogado) {
       const msgResposta = recusaSecretaria ? MSG_RECUSA_SECRETARIA(genero) : texto('fixa.pedir_advogado', MSG_PEDIR_ADVOGADO);
@@ -843,7 +854,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     const pedidoPix = PEDIDO_PIX.test(textBody) || contemDaLista('pix', textBody);
     const pedidoEmail = !pedidoPix && (PEDIDO_EMAIL.test(textBody) || contemDaLista('email', textBody));
     if (pedidoPix || pedidoEmail) {
-      await deliverOrQueue(phone, pedidoPix ? texto('fixa.pix', MSG_PIX) : texto('fixa.email', MSG_EMAIL), pedidoPix ? 'pedido_pix' : 'pedido_email', io, contact?.name, leadSoComAprovacao);
+      await deliverOrQueue(phone, pedidoPix ? texto('fixa.pix', MSG_PIX) : texto('fixa.email', MSG_EMAIL), pedidoPix ? 'pedido_pix' : 'pedido_email', io, contact?.name, leadSoComAprovacao, { contexto: 'literal' });
       return;
     }
 
@@ -892,6 +903,8 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     const generoFinal: Genero = await detectarGeneroComIA(phone, textBody, displayName, session?.genero);
 
     let draft = '';
+    // Texto fixo da Secretária (não escrito lendo a conversa): passa pela leitura do caso no envio (15/12)
+    let draftFixo = false;
     let context = '';
 
     // Função Vendas (4.4): leads seguem o funil com o POP do produto e a ficha do CRM.
@@ -928,20 +941,29 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           setSetting('lead_sem_cabecalho:' + phone.replace(/\D/g, ''), '1');
           recA.marcarAberturaDeLead(phone); // marca ANTES de enviar: nunca sai duas vezes
           const abertura = recA.recepcaoLead(generoFinal, displayName, ficha?.produto || ficha?.origem || null);
-          await deliverOrQueue(phone, abertura, JSON.stringify({ funcao: 'vendas', modo: posVendas, regra: 'abertura de lead' }), io, displayName);
+          await deliverOrQueue(phone, abertura, JSON.stringify({ funcao: 'vendas', modo: posVendas, regra: 'abertura de lead' }), io, displayName, false, { contexto: 'literal', rotulo: 'abertura de lead (triagem leu a 1ª mensagem)' });
           aberturaJaEnviada = true;
         }
         const rv0 = await redigirVendas(phone, textBody, historicoConversa, generoFinal);
         const rv = rv0 ? await revisar(rv0, historicoConversa.concat([{ role: 'client', body: textBody }]), ficha?.etapa?.codigo || null) : null;
         if (rv) {
           posVendas = posicaoParaLead(phone, rv.produto);
+          // Leitura do caso (15/12): quem conduz a conversa e a que o cliente está respondendo
+          const histComCliente = historicoConversa.concat([{ role: 'client', body: textBody }]);
+          const ctxMod = await import('../responder/contexto');
+          const quadro = ctxMod.quadroDaConversa(histComCliente);
           // Regra do Dr. Wesley de 14/12 (caso Leonir): quando a Iara não entendeu de que caso se trata, em vez de
           // mandar o rascunho em dúvida para a fila ela diz que não entendeu e pergunta com o texto dele (uma vez por
           // conversa). Assunto sensível continua indo para ele.
           if (!aberturaJaEnviada && rv.assuntoIndefinido && !rv.revisao?.sensivel && !rv.silencio) {
             const esp = await import('../vendas/esperaAprovacao');
             if (semAbertura && esp.podeEsclarecer(phone, historicoConversa)) {
-              rv.mensagem = esp.PERGUNTA_ESCLARECIMENTO;
+              // Caso 5519999620759 (15/12): ele tinha acabado de explicar (carro financiado no nome dele) e recebeu a lista
+              // Proagro/seguro/dívida/juros. A frase pronta só vale para quem não contou nada; quem contou recebe a
+              // pergunta de esclarecimento que a Iara escreveu em cima do que ele disse.
+              const ultimoEscritorio = histComCliente.map(m => m.role).lastIndexOf('iara') > histComCliente.map(m => m.role).lastIndexOf('wesley') ? histComCliente.map(m => m.role).lastIndexOf('iara') : histComCliente.map(m => m.role).lastIndexOf('wesley');
+              const contou = ctxMod.contatoContouAlgo(histComCliente.slice(Math.max(0, ultimoEscritorio - 6)).filter(m => m.role === 'client').map(m => m.body));
+              if (!contou || !rv.mensagem.trim()) rv.mensagem = esp.PERGUNTA_ESCLARECIMENTO;
               rv.certeza = 'alta'; rv.incompleto = false; rv.faltamEssenciais = []; rv.faltamEstrelas = [];
               if (rv.revisao) { rv.revisao.graves = []; rv.revisao.repetida = false; }
               rv.regra = 'pergunta de esclarecimento (14/12)';
@@ -953,7 +975,9 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           // mensagem e sem assunto sensível: sai a frase dele + a pergunta da cidade; a análise fica na fila e no CRM.
           const encMod = await import('../vendas/encaminhar');
           const encaminhar = !aberturaJaEnviada && !!semAbertura && !!rv.exigeWesley && rv.regra !== 'pergunta de esclarecimento (14/12)'
-            && !rv.revisao?.sensivel && !rv.silencio && !encMod.jaEncaminhou(phone, historicoConversa);
+            && !rv.revisao?.sensivel && !rv.silencio && !encMod.jaEncaminhou(phone, historicoConversa)
+            // Conversa que o próprio Dr. Wesley está conduzindo (caso Leandro, 15/12): "vou pedir pra ele entrar em contato" não cabe
+            && quadro.conduz !== 'wesley';
           const ctxVendas = JSON.stringify({
             funcao: 'vendas', modo: posVendas, produto: rv.produto, etapaAtual: ficha?.etapa?.codigo || null,
             etapaSugerida: rv.etapaSugerida, proximoPasso: rv.proximoPasso, regra: rv.regra, mensagemCliente: textBody.slice(0, 500),
@@ -968,6 +992,23 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           // Regra do Dr. Wesley (09/12): com Vendas ligada, só vai para aprovação o que a Iara não tem certeza
           // elevada (não entendeu, ficou em dúvida, fala do conteúdo de documento, assunto sensível, erro que o
           // revisor não resolve). O resto sai direto, sem rascunho. Em Treino tudo continua indo para aprovação.
+          // Travas viram aviso (15/12): o que a conferência do código aponta faz a Iara reler a conversa e reescrever uma
+          // vez, em vez de a resposta dela ir para a fila e o lead receber uma frase pronta sorteada (casos Leandro e Marcio)
+          if (!aberturaJaEnviada && semAbertura && !rv.silencio && !encaminhar && rv.regra !== 'pergunta de esclarecimento (14/12)') {
+            const avisos: string[] = [];
+            if (pulouEssenciais(rv.mensagem, rv.faltamEssenciais)) avisos.push('a mensagem pede documento ou ligação, mas pela leitura automática ainda falta perguntar: ' + (rv.faltamEssenciais || []).join(', '));
+            else if (pulouEstrelas(rv.mensagem, rv.faltamEstrelas)) avisos.push('a mensagem pede documento ou ligação, mas falta pergunta obrigatória do roteiro: ' + (rv.faltamEstrelas || []).join('; '));
+            if (rv.revisao?.avisoRevisor) avisos.push(rv.revisao.avisoRevisor + ': diga só o que é novo');
+            avisos.push(...ctxMod.ritmoDeRobo(rv.mensagem, histComCliente));
+            if (avisos.length) {
+              const nova = await reescreverPorAvisos(rv, histComCliente, avisos);
+              if (nova) {
+                console.log(`[vendas] ${phone}: reescrita depois da conferência (${avisos.join(' | ').slice(0, 300)})`);
+                rv.mensagem = nova;
+                if (rv.revisao) rv.revisao.avisoRevisor = null;
+              }
+            }
+          }
           const motivosIncerteza: string[] = [];
           if (rv.incompleto) motivosIncerteza.push('rascunho incompleto');
           if (rv.certeza !== 'alta') motivosIncerteza.push('Iara sem certeza: ' + (rv.motivoCerteza || '?'));
@@ -1019,9 +1060,14 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
                 const porLinha = await (await import('../config/linhas')).exigeAprovacaoPorLinha(phone).catch(() => true);
                 if (!porLinha && esp.podeMandarEspera(phone)) {
                   const motivo = motivosIncerteza.join('; ');
-                  const veioAudio = /[aá]udio|transcri/i.test(motivo);
-                  const tipo = esp.tipoDeEspera(textBody, motivo, veioAudio);
-                  const frase = esp.fraseDeEspera(phone, tipo, veioAudio, textBody);
+                  // Áudio: pelo tipo da mensagem que chegou (antes procurava a palavra "áudio" no motivo da trava)
+                  const veioAudio = Date.now() - Number(getSetting('ultimo_audio_em:' + phone.replace(/\D/g, '')) || 0) < 10 * 60000;
+                  // Regra de 15/12: a espera é escrita pela Iara lendo a conversa. A frase pronta dele só quando ela não
+                  // veio; e mesmo aí passa pela leitura do caso no envio, que adapta ou segura.
+                  const daConversa = rv.mensagemEspera && !ctxMod.ritmoDeRobo(rv.mensagemEspera, histComCliente).length ? rv.mensagemEspera : null;
+                  const tipo = daConversa ? 'pelo contexto' : esp.tipoDeEspera(textBody, motivo, veioAudio);
+                  const frase = daConversa || esp.fraseDeEspera(phone, tipo as any, veioAudio, textBody);
+                  if (daConversa) ctxMod.registrarEscritoPeloContexto(phone, daConversa);
                   const fraseComDia = recLead.comAberturaDoDia(phone, frase, displayName, { lead: true });
                   const saiu = await deliverOrQueue(phone, fraseComDia, JSON.stringify({ funcao: 'vendas', modo: posVendas, regra: 'frase de espera (' + tipo + ')' }), io, displayName);
                   if (saiu) {
@@ -1040,7 +1086,10 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
             io?.emit('pending_approval', { id, phone, draft: rascunhoDaFila, context: ctxFila, timestamp: Date.now(), nome: displayName, tipo_contato: 'LEAD (Vendas)' });
             console.log(`[vendas] rascunho para aprovação (${posVendas === 'treino' ? 'treino' : motivosIncerteza.join('; ')}) — ${phone} (${rv.produto || 'produto ?'} · ${rv.regra || '-'})`);
           } else {
-            await deliverOrQueue(phone, msgLead, ctxVendas, io, displayName);
+            if (!primeiraAoLead) ctxMod.registrarEscritoPeloContexto(phone, rv.mensagem);
+            // Abertura de lead novo: texto fixo dele, já decidido pela triagem que leu a 1ª mensagem (regra de 08/12)
+            const saiuLead = await deliverOrQueue(phone, msgLead, ctxVendas, io, displayName, false, primeiraAoLead ? { contexto: 'literal', rotulo: 'abertura de lead' } : {});
+            if (saiuLead && quadro.conduz === 'wesley') io?.emit('alert', { phone, type: 'continuidade_wesley', message: `A Iara respondeu ${displayName} na conversa que o senhor estava conduzindo: "${rv.mensagem.slice(0, 160)}"`, priority: 'normal' });
           }
           return;
         }
@@ -1100,7 +1149,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
               console.log(`[orchestrator] ${phone} — pedido de dados do caso já foi feito, não repete`);
               break;
             }
-            draft = MSG_PEDIR_DADOS_PROCESSO(temNome);
+            draft = MSG_PEDIR_DADOS_PROCESSO(temNome); draftFixo = true;
             context = 'pedido_dados_processo';
             registrarTipoEnviado(phone, 'pedido_dados_caso');
             break;
@@ -1166,7 +1215,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
             console.log(`[orchestrator] ${phone} — aviso de cunho pessoal já foi dado, não repete`);
             break;
           }
-          draft = texto('fixa.amigo', MSG_AMIGO);
+          draft = texto('fixa.amigo', MSG_AMIGO); draftFixo = true;
           registrarTipoEnviado(phone, 'amigo_pessoal');
           io?.emit('alert', { phone, type: 'amigo', message: `Mensagem pessoal de ${contact?.name || phone}`, priority: 'low' });
           break;
@@ -1199,7 +1248,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
             context = JSON.stringify({ contact, intent: classification.intent, trelloPorNome, customInstruction });
             draft = await draftResponse('DESCONHECIDO', textBody, context, generoFinal, historicoConversa);
           } else {
-            draft = (await import('../recepcao')).recepcaoGeral(generoFinal, false, displayName);
+            draft = (await import('../recepcao')).recepcaoGeral(generoFinal, false, displayName); draftFixo = true;
           }
           io?.emit('alert', { phone, type: 'desconhecido', message: `Contato desconhecido: ${phone}` });
         }
@@ -1215,6 +1264,16 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     }
     if (draft) {
       draft = aplicarGlossario(draft);
+      // Conferência de ritmo de robô (15/12): "Certo", "Anotado" em toda mensagem e devolver o que o cliente disse
+      if (!draftFixo) {
+        const ctxMod = await import('../responder/contexto');
+        const robo = ctxMod.ritmoDeRobo(draft, historicoConversa.concat([{ role: 'client', body: textBody }]));
+        if (robo.length) {
+          const natural = await ctxMod.reescreverNatural(draft, historicoConversa.concat([{ role: 'client', body: textBody }]), robo);
+          if (natural) { console.log(`[orchestrator] ${phone}: ritmo de robô corrigido (${robo.join('; ')})`); draft = aplicarGlossario(natural); }
+        }
+        ctxMod.registrarEscritoPeloContexto(phone, draft);
+      }
       // Primeira resposta do dia a este contato: cumprimenta pelo período e se apresenta antes do recado
       draft = (await import('../recepcao')).comAberturaDoDia(phone, draft, contact?.name || displayName || session?.name);
       // Re-checa Wesley logo antes de enviar: ele pode ter respondido enquanto a IA processava
@@ -1250,11 +1309,11 @@ export async function encaminharAoWesley(phone: string, genero: Genero, displayN
     const id = savePendingApproval(phone, enc.FRASE_EXIGE_WESLEY + '\n\n' + cidade, ctx);
     io?.emit('pending_approval', { id, phone, draft: enc.FRASE_EXIGE_WESLEY + '\n\n' + cidade, context: ctx, timestamp: Date.now(), nome: displayName, tipo_contato: 'LEAD (Vendas)' });
   } else {
-    saiu = await deliverOrQueue(phone, recLead.comAberturaDoDia(phone, enc.FRASE_EXIGE_WESLEY, displayName, { lead: true }), ctx, io, displayName);
+    saiu = await deliverOrQueue(phone, recLead.comAberturaDoDia(phone, enc.FRASE_EXIGE_WESLEY, displayName, { lead: true }), ctx, io, displayName, false, { contexto: 'decidir', rotulo: 'frase do Dr. Wesley: caso exige o Dr. Wesley' });
     if (saiu) {
       enc.registrarEncaminhamento(phone);
       await new Promise(r => setTimeout(r, 3000));
-      await deliverOrQueue(phone, cidade, ctx, io, displayName);
+      await deliverOrQueue(phone, cidade, ctx, io, displayName, false, { contexto: 'decidir', rotulo: 'pergunta da cidade' });
     }
   }
   if (extra.analise && extra.ctx) {
@@ -1268,7 +1327,7 @@ export async function encaminharAoWesley(phone: string, genero: Genero, displayN
   return saiu;
 }
 
-async function deliverOrQueue(phone: string, draft: string, context: string, io: any, contactName?: string, soAprovacao = false): Promise<boolean> {
+async function deliverOrQueue(phone: string, draft: string, context: string, io: any, contactName?: string, soAprovacao = false, envio: OpcoesEnvio = {}): Promise<boolean> {
   // Em calibragem a resposta nunca é enviada: vai sempre para a fila de revisão,
   // onde Wesley edita e o resultado é gravado no banco de treinamento
   // Cliente com processo ativo escrevendo no número da Iara: a resposta não sai sozinha
@@ -1289,7 +1348,9 @@ async function deliverOrQueue(phone: string, draft: string, context: string, io:
     console.log(`[treino] resposta enfileirada para aprovação — ${phone}`);
     return false;
   } else {
-    const r = await sendMessage(phone, draft);
+    const r = await sendMessage(phone, draft, envio);
+    // Texto fixo pode ter sido adaptado à conversa pela leitura do caso (15/12): grava o que saiu de fato
+    if (saiu(r) && r.texto) draft = r.texto;
     // Só grava como fala da Iara o que saiu ou entrou na fila de reenvio: bloqueado
     // (pausa/calibragem) ou duplicado nunca chegou ao cliente e, gravado, faria o
     // painel mostrar uma mensagem inexistente e até silenciar a conversa por engano
