@@ -736,7 +736,7 @@
     if (m < 60) return m + ' min'; const h = Math.round(m / 60); if (h < 48) return h + 'h'; return Math.round(h / 24) + ' dias';
   }
   // Revisão do Dr. Wesley (15/12): menos tags e ligadas ao caso. No máximo 4:
-  // temperatura · assunto do caso · cultura e safra · de quem depende o próximo passo.
+  // temperatura · perfil do lead · assunto do caso · cultura e safra · próximo passo (grupos de 15/12).
   function tagsDaSituacao(s, crm) {
     const t = [], add = (txt, cor, dica) => t.push(`<span class="tag-sit" style="color:${cor};border-color:${cor}" title="${escHtml(dica || '')}">${escHtml(txt)}</span>`);
     const st = (crm && crm.situacao) || {}, caso = st.caso || {};
@@ -745,6 +745,8 @@
     if (!temp && s.ultimaDoCliente) { const d = Date.now() - s.ultimaDoCliente; temp = d <= 48 * 3600000 && s.arquivosDoCliente ? 'quente' : d <= 7 * 86400000 ? 'morno' : 'frio'; }
     if (!temp && !s.clienteEscreveu) temp = 'frio';
     if (temp) add(temp === 'quente' ? '🔥 quente' : temp, COR_TAG[temp], { quente: 'Respondeu nas últimas 48h e está em etapa avançada ou mandou documento', morno: 'Respondeu nos últimos 7 dias', frio: 'Não responde há mais de 7 dias (ou nunca respondeu)' }[temp]);
+    // Perfil do lead (lido na ficha): produtor, agrônomo, curioso, engano, testemunha, advogado
+    if (caso.perfil) add(caso.perfil, COR_TAG.roxo, 'Perfil do lead (ficha)');
     // 2. Assunto: o caso lido na ficha manda; depois o produto do CRM; por último o que o cliente escreveu
     const prod = crm && crm.produto && ASSUNTO_PRODUTO[crm.produto];
     if (caso.assunto) add(caso.assunto, COR_TAG.azul, 'Caso lido na ficha' + (prod && prod !== caso.assunto ? ' (no CRM o produto está como "' + prod + '")' : ''));
@@ -757,14 +759,14 @@
     const parado = st.atrasado ? ' (parado há ' + st.diasNaEtapa + ' dias)' : '';
     const ag = caso.aguardando, tar = st.tarefas || [];
     if (s.rascunhos) add('aguarda sua aprovação', COR_TAG.laranja, 'A Iara deixou resposta esperando a sua aprovação');
+    else if (ag && ag.quem === 'cliente') add('aguarda documento do cliente', COR_TAG.cinza, (ag.oque ? 'Falta: ' + ag.oque : 'O próximo passo depende do cliente') + parado);
+    else if (ag && ag.quem === 'escritorio') add('aguarda nós', COR_TAG.laranja, (ag.oque ? ag.oque : 'O próximo passo é do escritório') + parado);
     else if (ag && ag.quem === 'terceiro') add('aguarda terceiro' + (ag.oque ? ': ' + ag.oque : ''), COR_TAG.cinza, 'O próximo passo depende de outra parte' + parado);
-    else if (ag && ag.quem === 'cliente') add('aguarda cliente' + (ag.oque ? ': ' + ag.oque : ''), COR_TAG.cinza, 'O próximo passo depende do cliente' + parado);
-    else if (ag && ag.quem === 'escritorio') add('aguarda o escritório' + (ag.oque ? ': ' + ag.oque : ''), COR_TAG.laranja, 'O próximo passo é nosso' + parado);
-    else if (tar.some(x => /exige o dr/i.test(x))) add('exige o Dr. Wesley', COR_TAG.laranja, tar.join(' · '));
-    else if (s.ultima && s.ultima.quem === 'cliente' && Date.now() - s.ultima.em > 3600000 && s.status !== 'takeover') add('esperando resposta há ' + haQuanto(s.ultima.em), COR_TAG.laranja, 'O cliente escreveu e ninguém respondeu ainda');
+    else if (tar.some(x => /exige o dr/i.test(x))) add('aguarda nós', COR_TAG.laranja, tar.join(' · '));
+    else if (s.ultima && s.ultima.quem === 'cliente' && Date.now() - s.ultima.em > 3600000 && s.status !== 'takeover') add('esperando resposta', COR_TAG.laranja, 'O cliente escreveu há ' + haQuanto(s.ultima.em) + ' e ninguém respondeu ainda');
     else if (s.ultima && s.ultima.quem === 'cliente') add('respondeu', COR_TAG.verde, 'A última mensagem é do cliente (' + haQuanto(s.ultima.em) + ' atrás)');
     else if (s.ultima && !s.clienteEscreveu) add('nunca respondeu' + (s.anuncio && s.anuncio.status === 'ativo' && s.anuncio.toques ? ' · follow-up ' + s.anuncio.toques + '/5' : ''), COR_TAG.cinza, 'O cliente ainda não escreveu nada');
-    else if (s.ultima && Date.now() - s.ultima.em >= 12 * 3600000) add('sem resposta há ' + haQuanto(s.ultima.em), COR_TAG.cinza, 'A última mensagem é do escritório e o cliente não respondeu');
+    else if (s.ultima && Date.now() - s.ultima.em >= 12 * 3600000) add('sem resposta', COR_TAG.cinza, 'Há ' + haQuanto(s.ultima.em) + ': ' + 'A última mensagem é do escritório e o cliente não respondeu');
     if (s.status === 'pausado') add('Iara pausada', COR_TAG.cinza, 'A Iara não responde este contato');
     return t.join('');
   }
