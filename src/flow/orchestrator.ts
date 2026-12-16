@@ -736,7 +736,16 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
 
     // 6. Modo ausência (Wesley em férias / feriado)
     const ausenciaMsg = getSetting('ausencia_msg');
-    if (ausenciaMsg && !ehLeadVendas) {
+    // Lead novo e lead de etiqueta do funil nunca recebem a ausência (pedido de 16/12), mesmo com Vendas desligada
+    // ou sem a ficha contar como Vendas ainda: seguem no atendimento normal.
+    let leadSemAusencia = ehLeadVendas;
+    if (!ehLeadVendas && (ausenciaMsg || !isWithinBusinessHours())) {
+      const { motivoSemAusencia } = await import('./ausenciaLead');
+      const fichaAus = fichaLead ?? await fichaDoCRM(phone).catch(() => null);
+      const motivo = motivoSemAusencia(phone, fichaAus);
+      if (motivo) { leadSemAusencia = true; console.log(`[ausencia] ${phone} sem aviso de ausência — ${motivo}`); }
+    }
+    if (ausenciaMsg && !leadSemAusencia) {
       // No máximo uma vez por dia por contato: antes, cada bloco de mensagens
       // do cliente recebia a mesma mensagem de férias de novo
       if (!jaEnviouTipo(phone, 'ausencia_ferias', 24)) {
@@ -752,7 +761,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     // pendente e é entregue automaticamente quando ela reabrir às 7h (cron ausencia.ts).
     // Fora do horário, pedido só informativo (andamento, documento, dados do escritório, dúvida
     // frequente) é respondido normalmente; o resto recebe o aviso de ausência (4.16)
-    const foraDoHorario = !ehLeadVendas && !ausenciaMsg && !isWithinBusinessHours() && !wesleyAtendendoAgora(phone);
+    const foraDoHorario = !leadSemAusencia && !ausenciaMsg && !isWithinBusinessHours() && !wesleyAtendendoAgora(phone);
     if (foraDoHorario && await pedidoInformativo(textBody)) {
       console.log(`[orchestrator] fora do horário, pedido informativo de ${phone} — responde normalmente`);
     } else if (foraDoHorario) {
