@@ -688,6 +688,24 @@ async function main() {
     confere('bloco da memória vai ao pedido da Iara', /JÁ É SABIDO/.test(mc.BLOCO_MEMORIA(memLeandro)) && mc.BLOCO_MEMORIA(null) === '');
   }
 
+  console.log('\n— ausência/férias não vai a lead (pedido de 16/12) —');
+  {
+    const al = await import('../src/flow/ausenciaLead');
+    const agora = Math.floor(Date.now() / 1000);
+    const ficha = (codigo: string | null, etiquetas: string[] = []) => ({ tel: '', nome: '', etapa: codigo ? { codigo, nome: codigo, dias: 1, atrasado: false } : null,
+      proximo: { passo: null, responsavel: null, prazo: null }, origem: null, produto: null, etiquetas, resultado: null, ligacoesENotas: [], sugestoesPendentes: [] }) as any;
+    const antigo = '5544970001111';
+    db.getDb().prepare('INSERT INTO messages (phone, role, body, created_at) VALUES (?, ?, ?, ?)').run(antigo, 'client', 'oi', agora - 60 * 86400);
+    for (const [cod, nome] of [['01', 'Novo Lead'], ['03', 'Agendado'], ['04', 'Agendar/Ligar/Reunir'], ['05', 'Aguard. Docs'], ['06', 'Em análise'], ['07', 'Analisado - fechar'], ['09', 'Decidindo']]) {
+      confere(`etapa ${cod} ${nome}: sem ausência`, !!al.motivoSemAusencia(antigo, ficha(cod)));
+      confere(`só a etiqueta "${cod} ${nome}" (ficha sem etapa): sem ausência`, !!al.motivoSemAusencia(antigo, ficha(null, [`${cod} ${nome}`])));
+    }
+    confere('cliente 11 Fechado: recebe a ausência', al.motivoSemAusencia(antigo, ficha('11')) === null);
+    confere('cliente de processo ativo: recebe a ausência', al.motivoSemAusencia(antigo, ficha(null, ['Clientes Processos ativos'])) === null);
+    confere('contato antigo sem ficha: recebe a ausência', al.motivoSemAusencia(antigo, null) === null);
+    confere('contato novo sem ficha (lead novo): sem ausência', al.motivoSemAusencia('5544970002222', null) === 'lead novo');
+  }
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });
