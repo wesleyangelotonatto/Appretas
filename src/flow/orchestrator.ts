@@ -22,7 +22,7 @@ import { texto, MSG_ASSISTENTE_VIRTUAL_PADRAO } from '../textos/textos';
 import { contemDaLista } from '../config/ajustes';
 import { pedidoDeDescadastro, descadastrar, descadastrado } from '../vendas/disparo';
 import { lerArquivo, textoDoAnexo } from './leitorDeArquivo';
-import { posicaoVendas, posicaoParaLead, secretariaLigada, ehDaFuncaoVendas, redigirVendas, revisar, reescreverPorAvisos, atualizarPerfilENota, pulouEssenciais, pulouEstrelas, juntouPerguntaComEncerramento } from '../vendas/vendas';
+import { posicaoVendas, posicaoParaLead, secretariaLigada, ehDaFuncaoVendas, redigirVendas, revisar, reescreverPorAvisos, perguntaQueFalta, atualizarPerfilENota, pulouEssenciais, pulouEstrelas, juntouPerguntaComEncerramento } from '../vendas/vendas';
 import { fichaDoCRM, registrarNaFicha , enviarTranscricaoAoCRM } from '../integrations/crm';
 import { ehSoCumprimento, saudacaoInicialOuFinal } from './saudacao';
 
@@ -993,7 +993,10 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           // elevada (não entendeu, ficou em dúvida, fala do conteúdo de documento, assunto sensível, erro que o
           // revisor não resolve). O resto sai direto, sem rascunho. Em Treino tudo continua indo para aprovação.
           // Travas viram aviso (15/12): o que a conferência do código aponta faz a Iara reler a conversa e reescrever uma
-          // vez, em vez de a resposta dela ir para a fila e o lead receber uma frase pronta sorteada (casos Leandro e Marcio)
+          // vez, em vez de a resposta dela ir para a fila e o lead receber uma frase pronta sorteada (casos Leandro e Marcio).
+          // Caso 46 9983-4399 (16/12): a reescrita não sabia qual era a próxima ★ e inventou outra pergunta, que a trava leu
+          // como pedido de documento; o lead novo ficou com a espera. Agora a reescrita recebe a pergunta obrigatória que falta.
+          const proxima = perguntaQueFalta(rv.faltamEstrelas, rv.faltamEssenciais);
           if (!aberturaJaEnviada && semAbertura && !rv.silencio && !encaminhar && rv.regra !== 'pergunta de esclarecimento (14/12)') {
             const avisos: string[] = [];
             if (pulouEssenciais(rv.mensagem, rv.faltamEssenciais)) avisos.push('a mensagem pede documento ou ligação, mas pela leitura automática ainda falta perguntar: ' + (rv.faltamEssenciais || []).join(', '));
@@ -1001,12 +1004,18 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
             if (rv.revisao?.avisoRevisor) avisos.push(rv.revisao.avisoRevisor + ': diga só o que é novo');
             avisos.push(...ctxMod.ritmoDeRobo(rv.mensagem, histComCliente));
             if (avisos.length) {
-              const nova = await reescreverPorAvisos(rv, histComCliente, avisos);
+              const nova = await reescreverPorAvisos(rv, histComCliente, avisos, proxima);
               if (nova) {
                 console.log(`[vendas] ${phone}: reescrita depois da conferência (${avisos.join(' | ').slice(0, 300)})`);
                 rv.mensagem = nova;
                 if (rv.revisao) rv.revisao.avisoRevisor = null;
               }
+            }
+            // Ainda pulou a pergunta obrigatória (16/12): não vai para a fila por isso. Sai a pergunta do roteiro, com o
+            // texto do Dr. Wesley. A fila e a espera ficam para dúvida real (regra de 09/12).
+            if (proxima && (pulouEssenciais(rv.mensagem, rv.faltamEssenciais) || pulouEstrelas(rv.mensagem, rv.faltamEstrelas))) {
+              console.log(`[vendas] ${phone}: ainda pulava a pergunta obrigatória — sai a pergunta do roteiro: ${proxima}`);
+              rv.mensagem = proxima;
             }
           }
           const motivosIncerteza: string[] = [];
@@ -1014,7 +1023,8 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           if (rv.certeza !== 'alta') motivosIncerteza.push('Iara sem certeza: ' + (rv.motivoCerteza || '?'));
           if (rv.revisao?.sensivel) motivosIncerteza.push('assunto sensível');
           if (rv.revisao?.graves?.length) motivosIncerteza.push('revisor: ' + rv.revisao.graves.join(' | '));
-          // Regra de 13/12 (caso Mauro): sem perguntar lavoura, safra e ano quando faltam, o texto não sai sozinho
+          // Regra de 13/12 (caso Mauro): sem perguntar lavoura, safra e ano quando faltam, o texto não sai sozinho.
+          // Desde 16/12 só chega aqui quando não há pergunta do roteiro para pôr no lugar (sem roteiro, ou 1ª mensagem).
           if (pulouEssenciais(rv.mensagem, rv.faltamEssenciais)) motivosIncerteza.push('pulou a entrevista: falta ' + (rv.faltamEssenciais || []).join(', '));
           else if (pulouEstrelas(rv.mensagem, rv.faltamEstrelas)) motivosIncerteza.push('pulou pergunta obrigatória do roteiro: falta ' + (rv.faltamEstrelas || []).join('; '));
           // Regra de 14/12 (caso Helio): lead frio faz as perguntas curtas antes; pergunta + oferta juntas não sai sozinha

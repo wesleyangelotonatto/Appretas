@@ -106,6 +106,9 @@ function interceptadoParaCalibragem(phone: string, texto: string, rotulo: string
 // proativo = envio por iniciativa do escritório (follow-up, aviso): se não couber na conversa, não sai e não vira rascunho.
 export type OpcoesEnvio = { assinar?: boolean; rotulo?: string; interno?: boolean; contexto?: 'literal' | 'decidir'; proativo?: boolean };
 
+// Texto proativo segurado pela leitura do caso: quando, por contato + texto (não repete a leitura no mesmo dia)
+const retidosHoje = new Map<string, number>();
+
 function alertarPainel(phone: string, mensagem: string) {
   import('../server').then(({ io }: any) => io?.emit('alert', { phone, type: 'texto_segurado', message: mensagem, priority: 'high' })).catch(() => {});
 }
@@ -122,6 +125,11 @@ export async function sendMessage(
   if (!ehDoEscritorio && !sistemaPausado() && !modoCalibragem() && opts.contexto !== 'literal') {
     try {
       const ctx = await import('./contexto');
+      const chaveRetido = String(phone).replace(/\D/g, '').slice(-8) + '|' + text.trim().slice(0, 200);
+      if (opts.proativo && Date.now() - (retidosHoje.get(chaveRetido) || 0) < 20 * 3600 * 1000) {
+        // Já segurado há pouco: não gasta outra leitura com o mesmo texto (16/12: 14 tentativas a cada 10 min)
+        return { status: 'retido', corpo: text };
+      }
       if (!ctx.foiEscritoPeloContexto(phone, text)) {
         const c = await ctx.conferirSaida(phone, text, { rotulo: opts.rotulo, modo: opts.contexto === 'decidir' ? 'decidir' : 'adaptar', proativo: opts.proativo });
         if (c.acao === 'nao_enviar') {
@@ -132,6 +140,7 @@ export async function sendMessage(
             savePendingApproval(phone, text, JSON.stringify({ regra: 'texto automático segurado pela leitura do caso (15/12)', rotulo: opts.rotulo || null, motivoAprovacao: [c.motivo] }));
             alertarPainel(phone, `Texto automático não combinava com a conversa e foi para a sua aprovação: ${c.motivo}`);
           }
+          if (opts.proativo) retidosHoje.set(chaveRetido, Date.now());
           return { status: 'retido', corpo: text };
         }
         if (c.acao === 'adaptar') {
