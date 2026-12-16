@@ -211,7 +211,9 @@ export async function rodarFollowupAnuncio(agora = Date.now()): Promise<{ status
         return { status: 'rascunho', phone, toque: indice + 1 };
       }
       const linha = (await import('../config/linhas')).linhaDe(phone); // mesma conversa em que ele recebeu a abertura
-      const r = await enviarProativo(phone, texto, { prioridade: 'lead_ativo', tipo: 'followup', linha, permitirRepetido: true, contexto: 'decidir' });
+      // Os 5 toques são feitos para quem não respondeu (regra de 12/12): a leitura do caso os segurava como "insistência"
+      // (16/12, lead 555491197941, 14 tentativas). Saem como o Dr. Wesley escreveu; os desarmes acima já leem a conversa.
+      const r = await enviarProativo(phone, texto, { prioridade: 'lead_ativo', tipo: 'followup', linha, permitirRepetido: true, contexto: 'literal' });
       if (r.status === 'enviado' || r.status === 'na_fila') { saveMessage(phone, 'iara', (r as any).texto || texto); registrar(r.status); return { status: r.status, phone, toque: indice + 1 }; }
       if (r.status === 'descadastrado') { desarmar(a.phone, 'descadastro', 'pediu para não receber mensagens'); continue; }
       if (['freio', 'limite', 'aguardando_intervalo', 'fora_da_janela'].includes(r.status)) return { status: r.status };

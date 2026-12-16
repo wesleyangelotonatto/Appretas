@@ -79,7 +79,7 @@ export function soltarFreio() { setSetting('disparo_freio', 'null'); setSetting(
 
 export interface ResultadoDisparo { status: string; motivo?: string; texto?: string }
 
-export async function enviarProativo(phone: string, texto: string, o: { prioridade: Prioridade; tipo: string; retomada?: boolean; grupo?: string | null; linha?: string | null; permitirRepetido?: boolean; soIdentico?: boolean; enviar?: () => Promise<ResultadoEnvio>; contexto?: 'decidir' }): Promise<ResultadoDisparo> {
+export async function enviarProativo(phone: string, texto: string, o: { prioridade: Prioridade; tipo: string; retomada?: boolean; grupo?: string | null; linha?: string | null; permitirRepetido?: boolean; soIdentico?: boolean; enviar?: () => Promise<ResultadoEnvio>; contexto?: 'decidir' | 'literal' }): Promise<ResultadoDisparo> {
   tabela();
   const db = getDb(), d = hoje();
   if (descadastrado(phone)) return { status: 'descadastrado' };

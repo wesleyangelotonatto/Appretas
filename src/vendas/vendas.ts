@@ -653,7 +653,17 @@ Responda SOMENTE um JSON: {"ok": true|false, "problemas": ["regra N: explicaçã
  * lavoura/safra/ano ou uma ★ antes de pedir documento, ritmo de robô, revisor achando repetição), a Iara relê a
  * conversa e reescreve UMA vez, em vez de a resposta dela ser trocada por uma frase pronta.
  */
-export async function reescreverPorAvisos(rv: RascunhoVendas, historico: Array<{ role: string; body: string }>, avisos: string[]): Promise<string | null> {
+/** Próxima pergunta obrigatória que falta, já no jeito de WhatsApp: a ★ do roteiro (texto do Dr. Wesley) ou o dado essencial. */
+export function perguntaQueFalta(estrelas: string[] | undefined, essenciais: string[] | undefined): string | null {
+  const e = (estrelas || []).map(x => String(x || '').trim()).find(Boolean);
+  if (e) { const t = e.replace(/\s*\(.*?\)\s*$/, '').trim(); return /^E\s/i.test(t) ? t : 'E ' + t.charAt(0).toLowerCase() + t.slice(1); }
+  const f = essenciais || [];
+  if (f.some(x => /lavoura/.test(x))) return 'E era lavoura de quê, soja ou milho?';
+  if (f.some(x => /safra|ano/.test(x))) return 'E isso foi em qual safra, de que ano?';
+  return null;
+}
+
+export async function reescreverPorAvisos(rv: RascunhoVendas, historico: Array<{ role: string; body: string }>, avisos: string[], proxima: string | null = null): Promise<string | null> {
   const pedido = `Você é a Iara, secretária do escritório do Dr. Wesley (advocacia do agro), e vai reescrever a sua próxima mensagem de WhatsApp a um lead.
 Leia a conversa inteira antes (regra absoluta do Dr. Wesley de 15/12: observar o contexto, entender o caso, e só então responder).
 
@@ -667,7 +677,7 @@ A MENSAGEM QUE VOCÊ IA MANDAR:
 
 O QUE A CONFERÊNCIA APONTOU:
 ${avisos.map(a => '- ' + a).join('\n')}
-
+${proxima ? `\nPRÓXIMA PERGUNTA OBRIGATÓRIA DO ROTEIRO (POP do Dr. Wesley): "${proxima}"\nA sua mensagem TEM de terminar com esta pergunta (pode ajustar as palavras para soar natural, sem mudar o que pergunta), a não ser que a conversa mostre que ela já foi respondida. Nesta mensagem não peça documento, negativa, foto nem ligação.\n` : ''}
 Reescreva respondendo ao que o lead acabou de dizer, no assunto que a conversa estava tratando.
 - Se falta perguntar algo obrigatório (lavoura, safra, ano ou pergunta ★), não peça documento nem marque ligação nesta mensagem: responda ao que ele disse e faça a pergunta que falta, com naturalidade, só se ela já não foi respondida na conversa (com outras palavras também conta: "2024", "26/26", "da soja"). Se ele está respondendo outra coisa (por exemplo, uma pergunta do Dr. Wesley sobre o gerente ou um documento), responda a isso e faça a pergunta que falta de um jeito que caiba.
 - Nada de "Certo", "Anotado", "Entendi" de novo, nem devolver o dado que ele acabou de dizer.

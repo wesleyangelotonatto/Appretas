@@ -650,6 +650,12 @@ async function main() {
     const send = await import('../src/responder/send');
     const antes = enviados.length;
     const r = await send.sendMessage(telR, 'Recebi aqui, já retorno.', { rotulo: 'teste' });
+    // Caso 46 9983-4399 (16/12): pergunta obrigatória que falta vira a mensagem, em vez de ir para a fila
+    confere('próxima ★ no jeito de WhatsApp', vd.perguntaQueFalta(['Em qual safra, de que ano?', 'Em qual cidade fica a lavoura?'], []) === 'E em qual safra, de que ano?');
+    confere('★ com observação entre parênteses sai sem ela', vd.perguntaQueFalta(['Chegou algum aviso do cartório? (se sim, é urgente: POP de Leilão)'], []) === 'E chegou algum aviso do cartório?');
+    confere('sem ★, dado essencial: lavoura primeiro', vd.perguntaQueFalta([], ['a lavoura (o que plantou)', 'qual safra']) === 'E era lavoura de quê, soja ou milho?');
+    confere('pergunta do roteiro não é pedido de documento', !vd.pulouEstrelas('E em qual safra, de que ano?', ['Em qual safra, de que ano?']));
+    confere('nada faltando, nenhuma pergunta', vd.perguntaQueFalta([], []) === null);
     confere('leitura do caso indisponível: texto pronto mantido e enviado', (r.status === 'enviado' || r.status === 'na_fila') && enviados.length === antes + 1 && r.texto === 'Recebi aqui, já retorno.', r);
   }
 
