@@ -710,6 +710,13 @@ async function main() {
     confere('grupo: não entra', !ew.conversasEsperandoWesley(agora, 60).some(x => x.phone.endsWith('@g.us')));
     confere('Dr. Wesley escreveu 2 h antes, mas a Iara respondeu por último: ele ainda conduz', ew.wesleyConduz([{ role: 'wesley' }, { role: 'iara' }, { role: 'client' }], agora - 3 * 3600, agora - 70 * 60));
     confere('só a Iara na conversa: ela conduz', !ew.wesleyConduz([{ role: 'iara' }, { role: 'client' }], null, agora - 70 * 60));
+    const nr = await import('../src/cron/naorespondidos');
+    for (const t of ['ok', 'Blz', 'beleza', 'Fechou!', 'combinado', 'Beleza, obrigado doutor 👍', 'ok obrigada', 'tá bom', 'Valeu Dr', 'show', '👍🙏', 'muito obrigado pela atenção', 'fechado então', 'Amém, Deus abençoe'])
+      confere(`"${t}" é encerramento: nada sai`, nr.soEncerramento(t));
+    for (const t of ['sim', 'ok, mas e o meu Proagro?', 'beleza, mando amanhã os papéis', 'blz doutor, quanto custa?', 'não'])
+      confere(`"${t}" não é encerramento`, !nr.soEncerramento(t));
+    confere('sem ficha: usa os resumos diários', ew.blocoDoContato(null, null, '- 15/12: falou do Proagro').includes('RESUMOS DIÁRIOS'));
+    confere('com ficha e memória: lê a ficha e a memória', (() => { const b = ew.blocoDoContato('Etapa: Agendado', 'RESUMO DO CASO: soja 2024', '- 15/12: x'); return b.includes('FICHA DO CRM') && b.includes('soja 2024') && !b.includes('RESUMOS DIÁRIOS'); })());
     confere('o Dr. Wesley já respondeu: não entra', !esp.includes('5549911220703'));
     confere('quem respondeu por último foi o Dr. Wesley', ew.conversaDoWesley([{ role: 'iara' }, { role: 'wesley' }, { role: 'client' }]) && !ew.conversaDoWesley([{ role: 'wesley' }, { role: 'iara' }, { role: 'client' }]));
   }

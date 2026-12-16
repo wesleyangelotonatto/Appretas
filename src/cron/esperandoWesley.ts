@@ -65,11 +65,25 @@ Escreva UMA mensagem curta de WhatsApp (no máximo 3 frases), lendo o caso:
 - Se ainda não se apresentou nesta conversa e for citar o Dr. Wesley, apresente-se: "Aqui é a Iara, secretária do Dr. Wesley".
 - O que depende da análise do Dr. Wesley: diga que ele vai olhar e retorna, sem prometer prazo nem resultado.`;
 
-async function redigir(phone: string, historico: Array<{ role: string; body: string }>, memoria: string | null, nome: string | null, comWesley = true): Promise<string | null> {
-  const pedido = `${BLOCO_MEMORIA(memoria)}
+/** Resumos diários da conversa (os mesmos da pasta do Drive, guardados no banco às 6h), os mais recentes primeiro. */
+export function resumosDiarios(phone: string, limite = 7): string {
+  const linhas = getDb().prepare('SELECT data_str, resumo FROM resumos_diarios WHERE phone = ? ORDER BY data_str DESC LIMIT ?').all(phone, limite) as Array<{ data_str: string; resumo: string }>;
+  return linhas.map(r => `- ${r.data_str.split('-').reverse().join('/')}: ${String(r.resumo).slice(0, 800)}`).join('\n');
+}
 
-CONVERSA (a mais recente por último; "Dr. Wesley" é o próprio advogado falando):
-${formatarHistorico(historico, 30)}
+/** O que a Iara lê antes de escrever (Dr. Wesley, 16/12): a ficha do CRM e a memória do caso; sem ficha, os resumos diários. */
+export function blocoDoContato(fichaTexto: string | null, memoria: string | null, resumos: string): string {
+  const partes = [BLOCO_MEMORIA(memoria)];
+  if (fichaTexto) partes.push(`FICHA DO CRM (etapa, notas e ligações do escritório, documentos):\n${fichaTexto}`);
+  if (resumos && (!fichaTexto || !memoria)) partes.push(`RESUMOS DIÁRIOS DAS CONVERSAS COM ESTE CONTATO (os mesmos da pasta do Drive; use para entender o caso):\n${resumos}`);
+  return partes.filter(Boolean).join('\n\n');
+}
+
+async function redigir(phone: string, historico: Array<{ role: string; body: string }>, contexto: string, nome: string | null, comWesley = true): Promise<string | null> {
+  const pedido = `${contexto}
+
+CONVERSA (a mais recente por último; "Dr. Wesley" é o próprio advogado falando; "[Áudio ...]" é a transcrição do áudio):
+${formatarHistorico(historico, 40)}
 
 ${blocoQuemConduz(historico)}
 
@@ -93,24 +107,25 @@ export async function rodarEsperandoWesley(): Promise<{ respondidos: number; vis
   let respondidos = 0;
   const vendas = await import('../vendas/vendas');
   const { descadastrado } = await import('../vendas/disparo');
-  const { precisaDeAviso } = await import('./naorespondidos');
+  const { precisaDeAviso, soEncerramento } = await import('./naorespondidos');
   for (const c of lista) {
     try {
       const marca = 'espera_wesley:' + String(c.phone).replace(/\D/g, '');
       if (getSetting(marca) === String(c.ultimo)) continue; // já tratada esta espera
       setSetting(marca, String(c.ultimo));
       if (isBlacklisted(c.phone) || descadastrado(c.phone) || (getSession(c.phone) as any)?.status === 'pausado') continue;
-      const historico = (getHistory(c.phone, 30) as any[]).map(m => ({ role: m.role, body: m.body }));
+      const historico = (getHistory(c.phone, 40) as any[]).map(m => ({ role: m.role, body: m.body }));
       const comWesley = wesleyConduz(historico, c.ultimo_wesley, c.ultimo);
       const ficha = await fichaDoCRM(c.phone).catch(() => null);
       // Interruptores: lead com Vendas ligada, ou Secretária (Demais contatos) ligada; Treino = sugestão na fila
       const ehLead = vendas.ehDaFuncaoVendas(ficha);
       const pos = ehLead ? vendas.posicaoParaLead(c.phone, (ficha?.produto as any) || null) : null;
       if (ehLead ? pos === 'desligada' : !vendas.secretariaLigada()) continue;
-      if (!(await precisaDeAviso(c.phone, c.body))) { console.log(`[espera-wesley] ${c.phone}: a última mensagem não espera resposta — nada sai`); continue; }
+      if (soEncerramento(c.body) || !(await precisaDeAviso(c.phone, c.body))) { console.log(`[espera-wesley] ${c.phone}: a última mensagem não espera resposta — nada sai`); continue; }
       const memoria = await memoriaDoContato(c.phone, ficha).catch(() => null);
+      const contexto = blocoDoContato(ficha ? vendas.resumoFicha(ficha) : null, memoria, resumosDiarios(c.phone));
       const nome = (getSession(c.phone) as any)?.name || ficha?.nome || null;
-      let texto = await redigir(c.phone, historico, memoria, nome ? String(nome).split(/\s+/)[0] : null, comWesley);
+      let texto = await redigir(c.phone, historico, contexto, nome ? String(nome).split(/\s+/)[0] : null, comWesley);
       if (!texto) continue;
       texto = (await import('../recepcao')).comAberturaDoDia(c.phone, texto, nome, { lead: ehLead });
       if (pos === 'treino') {
