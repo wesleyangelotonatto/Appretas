@@ -12,6 +12,7 @@
 //    que ele acabou de dizer (pedido de 15/12). Hoje isso estava só escrito no pedido à IA, e ela não obedecia.
 import { criarMensagem } from '../ia';
 import { getHistory } from '../memory/db';
+import { memoriaEmCache, BLOCO_MEMORIA } from '../memory/memoriaContato';
 
 type Msg = { role: string; body: string };
 
@@ -177,7 +178,7 @@ export async function conferirSaida(phone: string, texto: string, o: { rotulo?: 
   const pedido = `Você confere uma mensagem PRONTA (texto automático, escrito antes, sem ler esta conversa) que o sistema da Iara,
 secretária do escritório do Dr. Wesley (advocacia do agro), quer mandar agora a um contato de WhatsApp.
 Regra absoluta do Dr. Wesley: nenhuma mensagem sai sem observar o contexto. Mensagem pronta só vale quando combina com a conversa.
-
+${memoriaEmCache(phone) ? '\n' + BLOCO_MEMORIA(memoriaEmCache(phone)) + '\n' : ''}
 CONVERSA (as últimas ${MENSAGENS_LIDAS} mensagens, a mais recente por último; "Dr. Wesley" é o próprio advogado falando):
 ${conversaParaPrompt(historico)}
 
@@ -207,6 +208,15 @@ Responda SOMENTE um JSON: {"acao": "enviar" | ${modo === 'adaptar' ? '"adaptar" 
 }
 
 /** Há conteúdo do contato que dá para entender (não só a frase do anúncio, cumprimento ou mensagem ilegível)? */
+/**
+ * O contato fez uma pergunta ou pediu algo na última fala? (caso Leandro, 16/12: "queria ver como mando os papéis" e a
+ * Iara respondeu só com a pergunta pronta do roteiro). Então a resposta começa pelo que ele perguntou.
+ */
+export function clientePerguntou(texto: string): boolean {
+  const t = String(texto || '');
+  return /\?/.test(t) || /\b(como (eu )?(fa[cç]o|mando|envio|fica|que|vai|funciona)|queria (ver|saber|entender|perguntar)|quero (saber|entender)|gostaria de saber|pode(ria)? me (dizer|explicar|falar)|me (explica|diz|fala)|o que (eu )?(fa[cç]o|preciso|tenho que)|tem como|d[aá] pra|quanto (custa|fica|cobra)|quando (vai|sai|fica)|onde (eu )?(mando|levo|entrego))\b/i.test(t);
+}
+
 export function contatoContouAlgo(textos: string[]): boolean {
   const t = textos.map(x => String(x || '')).join(' ')
     .replace(/ol[aá]!?\s*vi o an[uú]ncio[^.]*\.?/gi, ' ')

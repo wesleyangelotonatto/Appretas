@@ -24,6 +24,7 @@ import { pedidoDeDescadastro, descadastrar, descadastrado } from '../vendas/disp
 import { lerArquivo, textoDoAnexo } from './leitorDeArquivo';
 import { posicaoVendas, posicaoParaLead, secretariaLigada, ehDaFuncaoVendas, redigirVendas, revisar, reescreverPorAvisos, perguntaQueFalta, atualizarPerfilENota, pulouEssenciais, pulouEstrelas, juntouPerguntaComEncerramento } from '../vendas/vendas';
 import { fichaDoCRM, registrarNaFicha , enviarTranscricaoAoCRM } from '../integrations/crm';
+import { memoriaDoContato, lembrarDepois } from '../memory/memoriaContato';
 import { ehSoCumprimento, saudacaoInicialOuFinal } from './saudacao';
 
 interface IncomingMessage {
@@ -408,6 +409,8 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     // impede a Iara de atender clientes diferentes em paralelo.
     if (!calibrando && (wesleyFoiOUltimoAResponder(phone) || houveRespostaDeWesley(MINUTOS_ATIVIDADE_WESLEY, phone))) {
       console.log(`[orchestrator] Wesley atendendo ${phone} — nenhum rascunho gerado`);
+      // Memória do contato (16/12): a conversa que o Dr. Wesley conduz também fica gravada para as próximas respostas
+      fichaDoCRM(phone).then(f => lembrarDepois(phone, f)).catch(() => {});
       io?.emit('session_update', { phone, status: 'atendimento_wesley' });
       return;
     }
@@ -861,6 +864,9 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     // Histórico da conversa (últimos 30 dias), usado tanto na classificação quanto na resposta,
     // para não perder o contexto do que já foi dito
     const historicoConversa = getHistory(phone, 30).map((m: any) => ({ role: m.role, body: m.body }));
+    // Memória do contato para as respostas da Secretária (regra absoluta de 16/12), lida uma vez só quando precisar
+    let memoriaSec: string | null | undefined;
+    const memSec = async () => memoriaSec !== undefined ? memoriaSec : (memoriaSec = await memoriaDoContato(phone, await fichaDoCRM(phone).catch(() => null)).catch(() => null));
 
     // 13. Classificação via Claude Haiku
     const classification = await classifyContact({
@@ -962,7 +968,8 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
               // Proagro/seguro/dívida/juros. A frase pronta só vale para quem não contou nada; quem contou recebe a
               // pergunta de esclarecimento que a Iara escreveu em cima do que ele disse.
               const ultimoEscritorio = histComCliente.map(m => m.role).lastIndexOf('iara') > histComCliente.map(m => m.role).lastIndexOf('wesley') ? histComCliente.map(m => m.role).lastIndexOf('iara') : histComCliente.map(m => m.role).lastIndexOf('wesley');
-              const contou = ctxMod.contatoContouAlgo(histComCliente.slice(Math.max(0, ultimoEscritorio - 6)).filter(m => m.role === 'client').map(m => m.body));
+              // Com memória do contato (16/12) o caso já é conhecido: a pergunta pronta não cabe, vale a da Iara
+              const contou = !!rv.memoria || ctxMod.contatoContouAlgo(histComCliente.slice(Math.max(0, ultimoEscritorio - 6)).filter(m => m.role === 'client').map(m => m.body));
               if (!contou || !rv.mensagem.trim()) rv.mensagem = esp.PERGUNTA_ESCLARECIMENTO;
               rv.certeza = 'alta'; rv.incompleto = false; rv.faltamEssenciais = []; rv.faltamEstrelas = [];
               if (rv.revisao) { rv.revisao.graves = []; rv.revisao.repetida = false; }
@@ -997,12 +1004,15 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           // Caso 46 9983-4399 (16/12): a reescrita não sabia qual era a próxima ★ e inventou outra pergunta, que a trava leu
           // como pedido de documento; o lead novo ficou com a espera. Agora a reescrita recebe a pergunta obrigatória que falta.
           const proxima = perguntaQueFalta(rv.faltamEstrelas, rv.faltamEssenciais);
+          const perguntou = ctxMod.clientePerguntou(textBody);
           if (!aberturaJaEnviada && semAbertura && !rv.silencio && !encaminhar && rv.regra !== 'pergunta de esclarecimento (14/12)') {
             const avisos: string[] = [];
             if (pulouEssenciais(rv.mensagem, rv.faltamEssenciais)) avisos.push('a mensagem pede documento ou ligação, mas pela leitura automática ainda falta perguntar: ' + (rv.faltamEssenciais || []).join(', '));
             else if (pulouEstrelas(rv.mensagem, rv.faltamEstrelas)) avisos.push('a mensagem pede documento ou ligação, mas falta pergunta obrigatória do roteiro: ' + (rv.faltamEstrelas || []).join('; '));
             if (rv.revisao?.avisoRevisor) avisos.push(rv.revisao.avisoRevisor + ': diga só o que é novo');
             avisos.push(...ctxMod.ritmoDeRobo(rv.mensagem, histComCliente));
+            // Caso Leandro (16/12): ele perguntou como mandar os papéis e recebeu só a pergunta da safra. Pergunta dele vem primeiro.
+            if (avisos.length && perguntou) avisos.push('ele perguntou ou pediu algo na última mensagem: comece respondendo a isso (se ele quer saber como mandar documento, explique); depois, se ainda faltar, a pergunta obrigatória');
             if (avisos.length) {
               const nova = await reescreverPorAvisos(rv, histComCliente, avisos, proxima);
               if (nova) {
@@ -1013,9 +1023,16 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
             }
             // Ainda pulou a pergunta obrigatória (16/12): não vai para a fila por isso. Sai a pergunta do roteiro, com o
             // texto do Dr. Wesley. A fila e a espera ficam para dúvida real (regra de 09/12).
+            // Regra absoluta de 16/12: a pergunta pronta nunca sai por cima de uma pergunta dele. Se ele perguntou algo e
+            // a reescrita respondeu e ainda pergunta o que falta, a mensagem sai; sem pergunta no fim, vai para a fila.
             if (proxima && (pulouEssenciais(rv.mensagem, rv.faltamEssenciais) || pulouEstrelas(rv.mensagem, rv.faltamEstrelas))) {
-              console.log(`[vendas] ${phone}: ainda pulava a pergunta obrigatória — sai a pergunta do roteiro: ${proxima}`);
-              rv.mensagem = proxima;
+              if (perguntou && /\?/.test(rv.mensagem)) {
+                console.log(`[vendas] ${phone}: ele perguntou algo; sai a resposta da Iara, que responde e faz a pergunta que falta`);
+                rv.faltamEstrelas = []; rv.faltamEssenciais = [];
+              } else if (!perguntou) {
+                console.log(`[vendas] ${phone}: ainda pulava a pergunta obrigatória — sai a pergunta do roteiro: ${proxima}`);
+                rv.mensagem = proxima;
+              } else console.log(`[vendas] ${phone}: ele perguntou algo e a reescrita não fez a pergunta que falta — para aprovação`);
             }
           }
           const motivosIncerteza: string[] = [];
@@ -1154,7 +1171,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
                 contact, intent: classification.intent, customInstruction,
                 observacao: 'A conversa já trata de um caso específico. NÃO peça de novo contra quem é o processo nem o número — responda ao que o cliente disse agora, usando o histórico.',
               });
-              draft = await draftResponse('DESCONHECIDO', textBody, context, generoFinal, historicoConversa);
+              draft = await draftResponse('DESCONHECIDO', textBody, context, generoFinal, historicoConversa, await memSec());
               break;
             }
             // Mensagem fixa (não gerada por IA) para garantir a frase obrigatória exata
@@ -1193,7 +1210,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           }
           const djenData = numBusca ? await consultarDjen(numBusca) : null;
           context = JSON.stringify({ contact, djen: djenData, trello: trelloCard, nomeMencionado, contraParteMencionada, customInstruction });
-          draft = await draftResponse(classification.type, textBody, context, generoFinal, historicoConversa);
+          draft = await draftResponse(classification.type, textBody, context, generoFinal, historicoConversa, await memSec());
           break;
         }
         case 'NOVO_CASO_CLIENTE_ANTIGO': {
@@ -1212,14 +1229,14 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
             }
           }
           context = JSON.stringify({ contact, intent: classification.intent, trello: casoEncontrado, djen: djenCaso, customInstruction });
-          draft = await draftResponse(classification.type, textBody, context, generoFinal, historicoConversa);
+          draft = await draftResponse(classification.type, textBody, context, generoFinal, historicoConversa, await memSec());
           await criarCardLead({ name: contact?.name || nomeDoContato(), phone, summary: `${classification.intent} ${textBody}`, type: 'NOVO_CASO_CLIENTE_ANTIGO' });
           io?.emit('alert', { phone, type: 'novo_caso', message: `Novo caso de cliente antigo: ${contact?.name || phone}` });
           break;
         }
         case 'LEAD_NOVO': {
           context = JSON.stringify({ phone, intent: classification.intent, customInstruction });
-          draft = await draftResponse(classification.type, textBody, context, generoFinal, historicoConversa);
+          draft = await draftResponse(classification.type, textBody, context, generoFinal, historicoConversa, await memSec());
           await criarCardLead({ name: nomeDoContato(), phone, summary: `${classification.intent} ${textBody}`, type: 'LEAD_NOVO' });
           io?.emit('alert', { phone, type: 'lead_novo', message: `Novo lead: ${phone} — ${classification.intent}` });
           break;
@@ -1238,7 +1255,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
         case 'NEGOCIO_PARTICULAR':
         case 'INSTITUCIONAL': {
           context = JSON.stringify({ contact, type: classification.type, intent: classification.intent, customInstruction });
-          draft = await draftResponse(classification.type, textBody, context, generoFinal, historicoConversa);
+          draft = await draftResponse(classification.type, textBody, context, generoFinal, historicoConversa, await memSec());
           const priority = classification.type === 'INSTITUCIONAL' ? 'high' : 'medium';
           io?.emit('alert', { phone, type: classification.type.toLowerCase(), message: `${classification.type}: ${contact?.name || phone}`, priority });
           break;
@@ -1261,7 +1278,7 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
               }
             } catch (err) { console.error('[orchestrator] busca no Trello pelo nome:', (err as Error).message); }
             context = JSON.stringify({ contact, intent: classification.intent, trelloPorNome, customInstruction });
-            draft = await draftResponse('DESCONHECIDO', textBody, context, generoFinal, historicoConversa);
+            draft = await draftResponse('DESCONHECIDO', textBody, context, generoFinal, historicoConversa, await memSec());
           } else {
             draft = (await import('../recepcao')).recepcaoGeral(generoFinal, false, displayName); draftFixo = true;
           }

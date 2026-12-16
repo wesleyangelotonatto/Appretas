@@ -1,4 +1,5 @@
 import { criarMensagem } from '../ia';
+import { BLOCO_MEMORIA } from '../memory/memoriaContato';
 import { formatarHistorico } from './historico';
 import { ajustarEspanto } from './expressoes';
 import { buildSystemPrompt, aplicarGlossario, type Genero } from '../persona';
@@ -21,7 +22,8 @@ export async function draftResponse(
   clientMessage: string,
   context: string,
   genero: Genero = 'N',
-  historico: Array<{ role: string; body: string }> = []
+  historico: Array<{ role: string; body: string }> = [],
+  memoria: string | null = null
 ): Promise<string> {
   const typeInstruction = TYPE_INSTRUCTIONS[type] || TYPE_INSTRUCTIONS['DESCONHECIDO'];
 
@@ -49,7 +51,7 @@ NÃO repita nada disso com as mesmas palavras nem com frases parecidas: repetir 
 
   const userPrompt = `TIPO DE ATENDIMENTO: ${type}
 INSTRUÇÃO: ${typeInstruction}
-
+${memoria ? '\n' + BLOCO_MEMORIA(memoria) + '\n' : ''}
 HISTÓRICO DA CONVERSA (leia com atenção antes de responder, para não repetir perguntas já respondidas nem se apresentar de novo):
 ${historicoFormatado}
 
