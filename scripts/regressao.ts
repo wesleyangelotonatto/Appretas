@@ -686,6 +686,13 @@ async function main() {
     confere('memória um pouco atrasada: usa e atualiza depois', mc.decidir(rc, 80, 10).acao === 'atualizar_depois');
     confere('memória muito atrasada (fora da leitura de 30): espera', mc.decidir(rc, 80, 28).acao === 'esperar');
     confere('bloco da memória vai ao pedido da Iara', /JÁ É SABIDO/.test(mc.BLOCO_MEMORIA(memLeandro)) && mc.BLOCO_MEMORIA(null) === '');
+    const enc = await import('../src/vendas/encaminhar');
+    confere('Arnoldo 16/12: "Tudo bem, doutor?" é falar com o Dr. Wesley', enc.falandoComWesley('Boa tarde, boa tarde. Tudo bem, doutor? É, agora estamos no fim do ano, tá tudo meio parado.'));
+    confere('quem falou por último foi o Dr. Wesley: conversa é com ele', enc.falandoComWesley('o raul meu amigo boa tarde', [{ role: 'iara', body: 'oi' }, { role: 'wesley', body: 'opa, beleza' }, { role: 'client', body: 'x' }]));
+    confere('lead falando com a Iara não conta', !enc.falandoComWesley('Tive o Proagro negado na soja', [{ role: 'iara', body: 'Teve problema com o Proagro?' }]));
+    confere('citar o doutor não é falar com ele', !enc.falandoComWesley('o doutor vai me ligar quando?', [{ role: 'iara', body: 'oi' }]));
+    confere('Evandro 16/12: aposentadoria/empréstimo não é imprescindível', !enc.encaminharImprescindivel('Aposentadoria rural') && !enc.encaminharImprescindivel(null));
+    confere('Proagro negado continua imprescindível', enc.encaminharImprescindivel('Proagro negado') && enc.encaminharImprescindivel('Seguro agrícola de lavoura'));
   }
 
   console.log('\n— ausência/férias não vai a lead (pedido de 16/12) —');

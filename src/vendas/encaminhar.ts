@@ -23,3 +23,22 @@ export function registrarEncaminhamento(phone: string, agora = Date.now()) {
 
 // Instrução para o prompt depois que a frase saiu: a análise é do Dr. Wesley; a Iara só segue a entrevista curta
 export const BLOCO_JA_ENCAMINHADO = `CASO JÁ ENCAMINHADO AO DR. WESLEY (regras dele de 14/12): nesta conversa já foi dito que "essa situação exige que seja realmente o Dr. Wesley pra responder" e que ele vai entrar em contato. A análise do caso é dele. A entrevista CONTINUA: agora a sua mensagem é a próxima pergunta CURTA, UMA por mensagem, seguindo as ★ do ROTEIRO DO PRODUTO (e os dados essenciais, quando faltarem), mas SÓ o que ninguém perguntou ainda e ele não contou (confira o histórico, os documentos e a ficha). A cidade já foi perguntada. Ligue a resposta ao que ele disse, sem ritmo de robô. Não analise o caso, não prometa resultado, não pergunte dia e horário de ligação. Quando as ★ acabarem, encerre dizendo de novo que vai passar tudo pro Dr. Wesley e que ele entra em contato e, na mesma mensagem, faça a OFERTA DE OUTROS SERVIÇOS (etapa 04), se ainda não foi feita nesta etapa. Nessas mensagens a certeza é "alta" e "exige_wesley" é false.`;
+
+// Decisão do Dr. Wesley de 16/12 (casos Arnoldo 49 9112-2070 e Evandro 94 8422-8514): a frase "essa situação exige que
+// seja realmente o Dr. Wesley" só sai quando for imprescindível e o contato NÃO estiver falando com ele.
+
+/** O contato está falando direto com o Dr. Wesley ("Tudo bem, doutor?") ou a conversa é com ele (ele falou por último). */
+export function falandoComWesley(texto: string, historico: { role: string; body: string }[] = []): boolean {
+  const t = String(texto || '');
+  const vocativo = /\b(bom dia|boa tarde|boa noite|tudo bem|tudo bom|tudo certo|ol[aá]|oi|opa|fala|beleza|obrigad[oa]|valeu)\W{0,4}(meu )?(doutor|dr|wesley)\b/i.test(t)
+    || /(^|[.!?]\s*)(ô\s+)?(doutor|dr\.?|wesley)\s*[,!?]/i.test(t)
+    || /,\s*(meu )?(doutor|dr\.?|wesley)\s*[?!.]*\s*$/i.test(t);
+  if (vocativo) return true;
+  const ultimo = [...historico].reverse().find(m => m.role === 'wesley' || m.role === 'iara');
+  return ultimo?.role === 'wesley';
+}
+
+/** Imprescindível: só nos casos do agro em que o escritório atua (Proagro, seguro, dívida rural, leilão, revisão de juros). */
+export function encaminharImprescindivel(produto: string | null | undefined): boolean {
+  return /proagro|seguro|d[ií]vida|leil[aã]o|financiamento|revis|juros|m[aá]quina/i.test(String(produto || ''));
+}

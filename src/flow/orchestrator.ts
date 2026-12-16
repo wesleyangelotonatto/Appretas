@@ -990,10 +990,13 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
           // Regra do Dr. Wesley de 14/12 (caso Leonir): caso que exige o Dr. Wesley. Uma vez por conversa, fora da 1ª
           // mensagem e sem assunto sensível: sai a frase dele + a pergunta da cidade; a análise fica na fila e no CRM.
           const encMod = await import('../vendas/encaminhar');
+          const comWesley = encMod.falandoComWesley(textBody, historicoConversa);
           const encaminhar = !aberturaJaEnviada && !!semAbertura && !!rv.exigeWesley && rv.regra !== 'pergunta de esclarecimento (14/12)'
             && !rv.revisao?.sensivel && !rv.silencio && !encMod.jaEncaminhou(phone, historicoConversa)
             // Conversa que o próprio Dr. Wesley está conduzindo (caso Leandro, 15/12): "vou pedir pra ele entrar em contato" não cabe
-            && quadro.conduz !== 'wesley';
+            && quadro.conduz !== 'wesley'
+            // Decisão do Dr. Wesley de 16/12 (Arnoldo e Evandro): só quando imprescindível e quando não estão falando com ele
+            && !comWesley && encMod.encaminharImprescindivel(rv.produto);
           const ctxVendas = JSON.stringify({
             funcao: 'vendas', modo: posVendas, produto: rv.produto, etapaAtual: ficha?.etapa?.codigo || null,
             etapaSugerida: rv.etapaSugerida, proximoPasso: rv.proximoPasso, regra: rv.regra, mensagemCliente: textBody.slice(0, 500),
@@ -1077,6 +1080,12 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
             console.log(`[vendas] ${phone} escreveu de novo durante a redação — resposta adiada para juntar tudo`);
           } else if (aberturaJaEnviada) {
             console.log(`[vendas] abertura de lead já enviada a ${phone}; ficha atualizada`);
+          } else if (comWesley && rv.exigeWesley && !rv.silencio && !primeiraAoLead) {
+            // Falando direto com o Dr. Wesley sobre algo que é dele (16/12): a Iara não entra na conversa. Nada sai (nem frase de
+            // espera); a resposta sugerida fica na fila para ele, com aviso no painel.
+            savePendingApproval(phone, rv.mensagem, JSON.stringify({ ...JSON.parse(ctxVendas), motivoAprovacao: ['o contato está falando direto com o Dr. Wesley'] }));
+            io?.emit('alert', { phone, type: 'falando_com_wesley', message: `${displayName || phone} está falando com o senhor: a Iara não respondeu, sugestão na fila`, priority: 'high' });
+            console.log(`[vendas] ${phone}: falando direto com o Dr. Wesley — nada sai, sugestão para aprovação`);
           } else if (encaminhar) {
             const motivo = ['caso exige o Dr. Wesley'].concat(motivosIncerteza);
             await encaminharAoWesley(phone, generoFinal, displayName, io, posVendas, {
