@@ -24,7 +24,7 @@ const ENCERRAMENTOS_OBVIOS = [
 // das últimas mensagens. Em caso de erro/indefinição, NÃO envia o aviso:
 // um aviso a menos é preferível a incomodar um cliente que não está esperando nada
 // (foi exatamente o erro relatado — o padrão antigo assumia o oposto).
-async function precisaDeAviso(phone: string, ultimaMsgCliente: string): Promise<boolean> {
+export async function precisaDeAviso(phone: string, ultimaMsgCliente: string): Promise<boolean> {
   const texto = (ultimaMsgCliente || '').trim().slice(0, 1000);
   if (!texto) return false; // mídia sem legenda → aguarda análise, mas isso é raro nesse fluxo
   if (ENCERRAMENTOS_OBVIOS.some(re => re.test(texto))) return false;

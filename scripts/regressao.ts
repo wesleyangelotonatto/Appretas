@@ -693,6 +693,21 @@ async function main() {
     confere('citar o doutor não é falar com ele', !enc.falandoComWesley('o doutor vai me ligar quando?', [{ role: 'iara', body: 'oi' }]));
     confere('Evandro 16/12: aposentadoria/empréstimo não é imprescindível', !enc.encaminharImprescindivel('Aposentadoria rural') && !enc.encaminharImprescindivel(null));
     confere('Proagro negado continua imprescindível', enc.encaminharImprescindivel('Proagro negado') && enc.encaminharImprescindivel('Seguro agrícola de lavoura'));
+    // Cliente esperando o Dr. Wesley (16/12, 1 hora)
+    const ew = await import('../src/cron/esperandoWesley');
+    const dbm = await import('../src/memory/db');
+    const agora = Math.floor(Date.now() / 1000);
+    const ins = (ph: string, role: string, body: string, t: number) => dbm.getDb().prepare('INSERT INTO messages (phone, role, body, created_at) VALUES (?, ?, ?, ?)').run(ph, role, body, t);
+    ins('5549911220700', 'wesley', 'opa, beleza', agora - 3 * 3600); ins('5549911220700', 'client', 'Tudo bem, doutor? Como mando os papéis?', agora - 70 * 60);
+    ins('5549911220701', 'wesley', 'opa', agora - 3 * 3600); ins('5549911220701', 'client', 'e aí doutor?', agora - 20 * 60);
+    ins('5549911220702', 'iara', 'Teve problema com o Proagro?', agora - 3 * 3600); ins('5549911220702', 'client', 'sim', agora - 70 * 60);
+    ins('5549911220703', 'wesley', 'opa', agora - 3 * 3600); ins('5549911220703', 'client', 'oi doutor', agora - 80 * 60); ins('5549911220703', 'wesley', 'fala', agora - 60 * 60);
+    const esp = ew.conversasEsperandoWesley(agora, 60).map(x => x.phone);
+    confere('1 h sem resposta numa conversa do Dr. Wesley: entra', esp.includes('5549911220700'), esp);
+    confere('20 min sem resposta: ainda não', !esp.includes('5549911220701'));
+    confere('conversa sem o Dr. Wesley: o fluxo normal da Iara cuida', !esp.includes('5549911220702'));
+    confere('o Dr. Wesley já respondeu: não entra', !esp.includes('5549911220703'));
+    confere('quem respondeu por último foi o Dr. Wesley', ew.conversaDoWesley([{ role: 'iara' }, { role: 'wesley' }, { role: 'client' }]) && !ew.conversaDoWesley([{ role: 'wesley' }, { role: 'iara' }, { role: 'client' }]));
   }
 
   console.log('\n— ausência/férias não vai a lead (pedido de 16/12) —');

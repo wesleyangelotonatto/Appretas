@@ -304,6 +304,11 @@ cron.schedule('*/5 8-20 * * *', () => {
     .catch(err => console.error('[followup] erro:', err)).finally(() => { fuRodando = false; });
 }, { timezone: 'America/Sao_Paulo' });
 
+// Cliente esperando o Dr. Wesley há mais de 1 h (decisão dele de 16/12): a Iara responde pelo contexto, 8h–20h
+cron.schedule('*/5 8-19 * * *', () => {
+  import('./cron/esperandoWesley').then(m => m.rodarEsperandoWesley()).then(r => { if (r.respondidos) console.log(`[espera-wesley] ${r.respondidos} respondido(s) de ${r.vistos}`); }).catch(err => console.error('[espera-wesley] erro:', err));
+}, { timezone: 'America/Sao_Paulo' });
+
 cron.schedule('*/10 * * * *', () => {
   import('./cron/monitor').then(m => m.executarMonitor()).catch(err => console.error('[monitor] erro:', err));
 }, { timezone: TZ });
