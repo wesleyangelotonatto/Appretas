@@ -144,7 +144,7 @@ export interface RascunhoVendas {
   incompleto: boolean;
 }
 
-function resumoFicha(f: FichaCRM | null): string {
+export function resumoFicha(f: FichaCRM | null): string {
   if (!f) return '(sem ficha no CRM)';
   const notas = (f.ligacoesENotas || []).slice(0, 6).map(n =>
     `- ${new Date(n.em).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })} ${n.titulo}${n.detalhe ? ': ' + n.detalhe.slice(0, 300) : ''}`).join('\n');

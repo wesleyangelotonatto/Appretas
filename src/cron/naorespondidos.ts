@@ -17,6 +17,29 @@ const ENCERRAMENTOS_OBVIOS = [
   /^valeu[\s!.]*$/i,
 ];
 
+// Palavras de encerramento (Dr. Wesley, 16/12: "ok", "obrigado", "blz", "beleza", "fechou", "combinado" e similares).
+// Mensagem feita SÓ delas (com emoji, pontuação, "doutor" ou o nome) não espera resposta. "Sim" e "não" ficam de fora:
+// costumam responder a uma pergunta.
+const PALAVRAS_ENCERRAMENTO = new RegExp('^(?:' + [
+  'ok+', 'okay', 'okey', 'oks', 'blz', 'beleza', 'belezinha', 'fechou', 'fechado', 'combinado', 'certo', 'certinho', 'entendi', 'entendido',
+  'perfeito', 'show', 'top', 'joia', 'jóia', 'massa', 'tranquilo', 'suave', 'demorou', 'firmeza', 'valeu', 'vlw', 'obrigad[oa]', 'obg', 'brigad[oa]',
+  'muito', 'mto', 'agradeço', 'grat[oa]', 'de nada', 'tá bom', 'ta bom', 'tá', 'ta', 'tá certo', 'ta certo', 'então', 'entao', 'então tá', 'tudo certo',
+  'até mais', 'ate mais', 'até', 'abraço', 'abraços', 'boa noite', 'bom descanso', 'deus abençoe', 'amém', 'amem',
+  'doutor', 'dr', 'dra', 'iara', 'sr', 'senhor', 'e', 'pelo retorno', 'pela atenção', 'pela atencao',
+].join('|') + ')$', 'i');
+
+/** A mensagem é só encerramento ("ok", "blz", "beleza, obrigado doutor 👍", "fechou!"): não espera resposta. */
+export function soEncerramento(texto: string): boolean {
+  const t = (texto || '').toLowerCase().replace(/[\p{Extended_Pictographic}\u{FE0F}\u{1F3FB}-\u{1F3FF}]/gu, ' ').replace(/[!.,;:?…~\-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!t) return /\p{Extended_Pictographic}/u.test(texto || ''); // só emoji (👍🙏) também é encerramento
+  // Junta as palavras compostas antes de conferir uma a uma
+  const partes = t.replace(/\b(tá|ta) (bom|certo)\b/g, '$1_$2').replace(/\b(de) (nada)\b/g, '$1_$2').replace(/\b(até|ate) (mais)\b/g, '$1_$2')
+    .replace(/\b(tudo) (certo)\b/g, '$1_$2').replace(/\b(boa) (noite)\b/g, '$1_$2').replace(/\b(bom) (descanso)\b/g, '$1_$2')
+    .replace(/\b(deus) (abençoe)\b/g, '$1_$2').replace(/\b(pelo) (retorno)\b/g, '$1_$2').replace(/\b(pela) (atenção|atencao)\b/g, '$1_$2')
+    .replace(/\b(então|entao) (tá|ta)\b/g, '$1_$2').split(' ');
+  return partes.length <= 8 && partes.every(p => PALAVRAS_ENCERRAMENTO.test(p.replace(/_/g, ' ')));
+}
+
 // Decide, com apoio de IA, se a última mensagem do cliente realmente ainda
 // aguarda uma resposta do escritório. Regras puramente por palavra-chave
 // erram demais (ex.: "boa tarde" pode ser saudação de despedida OU abertura
@@ -24,10 +47,10 @@ const ENCERRAMENTOS_OBVIOS = [
 // das últimas mensagens. Em caso de erro/indefinição, NÃO envia o aviso:
 // um aviso a menos é preferível a incomodar um cliente que não está esperando nada
 // (foi exatamente o erro relatado — o padrão antigo assumia o oposto).
-async function precisaDeAviso(phone: string, ultimaMsgCliente: string): Promise<boolean> {
+export async function precisaDeAviso(phone: string, ultimaMsgCliente: string): Promise<boolean> {
   const texto = (ultimaMsgCliente || '').trim().slice(0, 1000);
   if (!texto) return false; // mídia sem legenda → aguarda análise, mas isso é raro nesse fluxo
-  if (ENCERRAMENTOS_OBVIOS.some(re => re.test(texto))) return false;
+  if (ENCERRAMENTOS_OBVIOS.some(re => re.test(texto)) || soEncerramento(texto)) return false;
 
   try {
     const db = getDb();
