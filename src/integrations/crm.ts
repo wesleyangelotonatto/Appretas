@@ -98,13 +98,15 @@ export async function sugerirEtapa(phone: string, para: string, dados: Record<st
 }
 
 // Transcrição de áudio repassada ao CRM (4.13): evita transcrever duas vezes
-export async function enviarTranscricaoAoCRM(phone: string, texto: string) {
+// Só transcrição que deu certo vai ao CRM: com a falha ("não foi possível transcrever") o CRM tenta por conta própria.
+// doWesley: áudio do Dr. Wesley (16/12: era transcrito pela Iara e pelo CRM, gastando em dobro o limite do Groq).
+export async function enviarTranscricaoAoCRM(phone: string, texto: string, doWesley = false) {
   const url = process.env.CRM_URL, chave = process.env.CRM_API_KEY;
-  if (!url || !chave || !texto) return;
+  if (!url || !chave || !texto || /não foi possível transcrever|sem conteúdo disponível/i.test(texto)) return;
   try {
     await fetch(url.replace(/\/$/, '') + '/api/integracao/transcricao', {
       method: 'POST', headers: { 'x-api-key': chave, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ telefone: phone.replace(/\D/g, ''), texto }), signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({ telefone: phone.replace(/\D/g, ''), texto, doWesley }), signal: AbortSignal.timeout(10000),
     });
   } catch (err) { console.error('[crm] transcricao:', (err as Error).message); }
 }

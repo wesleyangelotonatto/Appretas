@@ -245,6 +245,8 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
           if (!session) upsertSession(phone, { name: waName || phone, status: 'ativo' });
           console.log('[webhook] áudio do Dr. Wesley', falhou ? 'sem transcrição' : 'transcrito', '|', phone);
           if (!falhou) {
+            // O CRM usa esta transcrição em vez de transcrever o mesmo áudio de novo (16/12)
+            import('../integrations/crm').then(m => m.enviarTranscricaoAoCRM(phone, texto, true)).catch(() => {});
             import('../followup/pendencias').then(m => m.sugerirDe(phone, texto)).catch(() => {});
             import('../financeiro/cobranca').then(m => m.detectarCombinado(phone, texto, 'wesley')).catch(() => {});
             detectAppointment(phone, texto, session?.name, req.app.locals.io).catch(() => {});
