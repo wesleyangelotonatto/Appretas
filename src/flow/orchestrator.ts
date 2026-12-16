@@ -1040,7 +1040,12 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
             ? recLead.recepcaoLead(generoFinal, displayName, rv.produto || ficha?.origem || null)
             : recLead.comAberturaDoDia(phone, rv.mensagem, displayName, { lead: true });
           // A abertura de lead é texto fixo: não depende do revisor (só vai para aprovação em treino)
-          if (!aberturaJaEnviada && !primeiraAoLead && devolverParaJanela(phone, textBody)) {
+          // Caso 555596446252 (16/12, 8h17): o Dr. Wesley começou a escrever enquanto a Iara redigia ("escrevi errado",
+          // "no caso é proagro") e a frase de espera dela saiu 10 s depois, por cima dele. Mesma regra do caminho da
+          // Secretária: re-checa logo antes de enviar; se ele escreveu, a conversa é dele e nada sai (nem rascunho).
+          if (!aberturaJaEnviada && !calibrando && !ordemDeResponder && (wesleyFalouPorUltimo(phone) || houveRespostaDeWesley(MINUTOS_ATIVIDADE_WESLEY, phone))) {
+            console.log(`[vendas] rascunho pronto mas o Dr. Wesley escreveu durante a redação — nada sai para ${phone}`);
+          } else if (!aberturaJaEnviada && !primeiraAoLead && devolverParaJanela(phone, textBody)) {
             // Chegou mensagem nova enquanto a Iara redigia: nada sai agora; o bloco volta para a janela e a
             // resposta única sai quando ele parar, levando tudo em conta (caso de 10/12)
             console.log(`[vendas] ${phone} escreveu de novo durante a redação — resposta adiada para juntar tudo`);
