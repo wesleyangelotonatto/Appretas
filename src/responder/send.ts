@@ -125,7 +125,8 @@ export async function sendMessage(
   if (!ehDoEscritorio && !sistemaPausado() && !modoCalibragem() && opts.contexto !== 'literal') {
     try {
       const ctx = await import('./contexto');
-      const chaveRetido = String(phone).replace(/\D/g, '').slice(-8) + '|' + text.trim().slice(0, 200);
+      // Por contato + tipo de texto (16/12: o aviso de golpe muda um pouco a cada vez e era relido a cada 10 min)
+      const chaveRetido = String(phone).replace(/\D/g, '').slice(-8) + '|' + (opts.rotulo || text.trim().slice(0, 200));
       if (opts.proativo && Date.now() - (retidosHoje.get(chaveRetido) || 0) < 20 * 3600 * 1000) {
         // Já segurado há pouco: não gasta outra leitura com o mesmo texto (16/12: 14 tentativas a cada 10 min)
         return { status: 'retido', corpo: text };
