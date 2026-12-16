@@ -659,6 +659,35 @@ async function main() {
     confere('leitura do caso indisponível: texto pronto mantido e enviado', (r.status === 'enviado' || r.status === 'na_fila') && enviados.length === antes + 1 && r.texto === 'Recebi aqui, já retorno.', r);
   }
 
+  console.log('\n— memória do contato (regra absoluta de 16/12, caso Leandro 51 9847-5482) —');
+  {
+    const mc = await import('../src/memory/memoriaContato');
+    const vd = await import('../src/vendas/vendas');
+    const cx = await import('../src/responder/contexto');
+    // Texto como o CRM monta a ficha do caso (montarTexto): campos em maiúsculas separados por linha em branco
+    const memLeandro = 'RESUMO DO CASO\nLeandro Rosinski, produtor de soja. Proagro da safra 2024 negado pelo Banrisul: alegaram área mapeada que ele não conseguiu plantar. Tem todas as notas de insumos.\n\nDOCUMENTOS ENVIADOS\n• 10/12/2026 — mensagens do Proagro encaminhadas\n\nCOMBINADOS E ACORDOS\n• 10/12/2026 — Dr. Wesley pede os documentos ao gerente do Banrisul\n\nO QUE FALTA?\n☐ documentos do Proagro do banco — pedido em 10/12/2026';
+    confere('resumo da memória isola o campo resumo', /Banrisul/.test(mc.resumoDaMemoria(memLeandro)) && !/gerente/.test(mc.resumoDaMemoria(memLeandro)));
+    confere('Leandro: safra 2024 na memória, pergunta da safra NÃO sai', vd.tirarJaSabidas(['Em qual safra, de que ano?', 'O banco disse por que não ia pagar? O que ele disse?'], memLeandro).every(p => !/safra/i.test(p)));
+    confere('Leandro: banco já sabido, pergunta do banco não sai', vd.tirarJaSabidas(['Em qual banco fez o financiamento?'], memLeandro).length === 0);
+    confere('Leandro: lavoura já sabida', vd.tirarJaSabidas(['O que plantou?'], memLeandro).length === 0);
+    confere('o que a memória não sabe continua sendo perguntado (cidade)', vd.tirarJaSabidas(['Em qual cidade fica a lavoura?'], memLeandro).length === 1);
+    confere('data de documento não conta como ano do caso', vd.tirarJaSabidas(['Em qual safra, de que ano?'], 'RESUMO DO CASO\nProdutor com seguro negado.\n\nDOCUMENTOS ENVIADOS\n• 10/12/2026 — apólice').length === 1);
+    confere('sem memória, nada muda', vd.tirarJaSabidas(['Em qual safra, de que ano?'], null).length === 1);
+    confere('dados essenciais: memória conta como dito', vd.dadosEssenciaisQueFaltam('proagro', 'boa tarde', null, memLeandro).length === 0, vd.dadosEssenciaisQueFaltam('proagro', 'boa tarde', null, memLeandro));
+    confere('dados essenciais: sem memória, falta tudo', vd.dadosEssenciaisQueFaltam('proagro', 'boa tarde', null, null).length === 3);
+    confere('Leandro 16/12: "queria ver como mando" é pergunta dele', cx.clientePerguntou('Boa tarde, tudo bem? O Banrisul já me deu os papéis lá que foram pedidos, tá? Só que eu queria ver como eu mando'));
+    confere('resposta curta não é pergunta', !cx.clientePerguntou('2024') && !cx.clientePerguntou('Soja'));
+    confere('"Cópia de apólice de seguro?" é pergunta', cx.clientePerguntou('Cópia de apólice de seguro?'));
+    // Quando esperar o CRM atualizar a memória
+    confere('conversa curta sem memória: a leitura de 30 cobre, não espera', mc.decidir(null, 12, 12).acao === 'sem_memoria');
+    confere('conversa longa sem memória: espera a memória antes de responder', mc.decidir(null, 80, 80).acao === 'esperar');
+    const rc = { texto: memLeandro, em: 1, ultimaMsg: 1 };
+    confere('memória em dia: usa', mc.decidir(rc, 80, 3).acao === 'usar');
+    confere('memória um pouco atrasada: usa e atualiza depois', mc.decidir(rc, 80, 10).acao === 'atualizar_depois');
+    confere('memória muito atrasada (fora da leitura de 30): espera', mc.decidir(rc, 80, 28).acao === 'esperar');
+    confere('bloco da memória vai ao pedido da Iara', /JÁ É SABIDO/.test(mc.BLOCO_MEMORIA(memLeandro)) && mc.BLOCO_MEMORIA(null) === '');
+  }
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });

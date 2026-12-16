@@ -37,6 +37,27 @@ export interface FichaCRM {
   envios?: Record<string, number>;
   tarefasAbertas?: string[];
   documentos?: { completos: boolean; faltam: string[]; dataPrometida: string | null } | null;
+  // Ficha do caso (resumo, documentos, combinados, o que falta), feita pelo CRM a partir da conversa INTEIRA (inclusive
+  // a do Dr. Wesley, áudios e documentos). É a memória do contato que a Iara lê antes de responder (regra de 16/12).
+  resumoCaso?: ResumoCasoCRM | null;
+}
+
+export interface ResumoCasoCRM { texto: string; em: number; ultimaMsg: number }
+
+// Pede ao CRM a ficha do caso em dia. esperar=true: o CRM atualiza agora e devolve (pode levar até ~1 min);
+// false: só devolve a que tem e, se estiver atrasada, atualiza em segundo plano.
+export async function pedirResumoDoCaso(phone: string, esperar: boolean): Promise<ResumoCasoCRM | null> {
+  const url = process.env.CRM_URL, chave = process.env.CRM_API_KEY;
+  if (!url || !chave) return null;
+  try {
+    const r = await fetch(url.replace(/\/$/, '') + '/api/integracao/ficha/' + encodeURIComponent(phone.replace(/\D/g, '')) + '/resumo-caso', {
+      method: 'POST', headers: { 'x-api-key': chave, 'Content-Type': 'application/json' }, body: JSON.stringify({ esperar }),
+      signal: AbortSignal.timeout(esperar ? 70000 : 10000),
+    });
+    if (!r.ok) { console.error(`[crm] resumo-caso: HTTP ${r.status}`); return null; }
+    const j: any = await r.json();
+    return j?.resumoCaso && j.resumoCaso.texto ? j.resumoCaso as ResumoCasoCRM : null;
+  } catch (err) { console.error('[crm] resumo-caso:', (err as Error).message); return null; }
 }
 
 // Registro na ficha: rascunho, nota interna, tarefa para o Wesley ou perfil vivo

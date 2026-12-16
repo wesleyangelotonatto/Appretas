@@ -14,6 +14,7 @@ import { fichaDoCRM, configDoCRM, FichaCRM, registrarNaFicha } from '../integrat
 import { PRINCIPIO, CONEXAO, QUEMFALA, OBJECOES, COMPORTAMENTO, COMANDO, COMUM } from './textosPlano';
 import type { Genero } from '../persona';
 import { texto as textoEditavel } from '../textos/textos';
+import { memoriaDoContato, resumoDaMemoria, BLOCO_MEMORIA } from '../memory/memoriaContato';
 import { blocoParaInstrucoes, exemplosParecidos } from './aprendizado';
 
 export type PosicaoVendas = 'desligada' | 'treino' | 'ligada';
@@ -133,6 +134,8 @@ export interface RascunhoVendas {
   silencio?: boolean;
   // Mensagem de espera escrita pela Iara lendo a conversa (15/12): sai quando o rascunho precisa da aprovação
   mensagemEspera?: string | null;
+  // Memória do contato (16/12): ficha do caso do CRM, da conversa inteira
+  memoria?: string | null;
   mensagem: string;
   etapaSugerida: string | null;
   proximoPasso: string | null;
@@ -196,13 +199,14 @@ const RE_LAVOURA = /\b(soja|milho|trigo|feij[aã]o|caf[eé]|arroz|aveia|cevada|a
 // rascunho ia para a fila por "falta qual safra" com a safra já dita. Agora qualquer par de anos com barra conta.
 const RE_SAFRA = /\bsafr(a|inha)\s+(de\s+|d[ao]\s+)?((19|20)?\d\d\s*\/\s*(19|20)?\d\d|(19|20)\d\d|ver[aã]o|inverno|passada|retrasada|atual|dess?e ano|dest?e ano)|\b(19|20)?\d\d\s*\/\s*(19|20)?\d\d\b|\bsafrinha\b|\bsafra (de )?(ver[aã]o|inverno)\b/i;
 const RE_ANO = /\b20[0-3]\d\b|\bano passado\b|\bano retrasado\b|\b(ess?e|est?e|ness?e|nest?e) ano\b|\bh[aá] \d+ anos?\b|\b(faz|fazem) \d+ anos?\b/i;
-export function dadosEssenciaisQueFaltam(produtoId: string | null | undefined, textoDoContato: string, ficha: FichaCRM | null): string[] {
+export function dadosEssenciaisQueFaltam(produtoId: string | null | undefined, textoDoContato: string, ficha: FichaCRM | null, memoria: string | null = null): string[] {
   if (!produtoId || !/proagro|seguro_agricola/i.test(produtoId)) return [];
   // O que o contato disse (inclusive o conteúdo lido dos documentos dele) + o que a ficha do CRM já sabe: respostas da
   // entrevista, perfil, notas e ligações da equipe e notas da Iara. As perguntas do escritório não contam ("soja ou milho?").
   const respostas = Object.values(ficha?.entrevista?.respostas || {}).map(r => String(r.resposta || '')).join(' ');
   const notas = (ficha?.ligacoesENotas || []).map(n => `${n.titulo || ''} ${n.detalhe || ''}`).concat((ficha?.notasIara || []).map(n => String(n.detalhe || ''))).join(' ');
-  const t = `${textoDoContato} ${respostas} ${ficha?.perfil || ''} ${notas}`;
+  // Memória do contato (16/12): só o resumo do caso, porque as datas das outras linhas parecem "ano"
+  const t = `${textoDoContato} ${respostas} ${ficha?.perfil || ''} ${notas} ${resumoDaMemoria(memoria)}`;
   const faltam: string[] = [];
   if (!RE_LAVOURA.test(t)) faltam.push('a lavoura (o que plantou)');
   if (!RE_SAFRA.test(t)) faltam.push('qual safra');
@@ -257,6 +261,27 @@ export function estrelasQueFaltam(perguntas: string[], respondidas: Record<strin
   return Array.from(new Set(daIara.map(n => parseInt(String(n), 10))))
     .filter(n => n >= 1 && n <= perguntas.length && ehEstrela(perguntas[n - 1]) && !respondidas[String(n)])
     .map(n => String(perguntas[n - 1]).replace(/^\s*★\s*/, ''));
+}
+
+/**
+ * Regra absoluta de 16/12 (caso Leandro): pergunta ★ cujo dado já está na memória do contato não sai, mesmo que a IA
+ * diga que falta. Confere pelo resumo do caso (lavoura, safra/ano, banco, seguradora, cidade, motivo, data da negativa).
+ */
+const RE_BANCO = /\b(banco|banrisul|sicredi|sicoob|cresol|bradesco|ita[uú]|santander|caixa econ[oô]mica|banco do brasil|bb|cooperativa|unicred|basa|bnb|bndes)\b/i;
+const RE_SEGURADORA = /\b(seguradora|mapfre|sancor|brasilseg|allianz|tokio|essor|fairfax|swiss|newe|ezze|aliança do brasil|porto seguro|sompo|chubb)\b/i;
+const RE_ANO_DO_CASO = /\b(safra|proagro|seguro|plant\w*|colheita|negad\w*|negativa)\b[^.\n]{0,60}\b(19|20)\d\d\b|\b(19|20)\d\d\b[^.\n]{0,30}\b(safra|proagro|seguro|soja|milho|trigo)\b/i;
+export function tirarJaSabidas(perguntas: string[] | undefined, memoria: string | null | undefined): string[] {
+  const r = resumoDaMemoria(memoria);
+  if (!perguntas || !perguntas.length || !r.trim()) return perguntas || [];
+  return perguntas.filter(p => {
+    const q = String(p || '');
+    if (/cidade|munic[ií]pio/i.test(q)) return !/\b(cidade|munic[ií]pio|de [A-ZÁÉÍÓÚ][a-zà-ú]+ ?\(?[A-Z]{2}\)?|\/[A-Z]{2}\b|- [A-Z]{2}\b)/.test(r);
+    if (/safra|\bano\b/i.test(q)) return !(RE_SAFRA.test(r) || RE_ANO_DO_CASO.test(r));
+    if (/plant|lavoura|cultura/i.test(q) && !/aconteceu/i.test(q)) return !RE_LAVOURA.test(r);
+    if (/banco/i.test(q) && !/disse|negou|pagou/i.test(q)) return !RE_BANCO.test(r);
+    if (/seguradora/i.test(q)) return !RE_SEGURADORA.test(r);
+    return true;
+  });
 }
 
 const RE_PEDE_DOC_OU_LIGACAO = /\b(documento|laudo|ap[oó]lice|contrato|negativa|comunicado|foto|papel|extrato|comprovante|c[eé]dula|matr[ií]cula|ficha gr[aá]fica)\w*\b[^?]*\?|\b(manda|mande|envia|envie)\w*\b[^.?!]*\b(documento|laudo|ap[oó]lice|contrato|negativa|foto|papel|c[eé]dula)|\blig(ar|ação|acao|o|amos)\b[^?]*\?|\b(dia|hor[aá]rio)\b[^?]*\b(melhor|bom|fica)\b[^?]*\?/i;
@@ -378,6 +403,8 @@ export async function redigirVendas(phone: string, mensagemCliente: string, hist
   // Simulador (7.18, item 18): sem ficha real e sem gravar nada no CRM
   const [ficha0, cfg] = await Promise.all([sim ? Promise.resolve(null) : fichaDoCRM(phone), configDoCRM()]);
   const ficha: FichaCRM | null = sim && sim.produtoId ? ({ produto: sim.produtoId } as any) : ficha0;
+  // Memória do contato (regra absoluta de 16/12): a conversa inteira e os documentos, pela ficha do caso do CRM
+  const memoria = sim ? null : await memoriaDoContato(phone, ficha0).catch(() => null);
   const produtos = ((cfg as any)?.produtos?.produtos || []) as Produto[];
   const textoConversa = historico.map(m => m.body).join(' ') + ' ' + mensagemCliente;
   const encaminhado = jaEncaminhou(phone, historico);
@@ -402,7 +429,7 @@ export async function redigirVendas(phone: string, mensagemCliente: string, hist
   const respondidas = respostasPorPergunta(perguntas, ent?.respostas || {});
   const textoDoContato = historico.filter(m => m.role === 'client').map(m => String(m.body || '')).concat([String(mensagemCliente || '')]).join(' ');
   // Ficha do CRM só para quem já tem histórico (pedido de 13/12): contato novo não tem nada nela sobre o caso
-  const faltamEssenciais = toque ? [] : dadosEssenciaisQueFaltam(produto?.id, textoDoContato, contatoComHistorico(sim ? 'simulador' : phone, historico) ? ficha : null);
+  const faltamEssenciais = toque ? [] : dadosEssenciaisQueFaltam(produto?.id, textoDoContato, contatoComHistorico(sim ? 'simulador' : phone, historico) ? ficha : null, memoria);
   // Perguntas ★ = obrigatórias (POP de 14/12): nunca são puladas, nem em conversa já estruturada. As outras ficam
   // para a conversa do Dr. Wesley. Na conversa estruturada só aparecem as ★ que ainda faltam.
   const roteiro = perguntas.length ? blocoRoteiro(perguntas, respondidas, !!estruturada) : '';
@@ -418,7 +445,9 @@ Se o lead resistir à entrada, use SOMENTE a rodada ${Math.min(rod + 1, 5)} (um 
     ? formatarHistorico(compactarArquivos(historico))
     : '(sem mensagens recentes nesta conversa. Se for lead novo, o sistema envia sozinho a abertura fixa e o seu texto não sai; se o contato já conversou com o escritório antes, o seu texto É enviado. Por isso escreva uma resposta normal ao que ele disse, sem repetir a abertura "tudo em paz por aí? Teve problemas com o Seguro na lavoura…", e preencha normalmente os demais campos do JSON.)';
 
-  const pedido = `FICHA DO LEAD NO CRM:
+  const pedido = `${BLOCO_MEMORIA(memoria)}
+
+FICHA DO LEAD NO CRM:
 ${resumoFicha(ficha)}
 ${roteiro}
 ${objTxt}
@@ -536,7 +565,8 @@ Responda SOMENTE com um JSON, sem markdown:
     assuntoIndefinido: j?.assunto_indefinido === true,
     exigeWesley: j?.exige_wesley === true && !encaminhado,
     faltamEssenciais: combinarEssenciais(faltamEssenciais, j?.essenciais),
-    faltamEstrelas: estrelasQueFaltam(perguntas, respondidas, j?.estrelas_faltam),
+    faltamEstrelas: tirarJaSabidas(estrelasQueFaltam(perguntas, respondidas, j?.estrelas_faltam), memoria),
+    memoria,
     provasAceitas: j?.provas_aceitas === true, fraseObrigatoria: [1, 2, 3].includes(Number(j?.frase_obrigatoria)) ? Number(j.frase_obrigatoria) : null,
   };
 }
@@ -666,7 +696,7 @@ export function perguntaQueFalta(estrelas: string[] | undefined, essenciais: str
 export async function reescreverPorAvisos(rv: RascunhoVendas, historico: Array<{ role: string; body: string }>, avisos: string[], proxima: string | null = null): Promise<string | null> {
   const pedido = `Você é a Iara, secretária do escritório do Dr. Wesley (advocacia do agro), e vai reescrever a sua próxima mensagem de WhatsApp a um lead.
 Leia a conversa inteira antes (regra absoluta do Dr. Wesley de 15/12: observar o contexto, entender o caso, e só então responder).
-
+${rv.memoria ? '\n' + BLOCO_MEMORIA(rv.memoria) + '\n' : ''}
 CONVERSA (a mais recente por último):
 ${formatarHistorico(compactarArquivos(historico), MENSAGENS_LIDAS)}
 
@@ -677,7 +707,7 @@ A MENSAGEM QUE VOCÊ IA MANDAR:
 
 O QUE A CONFERÊNCIA APONTOU:
 ${avisos.map(a => '- ' + a).join('\n')}
-${proxima ? `\nPRÓXIMA PERGUNTA OBRIGATÓRIA DO ROTEIRO (POP do Dr. Wesley): "${proxima}"\nA sua mensagem TEM de terminar com esta pergunta (pode ajustar as palavras para soar natural, sem mudar o que pergunta), a não ser que a conversa mostre que ela já foi respondida. Nesta mensagem não peça documento, negativa, foto nem ligação.\n` : ''}
+${proxima ? `\nPRÓXIMA PERGUNTA OBRIGATÓRIA DO ROTEIRO (POP do Dr. Wesley): "${proxima}"\nA sua mensagem TEM de terminar com esta pergunta (pode ajustar as palavras para soar natural, sem mudar o que pergunta), a não ser que a conversa ou a MEMÓRIA DO CONTATO mostre que ela já foi respondida. Nesta mensagem não peça documento, negativa, foto nem ligação, a não ser para responder a uma pergunta que ele mesmo fez (ex.: "como mando os papéis?").\n` : ''}
 Reescreva respondendo ao que o lead acabou de dizer, no assunto que a conversa estava tratando.
 - Se falta perguntar algo obrigatório (lavoura, safra, ano ou pergunta ★), não peça documento nem marque ligação nesta mensagem: responda ao que ele disse e faça a pergunta que falta, com naturalidade, só se ela já não foi respondida na conversa (com outras palavras também conta: "2024", "26/26", "da soja"). Se ele está respondendo outra coisa (por exemplo, uma pergunta do Dr. Wesley sobre o gerente ou um documento), responda a isso e faça a pergunta que falta de um jeito que caiba.
 - Nada de "Certo", "Anotado", "Entendi" de novo, nem devolver o dado que ele acabou de dizer.
