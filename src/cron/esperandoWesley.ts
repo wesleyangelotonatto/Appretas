@@ -1,9 +1,13 @@
-// Cliente esperando o Dr. Wesley (decisão dele de 16/12): nas conversas em que a Iara fica de fora porque o contato
-// está falando com ele ("Wesley atendendo", "falando direto com o Dr. Wesley"), se a mensagem do contato fica 1 hora
-// sem resposta (nem dele nem da Iara), a Iara responde mesmo assim: lê a conversa e a memória do contato, se
-// apresenta como secretária, diz que ele está em atendimento e já viu, e responde o que for simples (como mandar
-// documento, confirmar o que chegou). Análise e decisão ficam com ele. Uma resposta por espera; só entre 8h e 20h
-// (mensagem da noite é respondida a partir das 8h). "Ok", "obrigado" e despedida não recebem nada.
+// Ninguém fica sem resposta (decisões do Dr. Wesley de 16/12: "quando o cliente fica muito tempo sem resposta esperando
+// eu, é importante que ela responda mesmo assim" e "essa regra tem que valer para todos"). Em qualquer conversa
+// individual em que a mensagem do contato fica 1 hora sem resposta (nem dele nem da Iara), a Iara responde mesmo
+// assim, seja qual for o motivo do silêncio: o contato está falando com ele ("Wesley atendendo", "falando direto com o
+// Dr. Wesley"), a leitura do caso segurou o texto dela, o rascunho ficou na fila ou o envio falhou. Ela lê a conversa e a
+// memória do contato. Se ele conduz a conversa, se apresenta como secretária e diz que ele está em atendimento e já viu;
+// nos outros casos, continua a conversa pelo caso. Responde o que for simples; análise e decisão ficam com ele.
+// Uma resposta por espera; só entre 8h e 20h (mensagem da noite é respondida a partir das 8h). "Ok", "obrigado" e
+// despedida não recebem nada. Os interruptores continuam valendo (Pausada, Só treino, Vendas desligada para lead,
+// Demais contatos desligado para os outros), assim como pausa no contato, lista de bloqueio e descadastro.
 import { criarMensagem } from '../ia';
 import { getDb, getHistory, getSession, isBlacklisted, saveMessage, getSetting, setSetting } from '../memory/db';
 import { sendMessage, sistemaPausado, modoCalibragem } from '../responder/send';
@@ -15,8 +19,8 @@ import { memoriaDoContato, BLOCO_MEMORIA } from '../memory/memoriaContato';
 
 export const MINUTOS_ESPERA = parseInt(process.env.MINUTOS_ESPERA_WESLEY || '') || 60;
 
-/** Conversas do Dr. Wesley em que a última mensagem é do contato, sem resposta há mais de `minutos` (e menos de 24 h). */
-export function conversasEsperandoWesley(agoraSeg = Math.floor(Date.now() / 1000), minutos = MINUTOS_ESPERA): Array<{ phone: string; ultimo: number; body: string }> {
+/** Conversas individuais em que a última mensagem é do contato, sem resposta há mais de `minutos` (e menos de 24 h). */
+export function conversasEsperandoWesley(agoraSeg = Math.floor(Date.now() / 1000), minutos = MINUTOS_ESPERA): Array<{ phone: string; ultimo: number; body: string; ultimo_wesley: number | null }> {
   const ate = agoraSeg - minutos * 60, desde = agoraSeg - 24 * 3600, semana = agoraSeg - 7 * 86400;
   return getDb().prepare(`
     WITH u AS (
@@ -26,14 +30,13 @@ export function conversasEsperandoWesley(agoraSeg = Math.floor(Date.now() / 1000
         MAX(CASE WHEN role = 'wesley' THEN created_at END) AS ultimo_wesley
       FROM messages WHERE created_at > ? GROUP BY phone
     )
-    SELECT u.phone, u.ultimo_cliente AS ultimo,
+    SELECT u.phone, u.ultimo_cliente AS ultimo, u.ultimo_wesley,
       (SELECT body FROM messages m WHERE m.phone = u.phone AND m.role = 'client' ORDER BY created_at DESC, rowid DESC LIMIT 1) AS body
     FROM u
     WHERE u.ultimo_cliente IS NOT NULL AND u.ultimo_cliente <= ? AND u.ultimo_cliente > ?
       AND (u.ultima_resposta IS NULL OR u.ultima_resposta < u.ultimo_cliente)
-      AND u.ultimo_wesley IS NOT NULL AND u.ultimo_wesley > ?
       AND u.phone NOT LIKE '%@g.us'
-  `).all(semana, ate, desde, semana) as any[];
+  `).all(semana, ate, desde) as any[];
 }
 
 /** A conversa é do Dr. Wesley: foi ele, e não a Iara, quem respondeu por último antes da mensagem que espera. */
@@ -46,7 +49,23 @@ function horaSP(): number {
   return parseInt(new Date().toLocaleString('en-US', { timeZone: 'America/Sao_Paulo', hour: 'numeric', hour12: false }), 10) % 24;
 }
 
-async function redigir(phone: string, historico: Array<{ role: string; body: string }>, memoria: string | null, nome: string | null): Promise<string | null> {
+/** O Dr. Wesley conduz a conversa: foi ele quem respondeu por último, ou escreveu nas 3 h antes da mensagem que espera. */
+export function wesleyConduz(historico: Array<{ role: string }>, ultimoWesley: number | null, ultimoCliente: number): boolean {
+  return conversaDoWesley(historico) || (!!ultimoWesley && ultimoWesley > ultimoCliente - 3 * 3600);
+}
+
+const SITUACAO_WESLEY = `SITUAÇÃO (decisão do Dr. Wesley de 16/12): este contato está conversando com o Dr. Wesley, e a última mensagem dele está há mais de 1 hora sem resposta. O Dr. Wesley pediu que, quando o cliente fica muito tempo esperando, você responda mesmo assim.
+Escreva UMA mensagem curta de WhatsApp (no máximo 3 frases), lendo o caso:
+- Se ainda não se apresentou nesta conversa, apresente-se: "Aqui é a Iara, secretária do Dr. Wesley".
+- Diga, com naturalidade e sem frase pronta, que o Dr. Wesley está em atendimento e já viu a mensagem, e que ele responde assim que puder.`;
+
+const SITUACAO_GERAL = `SITUAÇÃO (decisão do Dr. Wesley de 16/12: ninguém fica sem atendimento): a última mensagem deste contato está há mais de 1 hora sem resposta do escritório. Responda agora, pelo caso.
+Escreva UMA mensagem curta de WhatsApp (no máximo 3 frases), lendo o caso:
+- Continue a conversa de onde ela parou, respondendo ao que o contato disse por último. Se for um lead em entrevista, faça a próxima pergunta que ainda falta (uma só).
+- Se ainda não se apresentou nesta conversa e for citar o Dr. Wesley, apresente-se: "Aqui é a Iara, secretária do Dr. Wesley".
+- O que depende da análise do Dr. Wesley: diga que ele vai olhar e retorna, sem prometer prazo nem resultado.`;
+
+async function redigir(phone: string, historico: Array<{ role: string; body: string }>, memoria: string | null, nome: string | null, comWesley = true): Promise<string | null> {
   const pedido = `${BLOCO_MEMORIA(memoria)}
 
 CONVERSA (a mais recente por último; "Dr. Wesley" é o próprio advogado falando):
@@ -54,10 +73,7 @@ ${formatarHistorico(historico, 30)}
 
 ${blocoQuemConduz(historico)}
 
-SITUAÇÃO (decisão do Dr. Wesley de 16/12): este contato está conversando com o Dr. Wesley, e a última mensagem dele está há mais de 1 hora sem resposta. O Dr. Wesley pediu que, quando o cliente fica muito tempo esperando, você responda mesmo assim.
-Escreva UMA mensagem curta de WhatsApp (no máximo 3 frases), lendo o caso:
-- Se ainda não se apresentou nesta conversa, apresente-se: "Aqui é a Iara, secretária do Dr. Wesley".
-- Diga, com naturalidade e sem frase pronta, que o Dr. Wesley está em atendimento e já viu a mensagem, e que ele responde assim que puder.
+${comWesley ? SITUACAO_WESLEY : SITUACAO_GERAL}
 - Se o que ele perguntou é simples (como mandar documento, se chegou o que ele mandou, horário, endereço), responda. Análise do caso, chances, valores, prazos de processo e decisões são do Dr. Wesley: não responda isso, nem prometa resultado.
 - Não repita o que já foi dito, não pergunte o que a memória ou a conversa já respondem, nada de "Certo"/"Anotado".
 - Chame pelo primeiro nome${nome ? ` (${nome})` : ''} quando souber.
@@ -85,7 +101,7 @@ export async function rodarEsperandoWesley(): Promise<{ respondidos: number; vis
       setSetting(marca, String(c.ultimo));
       if (isBlacklisted(c.phone) || descadastrado(c.phone) || (getSession(c.phone) as any)?.status === 'pausado') continue;
       const historico = (getHistory(c.phone, 30) as any[]).map(m => ({ role: m.role, body: m.body }));
-      if (!conversaDoWesley(historico)) continue; // a Iara já estava conversando: o fluxo normal dela cuida
+      const comWesley = wesleyConduz(historico, c.ultimo_wesley, c.ultimo);
       const ficha = await fichaDoCRM(c.phone).catch(() => null);
       // Interruptores: lead com Vendas ligada, ou Secretária (Demais contatos) ligada; Treino = sugestão na fila
       const ehLead = vendas.ehDaFuncaoVendas(ficha);
@@ -94,12 +110,12 @@ export async function rodarEsperandoWesley(): Promise<{ respondidos: number; vis
       if (!(await precisaDeAviso(c.phone, c.body))) { console.log(`[espera-wesley] ${c.phone}: a última mensagem não espera resposta — nada sai`); continue; }
       const memoria = await memoriaDoContato(c.phone, ficha).catch(() => null);
       const nome = (getSession(c.phone) as any)?.name || ficha?.nome || null;
-      let texto = await redigir(c.phone, historico, memoria, nome ? String(nome).split(/\s+/)[0] : null);
+      let texto = await redigir(c.phone, historico, memoria, nome ? String(nome).split(/\s+/)[0] : null, comWesley);
       if (!texto) continue;
       texto = (await import('../recepcao')).comAberturaDoDia(c.phone, texto, nome, { lead: ehLead });
       if (pos === 'treino') {
         const { savePendingApproval } = await import('../memory/db');
-        savePendingApproval(c.phone, texto, JSON.stringify({ funcao: ehLead ? 'vendas' : 'secretaria', regra: 'cliente esperando o Dr. Wesley há mais de 1 h (16/12)' }));
+        savePendingApproval(c.phone, texto, JSON.stringify({ funcao: ehLead ? 'vendas' : 'secretaria', regra: comWesley ? 'cliente esperando o Dr. Wesley há mais de 1 h (16/12)' : 'contato sem resposta há mais de 1 h (16/12)' }));
         console.log(`[espera-wesley] ${c.phone}: Vendas em Treino — sugestão para aprovação`);
         continue;
       }
@@ -107,8 +123,8 @@ export async function rodarEsperandoWesley(): Promise<{ respondidos: number; vis
       const r0 = getDb().prepare("SELECT 1 FROM messages WHERE phone = ? AND role IN ('iara','wesley') AND created_at >= ? LIMIT 1").get(c.phone, c.ultimo);
       if (r0) continue;
       registrarEscritoPeloContexto(c.phone, texto);
-      const r = await sendMessage(c.phone, texto, { rotulo: 'resposta após espera pelo Dr. Wesley' });
-      if (r.status === 'enviado' || r.status === 'na_fila') { saveMessage(c.phone, 'iara', r.texto || texto); respondidos++; console.log(`[espera-wesley] ${c.phone}: respondido depois de ${Math.round((Date.now() / 1000 - c.ultimo) / 60)} min sem resposta`); }
+      const r = await sendMessage(c.phone, texto, { rotulo: comWesley ? 'resposta após espera pelo Dr. Wesley' : 'resposta após 1 h sem resposta' });
+      if (r.status === 'enviado' || r.status === 'na_fila') { saveMessage(c.phone, 'iara', r.texto || texto); respondidos++; console.log(`[espera-wesley] ${c.phone}: respondido depois de ${Math.round((Date.now() / 1000 - c.ultimo) / 60)} min sem resposta (${comWesley ? 'conversa do Dr. Wesley' : 'conversa da Iara'})`); }
       else console.log(`[espera-wesley] ${c.phone}: não saiu (${r.status})`);
     } catch (e) { console.error('[espera-wesley]', c.phone, (e as Error).message); }
   }

@@ -705,7 +705,11 @@ async function main() {
     const esp = ew.conversasEsperandoWesley(agora, 60).map(x => x.phone);
     confere('1 h sem resposta numa conversa do Dr. Wesley: entra', esp.includes('5549911220700'), esp);
     confere('20 min sem resposta: ainda não', !esp.includes('5549911220701'));
-    confere('conversa sem o Dr. Wesley: o fluxo normal da Iara cuida', !esp.includes('5549911220702'));
+    confere('conversa da Iara sem resposta há 1 h (texto segurado, fila, falha): também entra', esp.includes('5549911220702'));
+    ins('120363000000000001@g.us', 'client', 'bom dia grupo', agora - 90 * 60);
+    confere('grupo: não entra', !ew.conversasEsperandoWesley(agora, 60).some(x => x.phone.endsWith('@g.us')));
+    confere('Dr. Wesley escreveu 2 h antes, mas a Iara respondeu por último: ele ainda conduz', ew.wesleyConduz([{ role: 'wesley' }, { role: 'iara' }, { role: 'client' }], agora - 3 * 3600, agora - 70 * 60));
+    confere('só a Iara na conversa: ela conduz', !ew.wesleyConduz([{ role: 'iara' }, { role: 'client' }], null, agora - 70 * 60));
     confere('o Dr. Wesley já respondeu: não entra', !esp.includes('5549911220703'));
     confere('quem respondeu por último foi o Dr. Wesley', ew.conversaDoWesley([{ role: 'iara' }, { role: 'wesley' }, { role: 'client' }]) && !ew.conversaDoWesley([{ role: 'wesley' }, { role: 'iara' }, { role: 'client' }]));
   }
