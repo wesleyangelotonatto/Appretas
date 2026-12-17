@@ -20,7 +20,7 @@ export function registrarEventoWebhook(): void { ultimoEventoWebhook = Date.now(
 interface Estado { falhas: number; avisado: boolean; detalhe?: string }
 const estados: Record<string, Estado> = {};
 
-export interface StatusSistema { ok: boolean; verificacoes: Record<string, { ok: boolean; detalhe?: string }>; ultimoEventoWebhookMin: number }
+export interface StatusSistema { ok: boolean; verificacoes: Record<string, { ok: boolean; detalhe?: string }>; ultimoEventoWebhookMin: number; whatsappForaHaMin?: number }
 let ultimoStatus: StatusSistema = { ok: true, verificacoes: {}, ultimoEventoWebhookMin: 0 };
 export function statusAtual(): StatusSistema { return ultimoStatus; }
 
@@ -79,6 +79,17 @@ export async function executarMonitor(): Promise<StatusSistema> {
   const wa = await verificarWaspeed();
   verificacoes.waspeed = wa;
   await registrar('waspeed', wa.ok, wa.detalhe, 'A conexão com o Waspeed (WhatsApp)', false);
+  // Há quanto tempo o WhatsApp está fora (guardado no banco para sobreviver a reinícios): usado pelo aviso por e-mail
+  let whatsappForaHaMin = 0;
+  try {
+    const { getSetting, setSetting } = await import('../memory/db');
+    if (wa.ok) setSetting('waspeed_fora_desde', null);
+    else {
+      let desde = Number(getSetting('waspeed_fora_desde') || 0);
+      if (!desde) { desde = Date.now(); setSetting('waspeed_fora_desde', String(desde)); }
+      whatsappForaHaMin = Math.round((Date.now() - desde) / 60000);
+    }
+  } catch { /* sem banco: segue sem a duração */ }
 
   const minutosSilencio = Math.round((Date.now() - ultimoEventoWebhook) / 60000);
   const silencioOk = !dentroDaJanelaComercial() || minutosSilencio < HORAS_SILENCIO() * 60;
@@ -108,7 +119,7 @@ export async function executarMonitor(): Promise<StatusSistema> {
     await registrar('crm', crm.ok, crm.detalhe, 'O CRM', wa.ok);
   }
 
-  ultimoStatus = { ok: Object.values(verificacoes).every(v => v.ok), verificacoes, ultimoEventoWebhookMin: minutosSilencio };
+  ultimoStatus = { ok: Object.values(verificacoes).every(v => v.ok), verificacoes, ultimoEventoWebhookMin: minutosSilencio, whatsappForaHaMin };
   return ultimoStatus;
 }
 
