@@ -8,7 +8,8 @@ import { adicionarNotaCard } from '../integrations/trello';
 
 // Resultado de um envio: só 'enviado' e 'na_fila' significam que a mensagem vai
 // (ou já foi) para o cliente. Pausa, calibragem e duplicada nunca saem.
-export type StatusEnvio = 'enviado' | 'na_fila' | 'bloqueado' | 'calibragem' | 'duplicado' | 'retido';
+// apos_wesley: barrado pelo porteiro, porque o Dr. Wesley falou por último (regra de 17/12, ver responder/porteiro.ts)
+export type StatusEnvio = 'enviado' | 'na_fila' | 'bloqueado' | 'calibragem' | 'duplicado' | 'retido' | 'apos_wesley';
 // texto: o texto que saiu, sem cabeçalho (pode ter sido adaptado à conversa pela leitura do caso)
 export interface ResultadoEnvio { status: StatusEnvio; corpo: string; texto?: string; }
 
@@ -125,6 +126,16 @@ export async function sendMessage(
   // Porta única de saída (15/12): todo texto a cliente que NÃO foi escrito lendo a conversa (frase fixa, aviso
   // automático, qualquer ponto de envio novo) passa pela leitura do caso antes de sair. Pausa e calibragem vêm antes,
   // para não gastar IA com o que não vai sair.
+  // Porteiro (regra do Dr. Wesley de 17/12): se a última mensagem da conversa é dele, nada automático sai
+  if (!opts.interno) {
+    try {
+      const motivo = require('./porteiro').barrarAposWesley(phone, { rotulo: opts.rotulo, interno: opts.interno });
+      if (motivo) {
+        console.log(`[porteiro] não enviado (${opts.rotulo || 'mensagem'}) — ${phone}: ${motivo}`);
+        return { status: 'apos_wesley', corpo: text };
+      }
+    } catch (err) { console.error('[porteiro]', (err as Error).message); }
+  }
   const ehDoEscritorio = opts.interno === true || (opts.assinar === false && opts.rotulo !== 'aviso de golpe');
   if (!ehDoEscritorio && !sistemaPausado() && !modoCalibragem() && opts.contexto !== 'literal') {
     try {
@@ -193,7 +204,7 @@ export async function sendMessage(
     const detalhe = descreverErro(err);
     if (erroTransitorio(err)) {
       // Waspeed instável: a mensagem não se perde, entra na fila e é reenviada sozinha
-      const id = enfileirarEnvio(phone, corpo, opts.rotulo || 'mensagem', detalhe, ESPERAS_REENVIO_SEG[0]);
+      const id = enfileirarEnvio(phone, corpo, opts.rotulo || (interno ? 'aviso de sistema' : 'mensagem'), detalhe, ESPERAS_REENVIO_SEG[0]);
       if (semCabecalho && /\bsecret[aá]ria\b/i.test(corpo)) { try { require('./identificacao').marcarIdentificacao(phone); } catch { /* segue */ } }
       console.warn(`[send] falha temporária para ${phone} (${detalhe}) — na fila de reenvio #${id}`);
       return { status: 'na_fila', corpo, texto: text };
@@ -233,6 +244,27 @@ function erroTransitorio(err: any): boolean {
 
 let processandoFila = false;
 
+/** Motivo para a mensagem da fila não sair mais (null = pode sair). */
+export async function descarteDaFila(envio: { phone: string; corpo: string; rotulo?: string | null; created_at?: number; inicio_tentativas: number }, agoraSeg = Math.floor(Date.now() / 1000)): Promise<string | null> {
+  try {
+    const porteiro = require('./porteiro');
+    if (porteiro.liberadoPeloRotulo(envio.rotulo)) return null;
+    const criado = Number(envio.created_at || envio.inicio_tentativas);
+    const quem = porteiro.escritorioEscreveuDepois(envio.phone, criado, envio.corpo);
+    if (quem === 'wesley') return 'o Dr. Wesley respondeu o contato depois que a mensagem entrou na fila';
+    if (quem === 'iara') return 'a Iara já mandou outra mensagem depois desta';
+    const barrar = porteiro.barrarAposWesley(envio.phone, { rotulo: envio.rotulo }, agoraSeg);
+    if (barrar) return barrar;
+    if (agoraSeg - criado > 3600 && !sistemaPausado() && !modoCalibragem()) {
+      const ctx = await import('./contexto');
+      const proativo = porteiro.ehProativo(envio.rotulo);
+      const c = await ctx.conferirSaida(envio.phone, envio.corpo, { rotulo: (envio.rotulo || 'mensagem') + ', escrita há ' + Math.round((agoraSeg - criado) / 60) + ' min e retida pela queda do WhatsApp', modo: 'decidir', proativo });
+      if (c.acao === 'nao_enviar') return 'esperou ' + Math.round((agoraSeg - criado) / 60) + ' min e não combina mais com a conversa: ' + c.motivo;
+    }
+  } catch (err) { console.error('[fila] conferência antes de reenviar:', (err as Error).message); }
+  return null;
+}
+
 export async function processarFilaEnvios(): Promise<void> {
   if (processandoFila) return;
   // Pausa e calibragem seguram a fila: nada sai enquanto estiverem ligadas
@@ -246,6 +278,18 @@ export async function processarFilaEnvios(): Promise<void> {
       if (/fora do hor[áa]rio de atendimento/i.test(String(envio.corpo || '')) && Math.floor(Date.now() / 1000) - Number(envio.inicio_tentativas || 0) > 3600) {
         atualizarEnvioFila(envio.id, { status: 'enviado', erro: 'descartado: aviso de ausência vencido' });
         console.log(`[fila] #${envio.id} descartado: aviso de fora do horário vencido para ${envio.phone}`);
+        continue;
+      }
+      // Porteiro na fila (17/12, casos Cleofas, Edson e 48 9634-9774): mensagem automática que ficou esperando o
+      // WhatsApp voltar não sai se, nesse meio-tempo, o Dr. Wesley (ou a própria Iara, em outra mensagem) já escreveu
+      // ao contato; se esperou mais de 1 h, passa de novo pela leitura do caso. Descartada, a conversa deixa de constar
+      // como "Iara respondeu" e a rotina de 1 h volta a valer. O que ele mandou ou aprovou sai sempre.
+      const descarte = await descarteDaFila(envio);
+      if (descarte) {
+        atualizarEnvioFila(envio.id, { status: 'enviado', erro: 'descartado: ' + descarte });
+        let desfeito = 0;
+        try { desfeito = require('./porteiro').desfazerRegistroDaFila(envio.phone, envio.corpo, Number(envio.created_at || envio.inicio_tentativas)); } catch { /* segue */ }
+        console.log(`[fila] #${envio.id} descartado para ${envio.phone}: ${descarte}${desfeito ? ' (conversa volta a esperar resposta)' : ''}`);
         continue;
       }
       try {

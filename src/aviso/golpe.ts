@@ -385,9 +385,9 @@ async function rodada(): Promise<{ status: string; phone?: string; detalhe?: str
       if (['freio', 'limite', 'aguardando_intervalo', 'fora_da_janela'].includes(r.status)) return { status: r.status, detalhe: r.motivo };
       if (r.status === 'linha') { console.log(`[aviso-golpe] ${f.tel}: ${r.motivo}`); continue; }
       if (r.status === 'duplicado_no_dia') return { status: 'versoes_esgotadas' };
-      if (r.status === 'retido') {
+      if (r.status === 'retido' || r.status === 'apos_wesley') {
         setSetting('aviso_golpe_retido:' + chave, String(Date.now()));
-        console.log(`[aviso-golpe] ${f.tel}: segurado pela leitura do caso — vai para o fim da fila`);
+        console.log(`[aviso-golpe] ${f.tel}: ${r.status === 'apos_wesley' ? 'o Dr. Wesley está conversando com ele agora' : 'segurado pela leitura do caso'} — vai para o fim da fila`);
         continue;
       }
       if (r.status === 'descadastrado') { tirarDaFila(); continue; }
