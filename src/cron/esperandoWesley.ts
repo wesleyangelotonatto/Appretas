@@ -115,6 +115,40 @@ export function leadNovo(ehLead: boolean, phone: string): boolean {
   try { return contatoNovo(phone); } catch { return false; }
 }
 
+const chaveDoDia = (phone: string) => 'espera_wesley_dia:' + String(phone).replace(/\D/g, '');
+export function diaSP(agora = new Date()): string { return agora.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }); }
+
+/** As mensagens do cliente desde a última fala do escritório (a mais antiga primeiro). */
+export function mensagensQueEsperam(historico: Array<{ role: string; body: string }>): string[] {
+  const out: string[] = [];
+  for (let i = historico.length - 1; i >= 0 && historico[i].role === 'client'; i--) out.unshift(String(historico[i].body || ''));
+  return out;
+}
+
+/** Conversa do Dr. Wesley (regra de 17/12): o cliente pede algo ou está aguardando algo dele? A IA lê a conversa,
+ *  porque "o contexto (o banco de mensagens) vale mais que a regra". Na dúvida ou falha, não manda. */
+export async function clienteAguardaWesley(historico: Array<{ role: string; body: string }>): Promise<boolean> {
+  const esperando = mensagensQueEsperam(historico);
+  if (!esperando.length) return false;
+  const pedido = `Conversa de WhatsApp de um escritório de advocacia. O próprio advogado, Dr. Wesley, está conduzindo a conversa com este contato.
+
+CONVERSA (as últimas mensagens, a mais recente por último; "Dr. Wesley" é o advogado; "[Áudio ...]" é transcrição):
+${formatarHistorico(historico, 20)}
+
+As últimas mensagens do contato, ainda sem resposta:
+${esperando.map(m => '- ' + m.slice(0, 500)).join('\n')}
+
+Decida, lendo o contexto, se o contato está PEDINDO algo ou AGUARDANDO algo do Dr. Wesley: uma pergunta, um pedido (ligação, reunião, documento, retorno, andamento), urgência, ou a resposta a uma pergunta que o próprio Dr. Wesley fez e que precisa de sequência dele.
+NÃO está aguardando: comentário, desabafo, relato sem pergunta, concordância ("ok", "top", "fechou", "isso mesmo"), agradecimento, despedida, satisfação, "estou trabalhando agora, depois falo", ou quando a próxima ação é do próprio contato.
+Responda SOMENTE JSON: {"aguardando": true ou false, "motivo": "frase curta"}`;
+  try {
+    const r = await criarMensagem('rapido', { tarefa: 'espera_wesley_aguarda', max_tokens: 120, messages: [{ role: 'user', content: pedido }] });
+    const b = r.content[0];
+    const j = extrairJson(b && b.type === 'text' ? b.text : '');
+    return j?.aguardando === true;
+  } catch (e) { console.error('[espera-wesley] leitura de "aguarda algo":', (e as Error).message); return false; }
+}
+
 /** O que a Iara lê antes de escrever (Dr. Wesley, 16/12): a ficha do CRM e a memória do caso; sem ficha, os resumos diários. */
 export function blocoDoContato(fichaTexto: string | null, memoria: string | null, resumos: string): string {
   const partes = [BLOCO_MEMORIA(memoria)];
@@ -182,7 +216,11 @@ export async function rodarEsperandoWesley(): Promise<{ respondidos: number; vis
       // A Secretária já leu esta mensagem e decidiu que não pede resposta (17/12): a rotina não julga de novo
       if (Number(getSetting('nao_pede_resposta:' + String(c.phone).replace(/\D/g, '')) || 0) >= c.ultimo) { tratada(); console.log(`[espera-wesley] ${c.phone}: a Iara já leu e viu que não pede resposta — nada sai`); continue; }
       const semTexto = soAudioSemTexto(historico);
-      if (!semTexto && (soEncerramento(c.body) || !(await precisaDeAviso(c.phone, c.body)))) { tratada(); console.log(`[espera-wesley] ${c.phone}: a última mensagem não espera resposta — nada sai`); continue; }
+      // Conversa que o Dr. Wesley conduz (regra de 17/12): no máximo 1 mensagem por dia, e só quando o cliente pede algo
+      // ou está esperando algo dele; comentário, desabafo, "ok" e despedida não recebem nada
+      if (comWesley && getSetting(chaveDoDia(c.phone)) === diaSP()) { tratada(); console.log(`[espera-wesley] ${c.phone}: conversa do Dr. Wesley já recebeu a mensagem de espera hoje — nada sai`); continue; }
+      if (comWesley && !semTexto && (soEncerramento(c.body) || !(await clienteAguardaWesley(historico)))) { tratada(); console.log(`[espera-wesley] ${c.phone}: conversa do Dr. Wesley e o cliente não pede nem espera nada dele — nada sai`); continue; }
+      if (!comWesley && !semTexto && (soEncerramento(c.body) || !(await precisaDeAviso(c.phone, c.body)))) { tratada(); console.log(`[espera-wesley] ${c.phone}: a última mensagem não espera resposta — nada sai`); continue; }
       const memoria = await memoriaDoContato(c.phone, ficha).catch(() => null);
       const contexto = blocoDoContato(ficha ? vendas.resumoFicha(ficha) : null, memoria, resumosDiarios(c.phone));
       const nome = (getSession(c.phone) as any)?.name || ficha?.nome || null;
@@ -203,7 +241,7 @@ export async function rodarEsperandoWesley(): Promise<{ respondidos: number; vis
       if (iaraRespondendo(c.phone)) continue;
       registrarEscritoPeloContexto(c.phone, texto);
       const r = await sendMessage(c.phone, texto, { rotulo: comWesley ? 'resposta após espera pelo Dr. Wesley' : 'resposta após 1 h sem resposta' });
-      if (r.status === 'enviado' || r.status === 'na_fila') { tratada(); saveMessage(c.phone, 'iara', r.texto || texto); respondidos++; console.log(`[espera-wesley] ${c.phone}: respondido depois de ${Math.round((Date.now() / 1000 - c.ultimo) / 60)} min sem resposta (${comWesley ? 'conversa do Dr. Wesley' : 'conversa da Iara'})${semTexto ? ' — áudio sem transcrição' : ''}`); }
+      if (r.status === 'enviado' || r.status === 'na_fila') { tratada(); if (comWesley) setSetting(chaveDoDia(c.phone), diaSP()); saveMessage(c.phone, 'iara', r.texto || texto); respondidos++; console.log(`[espera-wesley] ${c.phone}: respondido depois de ${Math.round((Date.now() / 1000 - c.ultimo) / 60)} min sem resposta (${comWesley ? 'conversa do Dr. Wesley' : 'conversa da Iara'})${semTexto ? ' — áudio sem transcrição' : ''}`); }
       else falhou(`não saiu (${r.status})`);
     } catch (e) { falhou('erro: ' + (e as Error).message); }
   }

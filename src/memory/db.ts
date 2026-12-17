@@ -1070,6 +1070,12 @@ export function registrarEnvioFalho(phone: string, corpo: string, rotulo: string
   `).run(phone, corpo, rotulo, erro.slice(0, 500), agora, agora);
 }
 
+/** O WhatsApp voltou (17/12): a fila é tentada já, sem esperar a vez de 2 h ou 4 h. */
+export function adiantarFilaDeEnvios(): number {
+  const agora = Math.floor(Date.now() / 1000);
+  return getDb().prepare("UPDATE envios_fila SET proxima_tentativa = ? WHERE status = 'pendente' AND proxima_tentativa > ?").run(agora, agora).changes;
+}
+
 export function enviosParaTentar(limite: number): EnvioFila[] {
   const agora = Math.floor(Date.now() / 1000);
   return getDb().prepare(`

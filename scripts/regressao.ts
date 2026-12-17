@@ -648,6 +648,7 @@ async function main() {
     confere('Dr. Wesley falou por último = conversa dele', (db as any).wesleyFalouPorUltimo(telR));
     // Porta única: sem IA disponível, a frase pronta sai como está (único caso em que vale) e nada quebra
     const send = await import('../src/responder/send');
+    db.saveMessage(telR, 'client', 'Te mando o laudo agora'); // cliente por último (com ele por último, o porteiro de 17/12 barra)
     const antes = enviados.length;
     const r = await send.sendMessage(telR, 'Recebi aqui, já retorno.', { rotulo: 'teste' });
     // Caso 46 9983-4399 (16/12): pergunta obrigatória que falta vira a mensagem, em vez de ir para a fila
@@ -794,6 +795,61 @@ async function main() {
     confere('janela aberta da Secretária: a rotina de 1 h não entra por cima', orq.iaraRespondendo('5521977075900'));
     dbm.removerJanela('5521977075900');
     confere('sem janela nem redação: pode responder', !orq.iaraRespondendo('5521977075900'));
+  }
+
+  console.log('Porteiro: a Iara não fala depois do Dr. Wesley (17/12)');
+  {
+    const dbm = await import('../src/memory/db');
+    const pt = await import('../src/responder/porteiro');
+    const sd = await import('../src/responder/send');
+    const agora = Math.floor(Date.now() / 1000);
+    const ins = (ph: string, role: string, body: string, t: number) => Number(dbm.getDb().prepare('INSERT INTO messages (phone, role, body, created_at) VALUES (?, ?, ?, ?)').run(ph, role, body, t).lastInsertRowid);
+    const tel = '5544999286285';
+    ins(tel, 'client', 'E aí, vai sair o acordo?', agora - 7 * 3600);
+    ins(tel, 'wesley', 'Vai sim, amanhã te confirmo', agora - 3 * 3600);
+    const antes = enviados.length;
+    const r1 = await sd.sendMessage(tel, 'O Dr. Wesley está em atendimento e já viu', { rotulo: 'resposta após espera pelo Dr. Wesley' });
+    confere('última mensagem é dele: resposta automática não sai', r1.status === 'apos_wesley' && enviados.length === antes, r1);
+    confere('recesso / texto da Secretária também não sai', pt.barrarAposWesley(tel, { rotulo: 'mensagem' }) !== null);
+    confere('rascunho que ele aprovou sai', pt.barrarAposWesley(tel, { rotulo: 'rascunho aprovado' }) === null);
+    confere('ordem dele e mensagem do painel saem', pt.barrarAposWesley(tel, { rotulo: 'ordem do Dr. Wesley' }) === null && pt.barrarAposWesley(tel, { rotulo: 'mensagem do escritório' }) === null);
+    confere('aviso de prazo e de audiência saem', pt.barrarAposWesley(tel, { rotulo: 'aviso de prazo' }) === null && pt.barrarAposWesley(tel, { rotulo: '2º aviso de audiência' }) === null);
+    confere('follow-up de lead sai se ele falou há mais de 2 h', pt.barrarAposWesley(tel, { rotulo: 'envio proativo: followup' }) === null);
+    const tel2 = '5544933330000';
+    ins(tel2, 'wesley', 'Te ligo já já', agora - 20 * 60);
+    confere('follow-up não entra em conversa ao vivo (ele falou há 20 min)', pt.barrarAposWesley(tel2, { rotulo: 'envio proativo: followup' }) !== null);
+    confere('envio em massa dele não conta como "ele falou por último"', (() => { const t = '5544933331111'; ins(t, 'wesley', dbm.MARCA_MASSA + 'Recesso de fim de ano', agora - 60); return pt.barrarAposWesley(t, { rotulo: 'mensagem' }) === null; })());
+    ins(tel, 'client', 'Beleza, mas e o valor?', agora - 60);
+    confere('cliente escreveu depois dele: pode responder', pt.barrarAposWesley(tel, { rotulo: 'resposta após espera pelo Dr. Wesley' }) === null);
+
+    // Fila de reenvio (casos Cleofas e Edson de 17/12)
+    const tf = '5544991062526';
+    ins(tf, 'client', 'da uma atenção ai', agora - 5 * 3600);
+    const idF = dbm.enfileirarEnvio(tf, '*_Iara - Secretária_*\n\nBom dia! Aqui é a Iara, secretária do Dr. Wesley. Vi o que você mandou.', 'resposta após 1 h sem resposta', 'HTTP 501', -10);
+    dbm.getDb().prepare('UPDATE envios_fila SET created_at = ?, inicio_tentativas = ? WHERE id = ?').run(agora - 4 * 3600, agora - 4 * 3600, idF);
+    const idMsg = ins(tf, 'iara', 'Bom dia! Aqui é a Iara, secretária do Dr. Wesley. Vi o que você mandou.', agora - 4 * 3600);
+    ins(tf, 'wesley', 'Edson, já olhei, te ligo', agora - 60);
+    const envio = dbm.getDb().prepare('SELECT * FROM envios_fila WHERE id = ?').get(idF) as any;
+    const motivo = await sd.descarteDaFila(envio);
+    confere('fila: ele respondeu depois → mensagem velha é descartada', !!motivo && /Dr\. Wesley respondeu/.test(motivo), motivo);
+    const antesF = enviados.length;
+    await sd.processarFilaEnvios();
+    confere('fila: nada sai e a conversa deixa de constar como "Iara respondeu"', enviados.length === antesF && !dbm.getDb().prepare('SELECT 1 FROM messages WHERE id = ?').get(idMsg));
+    const idW = dbm.enfileirarEnvio(tf, 'Pode vir amanhã às 9h', 'mensagem do escritório', 'HTTP 501', -10);
+    await sd.processarFilaEnvios();
+    confere('fila: mensagem do painel dele sai sempre', (dbm.getDb().prepare('SELECT status, ultimo_erro FROM envios_fila WHERE id = ?').get(idW) as any).ultimo_erro === null);
+    const tq = '5544988880000';
+    ins(tq, 'client', 'Bom dia, e o meu processo?', agora - 200);
+    const idQ = dbm.enfileirarEnvio(tq, '*_Iara - Secretária_*\n\nVou ver com o Dr. Wesley e te retorno.', 'mensagem', 'HTTP 501', -10);
+    ins(tq, 'iara', 'Vou ver com o Dr. Wesley e te retorno.', agora - 100);
+    confere('fila: a própria mensagem gravada no histórico não conta como "outra fala"', await sd.descarteDaFila(dbm.getDb().prepare('SELECT * FROM envios_fila WHERE id = ?').get(idQ) as any) === null);
+    confere('WhatsApp voltou: a fila é adiantada', (() => { dbm.getDb().prepare('UPDATE envios_fila SET proxima_tentativa = ? WHERE id = ?').run(agora + 14400, idQ); return dbm.adiantarFilaDeEnvios() >= 1; })());
+
+    // Rotina de 1 h em conversa dele
+    const ew = await import('../src/cron/esperandoWesley');
+    confere('mensagens que esperam: só as do cliente depois da última fala', JSON.stringify(ew.mensagensQueEsperam([{ role: 'client', body: 'a' }, { role: 'wesley', body: 'b' }, { role: 'client', body: 'Toppp' }, { role: 'client', body: 'Eu apertei a gerente lá' }])) === JSON.stringify(['Toppp', 'Eu apertei a gerente lá']));
+    confere('sem IA (falha), na dúvida não manda em conversa dele', (await ew.clienteAguardaWesley([{ role: 'wesley', body: 'oi' }, { role: 'client', body: 'Poso te ligar' }])) === false);
+    confere('dia de São Paulo no formato AAAA-MM-DD', /^\d{4}-\d{2}-\d{2}$/.test(ew.diaSP()));
   }
 
   console.log(`\n${ok} ok, ${falhas} falha(s)`);

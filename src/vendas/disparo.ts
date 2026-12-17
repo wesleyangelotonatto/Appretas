@@ -112,7 +112,7 @@ export async function enviarProativo(phone: string, texto: string, o: { priorida
   const r: ResultadoEnvio = o.enviar ? await o.enviar() : await sendMessage(phone, texto, { rotulo: 'envio proativo: ' + o.tipo, proativo: true, contexto: o.contexto });
   db.prepare('INSERT INTO disparos (phone, dia, prioridade, tipo, texto, status) VALUES (?, ?, ?, ?, ?, ?)').run(phone, d, o.prioridade, o.tipo, texto.slice(0, 2000), r.status);
   // Segurado pela leitura do caso (17/12): nada saiu, então não conta o intervalo de 3–10 min; o próximo contato pode ir
-  if (r.status !== 'retido') setSetting('disparo_proximo_em', String(Date.now() + (c.config.intervaloMin + Math.random() * (c.config.intervaloMax - c.config.intervaloMin)) * 60000));
+  if (r.status !== 'retido' && r.status !== 'apos_wesley') setSetting('disparo_proximo_em', String(Date.now() + (c.config.intervaloMin + Math.random() * (c.config.intervaloMax - c.config.intervaloMin)) * 60000));
   // Item 8: freio automático após 3 falhas seguidas
   // "na_fila" = o Waspeed não aceitou e a mensagem ficou retida para reenviar
   if (r.status === 'enviado') setSetting('disparo_falhas', '0');

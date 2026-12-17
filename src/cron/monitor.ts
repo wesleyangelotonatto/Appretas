@@ -37,7 +37,11 @@ async function avisar(texto: string, viaWhatsApp: boolean) {
 async function registrar(nome: string, ok: boolean, detalhe: string, rotulo: string, whatsappDisponivel: boolean) {
   const e = estados[nome] || (estados[nome] = { falhas: 0, avisado: false });
   if (ok) {
-    if (e.avisado) await avisar(`${rotulo} voltou a funcionar.`, whatsappDisponivel);
+    if (e.avisado) {
+      // WhatsApp de volta (17/12): o que ficou na fila sai já, cada mensagem conferida antes (porteiro da fila)
+      if (nome === 'waspeed' || nome === 'webhook') { try { const n = (await import('../memory/db')).adiantarFilaDeEnvios(); if (n) console.log(`[fila] ${n} envio(s) adiantado(s): ${rotulo} voltou`); } catch { /* segue */ } }
+      await avisar(`${rotulo} voltou a funcionar.`, whatsappDisponivel);
+    }
     e.falhas = 0; e.avisado = false; e.detalhe = undefined;
     return;
   }
