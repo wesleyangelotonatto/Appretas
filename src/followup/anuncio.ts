@@ -123,7 +123,8 @@ interface Msg { phone?: string; role: string; body: string; created_at: number }
 export function motivoParaParar(msgs: Msg[], cliqueMs: number): { status: string; motivo: string } | null {
   const c = Math.floor(cliqueMs / 1000) - 120; // as mensagens do próprio clique chegam junto
   const depois = msgs.filter(m => m.created_at >= c);
-  if (depois.some(m => m.role === 'wesley')) return { status: 'wesley', motivo: 'o Dr. Wesley escreveu ao contato' };
+  // Envio em massa do Dr. Wesley (17/12) não desarma: não é ele conversando com este lead
+  if (depois.some(m => m.role === 'wesley' && !String(m.body || '').startsWith('[Envio em massa'))) return { status: 'wesley', motivo: 'o Dr. Wesley escreveu ao contato' };
   const abertura = depois.find(m => m.role === 'iara' && RE_ABERTURA.test(m.body || ''));
   if (abertura && depois.some(m => m.role === 'client' && m.created_at > abertura.created_at)) return { status: 'respondeu', motivo: 'o contato respondeu' };
   return null;

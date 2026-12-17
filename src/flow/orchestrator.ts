@@ -1,6 +1,6 @@
 import { criarMensagem } from '../ia';
 import { io as getIo } from '../server';
-import { acumularNaJanela, devolverParaJanela, janelasVencidas, removerJanela, getSession, upsertSession, saveMessage, isBlacklisted, getContactInstruction, cancelFollowUpsOnReply, getSetting, setSetting, getHistory, jaEnviouTipo, registrarTipoEnviado, getAusenciaNotice, marcarAusenciaPendente, reivindicarAusencia, liberarAusencia, houveRespostaDeWesley, wesleyFoiOUltimoAResponder, wesleyFalouPorUltimo, temHistoricoAnterior } from '../memory/db';
+import { acumularNaJanela, devolverParaJanela, janelasVencidas, removerJanela, getSession, upsertSession, saveMessage, isBlacklisted, getContactInstruction, cancelFollowUpsOnReply, getSetting, setSetting, getHistory, jaEnviouTipo, registrarTipoEnviado, getAusenciaNotice, marcarAusenciaPendente, reivindicarAusencia, liberarAusencia, houveRespostaDeWesley, wesleyFoiOUltimoAResponder, wesleyFalouPorUltimo, temHistoricoAnterior, getDb } from '../memory/db';
 import { classifyContact, ClassificationType } from '../classifier/groq';
 import { lookupSheets } from '../lookup/sheets';
 import { lookupTrello } from '../lookup/trello';
@@ -472,6 +472,13 @@ let _processandoJanelas = false;
 // mesmo dentro de um único ciclo (ex: duas janelas do mesmo phone por bug).
 const _processandoPhones = new Set<string>();
 
+/** A Iara está respondendo este contato agora, ou tem resposta agendada na janela (auditoria de 17/12, item 3):
+ *  a rotina de 1 h não entra por cima. */
+export function iaraRespondendo(phone: string): boolean {
+  if (_processandoPhones.has(phone)) return true;
+  try { return !!getDb().prepare('SELECT 1 FROM janelas_resposta WHERE phone = ? LIMIT 1').get(phone); } catch { return false; }
+}
+
 // Mensagem que chegou mas o WhatsApp Web não conseguiu abrir (tipo "ciphertext"; no aparelho aparece normal).
 // É comum na PRIMEIRA mensagem de quem clica num anúncio: sem tratamento, o lead ficava sem resposta nenhuma
 // (caso de 04/12, 19h49). Espera 2 minutos pela mensagem legível; se ela não vier:
@@ -653,6 +660,8 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
       && !/^\s*(ok(ay)?|obrigad[oa]|muito obrigad[oa]|valeu|blz|beleza|certo|combinado|t[áa] bom|tchau|at[ée] mais|👍|🙏)[\s.!,]*$/i.test(String(textBody || ''));
     if (!calibrando && !leadAguardando && !saudacaoDeChegada && !(await precisaDeResposta(phone, textBody))) {
       console.log(`[orchestrator] ${phone} não pede resposta — nenhuma mensagem gerada`);
+      // A rotina de 1 h respeita esta leitura (17/12: 41 8870-5488 recebeu resposta 1 min depois de a Iara decidir que não cabia)
+      try { setSetting('nao_pede_resposta:' + String(phone).replace(/\D/g, ''), String(Math.floor(Date.now() / 1000))); } catch { /* */ }
       return;
     }
 
@@ -1354,7 +1363,7 @@ export async function encaminharAoWesley(phone: string, genero: Genero, displayN
   const recLead = await import('../recepcao');
   const ctx = JSON.stringify({ funcao: 'vendas', modo: posVendas, regra: 'caso exige o Dr. Wesley (14/12)' });
   const cidade = enc.perguntaCidade(genero);
-  let saiu = false;
+  let saiu = false, cidadeSaiu = false;
   if (posVendas === 'treino' || modoCalibragem() || process.env.MODO_TREINO === 'true') {
     const id = savePendingApproval(phone, enc.FRASE_EXIGE_WESLEY + '\n\n' + cidade, ctx);
     io?.emit('pending_approval', { id, phone, draft: enc.FRASE_EXIGE_WESLEY + '\n\n' + cidade, context: ctx, timestamp: Date.now(), nome: displayName, tipo_contato: 'LEAD (Vendas)' });
@@ -1363,7 +1372,9 @@ export async function encaminharAoWesley(phone: string, genero: Genero, displayN
     if (saiu) {
       enc.registrarEncaminhamento(phone);
       await new Promise(r => setTimeout(r, 3000));
-      await deliverOrQueue(phone, cidade, ctx, io, displayName, false, { contexto: 'decidir', rotulo: 'pergunta da cidade' });
+      // Regra dele (14/12): a pergunta da cidade vem logo depois da frase. Saía 'decidir' e a leitura do caso a segurava
+      // (16/12: 94 8422-8514 e 49 9112-2070), com o registro dizendo "enviadas". Agora sai como ele escreveu (17/12).
+      cidadeSaiu = await deliverOrQueue(phone, cidade, ctx, io, displayName, false, { contexto: 'literal', rotulo: 'pergunta da cidade' });
     }
   }
   if (extra.analise && extra.ctx) {
@@ -1373,7 +1384,7 @@ export async function encaminharAoWesley(phone: string, genero: Genero, displayN
   }
   registrarNaFicha(phone, { tipo: 'tarefa', tarefa: { tipo: 'caso_exige_wesley', titulo: 'Caso exige o Dr. Wesley: entrar em contato', prazoDiasUteis: 1,
     detalhe: 'A Iara disse ao lead que o Dr. Wesley vai entrar em contato e segue a entrevista curta. ' + (extra.detalhe || '') } }).catch(() => {});
-  console.log(`[vendas] ${phone}: caso exige o Dr. Wesley — ${saiu ? 'frase e pergunta da cidade enviadas' : 'para aprovação'}`);
+  console.log(`[vendas] ${phone}: caso exige o Dr. Wesley — ${saiu ? (cidadeSaiu ? 'frase e pergunta da cidade enviadas' : 'frase enviada, pergunta da cidade NÃO saiu') : 'para aprovação'}`);
   return saiu;
 }
 

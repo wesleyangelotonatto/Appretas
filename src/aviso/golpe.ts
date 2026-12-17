@@ -351,10 +351,17 @@ async function rodada(): Promise<{ status: string; phone?: string; detalhe?: str
   for (const f of db().prepare('SELECT phone, origem FROM aviso_golpe_fila WHERE devido_em <= ? ORDER BY devido_em').all(agora) as any[]) fila.push({ tel: f.phone, nome: null, origem: f.origem || 'andamento' });
   for (const n of cfg.numeros) fila.push({ tel: n, nome: null, origem: 'numero' });
   for (const c of await contatosDoPublico(cfg)) fila.push(c);
+  // Decisão do Dr. Wesley de 17/12 (auditoria item 1): o contato que a leitura do caso segurou vai para o fim da fila.
+  // Antes a rodada parava nele e recomeçava sempre por ele (49 9991-9051 travou os avisos de 16/12). Segurado há menos de
+  // 20 h fica de fora; depois volta, mas atrás dos outros.
+  const retidoEm = (tel: string) => Number(getSetting('aviso_golpe_retido:' + dig(tel).slice(-8)) || 0);
+  const HORAS_RETIDO = 20;
+  const filaOrdenada = fila.map((f, i) => ({ f, i, r: retidoEm(f.tel) })).sort((a, b) => (a.r ? 1 : 0) - (b.r ? 1 : 0) || a.r - b.r || a.i - b.i).map(x => x.f);
   const vistos = new Set<string>();
-  let tentativas = 0, naVez = 0;
-  for (const f of fila) {
+  let tentativas = 0, naVez = 0, segurados = 0;
+  for (const f of filaOrdenada) {
     const chave = dig(f.tel).slice(-8); if (vistos.has(chave)) continue; vistos.add(chave);
+    if (Date.now() - retidoEm(f.tel) < HORAS_RETIDO * 3600 * 1000) { segurados++; continue; }
     const tirarDaFila = () => db().prepare('DELETE FROM aviso_golpe_fila WHERE phone = ?').run(f.tel);
     try {
       if (descadastrado(f.tel)) { tirarDaFila(); continue; }
@@ -378,11 +385,16 @@ async function rodada(): Promise<{ status: string; phone?: string; detalhe?: str
       if (['freio', 'limite', 'aguardando_intervalo', 'fora_da_janela'].includes(r.status)) return { status: r.status, detalhe: r.motivo };
       if (r.status === 'linha') { console.log(`[aviso-golpe] ${f.tel}: ${r.motivo}`); continue; }
       if (r.status === 'duplicado_no_dia') return { status: 'versoes_esgotadas' };
+      if (r.status === 'retido') {
+        setSetting('aviso_golpe_retido:' + chave, String(Date.now()));
+        console.log(`[aviso-golpe] ${f.tel}: segurado pela leitura do caso — vai para o fim da fila`);
+        continue;
+      }
       if (r.status === 'descadastrado') { tirarDaFila(); continue; }
       return { status: r.status, detalhe: r.motivo };
     } catch (e) { console.error('[aviso-golpe]', f.tel, (e as Error).message); }
   }
-  return { status: 'nada', detalhe: naVez ? naVez + ' na vez, sem conseguir enviar' : '' };
+  return { status: 'nada', detalhe: [naVez ? naVez + ' na vez, sem conseguir enviar' : '', segurados ? segurados + ' segurado(s) pela leitura do caso, no fim da fila' : ''].filter(Boolean).join('; ') };
 }
 
 // ── Para a tela ──

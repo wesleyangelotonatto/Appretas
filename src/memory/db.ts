@@ -333,14 +333,56 @@ export function upsertSession(phone: string, data: Record<string, any>) {
   }
 }
 
-export function saveMessage(phone: string, role: 'client' | 'iara' | 'wesley', body: string, mediaUrl?: string) {
-  getDb().prepare('INSERT INTO messages (phone, role, body, media_url) VALUES (?, ?, ?, ?)')
+export function saveMessage(phone: string, role: 'client' | 'iara' | 'wesley', body: string, mediaUrl?: string): number {
+  const info = getDb().prepare('INSERT INTO messages (phone, role, body, media_url) VALUES (?, ?, ?, ?)')
     .run(phone, role, body, mediaUrl || null);
   // O Dr. Wesley respondeu ao contato: os rascunhos dele que esperavam aprovação ficaram para trás e saem da
   // fila (regra de 09/12: não faz sentido aprovar o que já foi respondido). Aprovar um rascunho faz o mesmo
   // (router). Mensagem automática da Iara não tira nada: um rascunho em dúvida continua esperando o Dr. Wesley.
-  if (role === 'wesley') tirarRascunhosAntigos(phone);
+  // Envio em massa (17/12) não é resposta a este contato: os rascunhos continuam esperando
+  if (role === 'wesley' && !ehEnvioEmMassa(body)) tirarRascunhosAntigos(phone);
+  return Number(info.lastInsertRowid);
 }
+
+// ── Envio em massa do Dr. Wesley (decisão de 17/12, auditoria item 5) ──
+// O mesmo áudio (ou o mesmo texto longo) mandado por ele a 3 ou mais contatos em 3 horas é envio em massa: fica na
+// conversa, mas não conta como ele conduzindo a conversa ("Wesley atendendo"), não desarma follow-up e não tira
+// rascunho da fila. A mensagem fica gravada com a marca no começo.
+export const MARCA_MASSA = '[Envio em massa do Dr. Wesley] ';
+export const CONTATOS_MASSA = 3;
+const HORAS_MASSA = 3;
+export function ehEnvioEmMassa(body: string | null | undefined): boolean { return String(body || '').startsWith('[Envio em massa'); }
+function tabelaEnviosWesley() {
+  getDb().exec(`CREATE TABLE IF NOT EXISTS envios_wesley (id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT NOT NULL, phone TEXT NOT NULL, msg_id INTEGER, em INTEGER DEFAULT (unixepoch()));
+    CREATE INDEX IF NOT EXISTS envios_wesley_chave ON envios_wesley(chave, em);`);
+}
+/** Chave do texto para reconhecer o mesmo envio (só texto longo: "Bom dia" a três pessoas não é envio em massa). */
+export function chaveDoTexto(texto: string): string | null {
+  const t = String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return t.length >= 60 ? 'txt:' + t.slice(0, 500) : null;
+}
+/** Este envio (pela chave) já foi a outros contatos o bastante para ser envio em massa? Não grava nada. */
+export function seraEnvioEmMassa(chave: string | null, phone: string, agoraS = Math.floor(Date.now() / 1000)): boolean {
+  if (!chave) return false;
+  tabelaEnviosWesley();
+  const outros = getDb().prepare('SELECT COUNT(DISTINCT phone) n FROM envios_wesley WHERE chave = ? AND em > ? AND phone != ?').get(chave, agoraS - HORAS_MASSA * 3600, phone) as any;
+  return Number(outros?.n || 0) + 1 >= CONTATOS_MASSA;
+}
+/** Grava o envio e, quando ele vira envio em massa, marca também as cópias anteriores. */
+export function registrarEnvioWesley(chave: string | null, phone: string, msgId: number, agoraS = Math.floor(Date.now() / 1000)) {
+  if (!chave) return;
+  tabelaEnviosWesley();
+  const db = getDb();
+  db.prepare('INSERT INTO envios_wesley (chave, phone, msg_id, em) VALUES (?, ?, ?, ?)').run(chave, phone, msgId, agoraS);
+  const linhas = db.prepare('SELECT phone, msg_id FROM envios_wesley WHERE chave = ? AND em > ?').all(chave, agoraS - HORAS_MASSA * 3600) as Array<{ phone: string; msg_id: number }>;
+  if (new Set(linhas.map(l => l.phone)).size < CONTATOS_MASSA) return;
+  const marcar = db.prepare("UPDATE messages SET body = ? || body WHERE id = ? AND role = 'wesley' AND body NOT LIKE '[Envio em massa%'");
+  let n = 0;
+  for (const l of linhas) if (l.msg_id) n += marcar.run(MARCA_MASSA, l.msg_id).changes;
+  if (n) console.log(`[massa] envio do Dr. Wesley a ${new Set(linhas.map(l => l.phone)).size} contatos: ${n} cópia(s) marcadas como envio em massa`);
+}
+// Filtro SQL: mensagem do Dr. Wesley que não é envio em massa
+const SQL_WESLEY = "role = 'wesley' AND body NOT LIKE '[Envio em massa%'";
 
 // Avisa o painel quando um rascunho sai da fila sozinho (o server liga isto ao socket)
 let avisoFila: ((ids: number[], phone: string) => void) | null = null;
@@ -779,8 +821,8 @@ export function temHistoricoAnterior(phone: string): boolean {
 export function houveRespostaDeWesley(minutos: number, phone?: string): boolean {
   const limite = Math.floor(Date.now() / 1000) - minutos * 60;
   const row = phone
-    ? getDb().prepare(`SELECT 1 FROM messages WHERE role = 'wesley' AND created_at > ? AND phone = ? LIMIT 1`).get(limite, phone)
-    : getDb().prepare(`SELECT 1 FROM messages WHERE role = 'wesley' AND created_at > ? LIMIT 1`).get(limite);
+    ? getDb().prepare(`SELECT 1 FROM messages WHERE ${SQL_WESLEY} AND created_at > ? AND phone = ? LIMIT 1`).get(limite, phone)
+    : getDb().prepare(`SELECT 1 FROM messages WHERE ${SQL_WESLEY} AND created_at > ? LIMIT 1`).get(limite);
   return !!row;
 }
 
@@ -792,7 +834,7 @@ export function wesleyFoiOUltimoAResponder(phone: string): boolean {
   // Se a última foi do cliente, Iara pode agir (Wesley já foi respondido e o cliente
   // está aguardando). Só fica quieta se Wesley ou Iara falou por último.
   const row = getDb().prepare(
-    `SELECT role FROM messages WHERE phone = ? ORDER BY created_at DESC LIMIT 1`
+    `SELECT role FROM messages WHERE phone = ? AND NOT (role = 'wesley' AND body LIKE '[Envio em massa%') ORDER BY created_at DESC LIMIT 1`
   ).get(phone) as { role: string } | undefined;
   return row?.role === 'wesley' || row?.role === 'iara';
 }
@@ -801,7 +843,7 @@ export function wesleyFoiOUltimoAResponder(phone: string): boolean {
 // que também conta a Iara: usada na hora de responder a janela, para não deixar sem resposta o que o cliente mandou
 // enquanto a Iara enviava a resposta anterior.
 export function wesleyFalouPorUltimo(phone: string): boolean {
-  const row = getDb().prepare(`SELECT role FROM messages WHERE phone = ? ORDER BY created_at DESC, id DESC LIMIT 1`).get(phone) as { role: string } | undefined;
+  const row = getDb().prepare(`SELECT role FROM messages WHERE phone = ? AND NOT (role = 'wesley' AND body LIKE '[Envio em massa%') ORDER BY created_at DESC, id DESC LIMIT 1`).get(phone) as { role: string } | undefined;
   return row?.role === 'wesley';
 }
 
