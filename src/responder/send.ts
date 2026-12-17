@@ -1,6 +1,6 @@
 import axios from 'axios';
 import {
-  getSetting, salvarTreinamento, enfileirarEnvio, registrarEnvioFalho,
+  getSetting, setSetting, salvarTreinamento, enfileirarEnvio, registrarEnvioFalho,
   enviosParaTentar, atualizarEnvioFila, limparEnviosAntigos,
   registrarConfirmacaoPendente, confirmacoesPendentesPorChave, marcarConfirmacao, expirarConfirmacoes,
 } from '../memory/db';
@@ -106,8 +106,12 @@ function interceptadoParaCalibragem(phone: string, texto: string, rotulo: string
 // proativo = envio por iniciativa do escritório (follow-up, aviso): se não couber na conversa, não sai e não vira rascunho.
 export type OpcoesEnvio = { assinar?: boolean; rotulo?: string; interno?: boolean; contexto?: 'literal' | 'decidir'; proativo?: boolean };
 
-// Texto proativo segurado pela leitura do caso: quando, por contato + texto (não repete a leitura no mesmo dia)
-const retidosHoje = new Map<string, number>();
+// Texto proativo segurado pela leitura do caso: quando, por contato + tipo (não repete a leitura no mesmo dia).
+// Guardado no banco (17/12): na memória do processo zerava a cada publicação (6 em 16/12) e a leitura era refeita.
+const retidosHoje = {
+  get(chave: string): number { try { return Number(getSetting('retido_proativo:' + chave) || 0); } catch { return 0; } },
+  set(chave: string, em: number) { try { setSetting('retido_proativo:' + chave, String(em)); } catch { /* */ } },
+};
 
 function alertarPainel(phone: string, mensagem: string) {
   import('../server').then(({ io }: any) => io?.emit('alert', { phone, type: 'texto_segurado', message: mensagem, priority: 'high' })).catch(() => {});

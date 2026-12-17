@@ -739,6 +739,63 @@ async function main() {
     confere('contato novo sem ficha (lead novo): sem ausência', al.motivoSemAusencia('5544970002222', null) === 'lead novo');
   }
 
+  console.log('\n— auditoria de 17/12: resposta de 1 h, envio em massa, áudio, recesso —');
+  {
+    const ew = await import('../src/cron/esperandoWesley');
+    const dbm = await import('../src/memory/db');
+    const agora = Math.floor(Date.now() / 1000);
+    const ins = (ph: string, role: string, body: string, t: number) => Number(dbm.getDb().prepare('INSERT INTO messages (phone, role, body, created_at) VALUES (?, ?, ?, ?)').run(ph, role, body, t).lastInsertRowid);
+    ins('5553998915470', 'wesley', 'vou ver', agora - 30 * 3600); ins('5553998915470', 'client', 'obrigado, aguardo', agora - 22 * 3600);
+    ins('5544998923230', 'client', 'Doutor, e o processo?', agora - 13 * 3600);
+    ins('5521977075900', 'client', 'Doutor, e o processo?', agora - 5 * 3600);
+    const esp = ew.conversasEsperandoWesley(agora, 60).map(x => x.phone);
+    confere('mensagem de 22 h atrás (53 9989-1547, 16/12): não entra', !esp.includes('5553998915470'));
+    confere('mensagem de 13 h atrás: não entra', !esp.includes('5544998923230'));
+    confere('mensagem de 5 h atrás: entra', esp.includes('5521977075900'));
+    { // 17/12 08h05 (Brasília): entra a mensagem de 16/12 19h10; não a de 16/12 18h50
+      const as8 = Math.floor(Date.parse('2026-12-17T08:05:00-03:00') / 1000);
+      confere('às 8h entra a mensagem das 19h10 da véspera', ew.inicioDoAlcance(as8) <= Math.floor(Date.parse('2026-12-16T19:10:00-03:00') / 1000));
+      confere('às 8h não entra a das 18h50 da véspera', ew.inicioDoAlcance(as8) > Math.floor(Date.parse('2026-12-16T18:50:00-03:00') / 1000));
+      const as15 = Math.floor(Date.parse('2026-12-17T15:00:00-03:00') / 1000);
+      confere('às 15h valem as últimas 12 h', ew.inicioDoAlcance(as15) === as15 - 12 * 3600);
+    }
+    // Envio em massa: o mesmo áudio a 3 contatos em 3 h
+    const chave = 'audio:abc123';
+    const tels = ['5544900000001', '5544900000002', '5544900000003'];
+    const ids: number[] = [];
+    for (const t of tels) {
+      const massa = dbm.seraEnvioEmMassa(chave, t);
+      const id = dbm.saveMessage(t, 'wesley', (massa ? dbm.MARCA_MASSA : '') + '[Áudio do Dr. Wesley] Boa tarde, recesso do escritório de 20/12 a 06/01');
+      dbm.registrarEnvioWesley(chave, t, id); ids.push(id);
+    }
+    const corpos = ids.map(id => (dbm.getDb().prepare('SELECT body FROM messages WHERE id = ?').get(id) as any).body as string);
+    confere('envio em massa: as 3 cópias ficam marcadas', corpos.every(b => dbm.ehEnvioEmMassa(b)), corpos);
+    confere('envio em massa: não é "Wesley atendendo"', !dbm.houveRespostaDeWesley(90, tels[0]) && !dbm.wesleyFoiOUltimoAResponder(tels[1]));
+    confere('o mesmo áudio a 2 contatos ainda não é envio em massa', !dbm.seraEnvioEmMassa('audio:outro', '5544900000009'));
+    confere('áudio dele de verdade a um contato: continua "Wesley atendendo"', (() => { dbm.saveMessage('5544900000010', 'wesley', '[Áudio do Dr. Wesley] seu caso eu olho amanhã'); return dbm.houveRespostaDeWesley(90, '5544900000010'); })());
+    confere('texto curto ("Bom dia") não é envio em massa', dbm.chaveDoTexto('Bom dia, tudo bem?') === null && !!dbm.chaveDoTexto('x'.repeat(70)));
+    confere('envio em massa não faz a conversa ser do Dr. Wesley', !ew.conversaDoWesley([{ role: 'iara', body: 'oi' }, { role: 'wesley', body: dbm.MARCA_MASSA + 'recesso' }, { role: 'client', body: 'e meu caso?' }]));
+    const an = await import('../src/followup/anuncio');
+    confere('envio em massa não desarma o follow-up do anúncio', an.motivoParaParar([{ role: 'wesley', body: dbm.MARCA_MASSA + 'recesso', created_at: agora }], (agora - 60) * 1000) === null);
+    confere('mensagem dele de verdade desarma', an.motivoParaParar([{ role: 'wesley', body: 'oi, tudo bem?', created_at: agora }], (agora - 60) * 1000)?.status === 'wesley');
+    // Áudio sem transcrição
+    confere('áudio que não abriu: não responde às cegas', ew.soAudioSemTexto([{ role: 'iara', body: 'oi' }, { role: 'client', body: '[Áudio recebido — não foi possível transcrever]' }]));
+    confere('áudio que não abriu + texto: responde ao texto', !ew.soAudioSemTexto([{ role: 'client', body: '[Áudio recebido — não foi possível transcrever]' }, { role: 'client', body: 'e o Proagro?' }]));
+    // Recesso
+    confere('recesso entra no texto de quem não é lead', ew.blocoRecesso('Recesso de 20/12 a 06/01', false).includes('20/12'));
+    confere('recesso não entra para lead (PR 35)', ew.blocoRecesso('Recesso de 20/12 a 06/01', true) === '');
+    // Lead novo fica de fora; contato novo que não é lead entra
+    ins('5544911112222', 'client', 'Vi o anúncio', agora - 2 * 3600);
+    confere('lead novo: a rotina de 1 h não responde', ew.leadNovo(true, '5544911112222'));
+    confere('contato novo que não é lead: pode receber', !ew.leadNovo(false, '5544911112222'));
+    // Iara já respondendo: janela aberta
+    const orq = await import('../src/flow/orchestrator');
+    dbm.acumularNaJanela('5521977075900', 'Doutor, e o processo?', 'X', 60, 0);
+    confere('janela aberta da Secretária: a rotina de 1 h não entra por cima', orq.iaraRespondendo('5521977075900'));
+    dbm.removerJanela('5521977075900');
+    confere('sem janela nem redação: pode responder', !orq.iaraRespondendo('5521977075900'));
+  }
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });

@@ -236,30 +236,41 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
       const ehAudio = messageType === 'ptt' || messageType === 'audio';
       if (ehAudio && (base64 || mediaUrl)) {
         (async () => {
-          let texto = '';
-          try { texto = String(await (await import('../classifier/groq')).transcribeAudio(mediaUrl, base64) || '').trim(); } catch (err) { console.error('[webhook] transcrição do áudio do Dr. Wesley:', err); }
+          let texto = '', hash: string | null = null;
+          try { const t = await (await import('../classifier/groq')).transcreverComHash(mediaUrl, base64); texto = String(t.texto || '').trim(); hash = t.hash; } catch (err) { console.error('[webhook] transcrição do áudio do Dr. Wesley:', err); }
           const falhou = !texto || /não foi possível transcrever/i.test(texto);
-          const registroAudio = falhou ? '[áudio enviado pelo Dr. Wesley — não foi possível transcrever]' : `[Áudio do Dr. Wesley] ${texto}`;
-          saveMessage(phone, 'wesley', registroAudio);
+          // Envio em massa (17/12): o mesmo áudio a 3 ou mais contatos em 3 h não conta como ele conduzindo a conversa
+          const db = await import('../memory/db');
+          const chave = hash ? 'audio:' + hash : null;
+          const massa = db.seraEnvioEmMassa(chave, phone);
+          const registroAudio = (massa ? db.MARCA_MASSA : '') + (falhou ? '[áudio enviado pelo Dr. Wesley — não foi possível transcrever]' : `[Áudio do Dr. Wesley] ${texto}`);
+          const id = saveMessage(phone, 'wesley', registroAudio);
+          db.registrarEnvioWesley(chave, phone, id);
           req.app.locals.io?.emit('message', { phone, role: 'wesley', body: registroAudio, timestamp: Date.now() });
           if (!session) upsertSession(phone, { name: waName || phone, status: 'ativo' });
-          console.log('[webhook] áudio do Dr. Wesley', falhou ? 'sem transcrição' : 'transcrito', '|', phone);
+          console.log('[webhook] áudio do Dr. Wesley', falhou ? 'sem transcrição' : 'transcrito', massa ? '(envio em massa)' : '', '|', phone);
           if (!falhou) {
             // O CRM usa esta transcrição em vez de transcrever o mesmo áudio de novo (16/12)
             import('../integrations/crm').then(m => m.enviarTranscricaoAoCRM(phone, texto, true)).catch(() => {});
-            import('../followup/pendencias').then(m => m.sugerirDe(phone, texto)).catch(() => {});
-            import('../financeiro/cobranca').then(m => m.detectarCombinado(phone, texto, 'wesley')).catch(() => {});
-            detectAppointment(phone, texto, session?.name, req.app.locals.io).catch(() => {});
+            if (!massa) {
+              import('../followup/pendencias').then(m => m.sugerirDe(phone, texto)).catch(() => {});
+              import('../financeiro/cobranca').then(m => m.detectarCombinado(phone, texto, 'wesley')).catch(() => {});
+              detectAppointment(phone, texto, session?.name, req.app.locals.io).catch(() => {});
+            }
           }
         })().catch(err => console.error('[webhook] áudio do Dr. Wesley:', err));
         return;
       }
       const registro = body?.trim() || `[${ehAudio ? 'áudio' : messageType} enviado pelo Dr. Wesley]`;
       if (!isEcoDeEnvioProprio(phone, registro)) {
-        saveMessage(phone, 'wesley', registro);
+        // Envio em massa (17/12): o mesmo texto longo a 3 ou mais contatos em 3 h
+        const db = await import('../memory/db');
+        const chave = body?.trim() ? db.chaveDoTexto(body) : null;
+        const massa = db.seraEnvioEmMassa(chave, phone);
+        db.registrarEnvioWesley(chave, phone, saveMessage(phone, 'wesley', (massa ? db.MARCA_MASSA : '') + registro));
         req.app.locals.io?.emit('message', { phone, role: 'wesley', body: registro, timestamp: Date.now() });
-        if (body?.trim()) import('../followup/pendencias').then(m => m.sugerirDe(phone, body)).catch(() => {});
-        if (body?.trim()) import('../financeiro/cobranca').then(m => m.detectarCombinado(phone, body, 'wesley')).catch(() => {});
+        if (body?.trim() && !massa) import('../followup/pendencias').then(m => m.sugerirDe(phone, body)).catch(() => {});
+        if (body?.trim() && !massa) import('../financeiro/cobranca').then(m => m.detectarCombinado(phone, body, 'wesley')).catch(() => {});
         // Garante que a sessão existe para clientes que Wesley atende manualmente.
         // Sem isso, quando a Iara eventualmente age nessa conversa, session = null
         // e ela envia a saudação inaugural como se fosse um contato novo.

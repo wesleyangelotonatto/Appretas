@@ -3,6 +3,7 @@ import Groq from 'groq-sdk';
 import axios from 'axios';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
@@ -81,7 +82,51 @@ Responda APENAS com JSON válido:
   }
 }
 
+// Mesmo áudio transcrito uma vez só (decisão de 17/12, auditoria item 5): o áudio que o Dr. Wesley manda a vários
+// contatos chega igual em cada conversa; sem a memória, cada cópia gastava uma das 100 transcrições do dia do Groq
+// (16/12: ~27 contatos x 2 áudios esgotaram a cota às 15h16 e os áudios de clientes ficaram sem texto).
+// A transcrição fica guardada no banco por 3 dias, pela impressão digital (SHA-1) do arquivo.
+const DIAS_CACHE_TRANSCRICAO = 3;
+async function cacheTranscricao(): Promise<any | null> {
+  try {
+    const { getDb } = await import('../memory/db');
+    const db = getDb();
+    db.exec('CREATE TABLE IF NOT EXISTS transcricoes_cache (hash TEXT PRIMARY KEY, texto TEXT NOT NULL, em INTEGER DEFAULT (unixepoch()))');
+    return db;
+  } catch { return null; }
+}
+export const hashDoAudio = (b: Buffer) => crypto.createHash('sha1').update(b).digest('hex');
+
+/** Transcreve e devolve também a impressão digital do arquivo (para reconhecer o mesmo áudio em outra conversa). */
+export async function transcreverComHash(mediaUrl?: string, base64?: string): Promise<{ texto: string; hash: string | null; doCache: boolean }> {
+  let audioBuffer: Buffer;
+  try {
+    if (base64) audioBuffer = Buffer.from(base64, 'base64');
+    else if (mediaUrl) audioBuffer = Buffer.from((await axios.get(mediaUrl, { responseType: 'arraybuffer' })).data);
+    else return { texto: '[Áudio recebido — sem conteúdo disponível]', hash: null, doCache: false };
+  } catch (err) {
+    console.error('[groq] erro ao baixar áudio:', (err as Error)?.message);
+    return { texto: '[Áudio recebido — não foi possível transcrever]', hash: null, doCache: false };
+  }
+  const hash = hashDoAudio(audioBuffer);
+  const db = await cacheTranscricao();
+  try {
+    const c = db?.prepare('SELECT texto FROM transcricoes_cache WHERE hash = ? AND em > ?').get(hash, Math.floor(Date.now() / 1000) - DIAS_CACHE_TRANSCRICAO * 86400) as any;
+    if (c?.texto) { console.log(`[groq] áudio já transcrito antes (mesmo arquivo): sem nova transcrição`); return { texto: c.texto, hash, doCache: true }; }
+  } catch { /* sem cache: transcreve */ }
+  const texto = await transcreverDireto(undefined, audioBuffer.toString('base64'));
+  if (texto && !/não foi possível transcrever|sem conteúdo disponível/i.test(texto)) {
+    try { db?.prepare('INSERT OR REPLACE INTO transcricoes_cache (hash, texto) VALUES (?, ?)').run(hash, texto); } catch { /* */ }
+  }
+  return { texto, hash, doCache: false };
+}
+
+/** Transcrição com a memória do mesmo arquivo (usada pelo áudio do cliente e pelo do Dr. Wesley). */
 export async function transcribeAudio(mediaUrl?: string, base64?: string): Promise<string> {
+  return (await transcreverComHash(mediaUrl, base64)).texto;
+}
+
+async function transcreverDireto(mediaUrl?: string, base64?: string): Promise<string> {
   try {
     let audioBuffer: Buffer;
     if (base64) {
