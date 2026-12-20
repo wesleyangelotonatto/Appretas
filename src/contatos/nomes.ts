@@ -93,7 +93,14 @@ export async function marcarClientesDaPlanilha(aplicar: boolean): Promise<any> {
     const { registrarNaFicha } = await import('../integrations/crm');
     // Quem falhou (o CRM ou o Waspeed demorou a responder) é tentado de novo na mesma rodada, 5 e 15 min
     // depois, em vez de esperar o dia seguinte (15/12: 2 clientes falhavam todo dia e ficavam sem etiqueta).
-    let fila = clientes.slice();
+    // Quem falha 3 dias seguidos (número sem WhatsApp, ou que o Waspeed não consegue etiquetar) descansa 7 dias:
+    // sem isso, os mesmos contatos geravam 6 erros todo dia na auditoria (reauditoria de 20/12).
+    const { getSetting, setSetting } = await import('../memory/db');
+    let hist: Record<string, { n: number; ate?: number; nome?: string }> = {};
+    try { hist = JSON.parse(getSetting('planilha_falhas') || '{}') || {}; } catch { hist = {}; }
+    const descansando = clientes.filter(c => (hist[c.phone]?.ate || 0) > Date.now());
+    let fila = clientes.filter(c => !((hist[c.phone]?.ate || 0) > Date.now()));
+    (r as any).descansando = descansando.map(c => (c.name || '?') + ' ' + c.phone);
     for (let volta = 0; volta < 3 && fila.length; volta++) {
       if (volta) { await new Promise(z => setTimeout(z, (volta === 1 ? 5 : 10) * 60 * 1000)); r.erros = 0; }
       const falharam: typeof clientes = [];
@@ -111,6 +118,13 @@ export async function marcarClientesDaPlanilha(aplicar: boolean): Promise<any> {
       if (falharam.length) console.log(`[cliente-ativo] ${falharam.length} falha(s) na tentativa ${volta + 1}: ${falharam.map(c => (c.name || '?') + ' ' + c.phone).join('; ')}`);
       fila = falharam;
     }
+    const falhos = new Set(fila.map(c => c.phone));
+    for (const c of clientes) {
+      if (falhos.has(c.phone)) { const h = hist[c.phone] || { n: 0 }; h.n++; h.nome = c.name || h.nome; if (h.n >= 3) { h.ate = Date.now() + 7 * 86400000; h.n = 0; } hist[c.phone] = h; }
+      else if (hist[c.phone] && !((hist[c.phone].ate || 0) > Date.now())) delete hist[c.phone];
+    }
+    try { setSetting('planilha_falhas', JSON.stringify(hist)); } catch { /* segue */ }
+    (r as any).falharamHoje = fila.map(c => (c.name || '?') + ' ' + c.phone);
     r.fim = Date.now(); ultimaMarcacao = r; marcando = false;
     console.log(`[cliente-ativo] planilha: ${r.total} cliente(s) | etiquetas novas ${r.aplicadas} | já tinham ${r.jaTinham} | sem WhatsApp agora ${r.semWhatsApp} | desmarcados à mão ${r.ignoradosDesmarcadosAMao} | erros ${r.erros}`);
   })().catch(err => { marcando = false; console.error('[cliente-ativo] planilha:', (err as Error).message); });
