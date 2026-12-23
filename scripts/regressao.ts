@@ -809,6 +809,33 @@ async function main() {
     confere('sem janela nem redação: pode responder', !orq.iaraRespondendo('5521977075900'));
   }
 
+  console.log('1ª mensagem que não abriu: possível lead recebe a abertura (22/12)');
+  {
+    const orq = await import('../src/flow/orchestrator');
+    const pl = await import('../src/vendas/possivelLead');
+    const { ABERTURA_LEAD } = await import('../src/recepcao');
+    const posAntes = db.getSetting('funcao_vendas'), secAntes = db.getSetting('funcao_secretaria');
+    const agora = Math.floor(Date.now() / 1000);
+    const chegou = async (tel: string) => { const n = enviados.length; await orq.atenderIlegivel(tel, agora - 5, 'Nenê', null); return enviados.slice(n).map(e => e.message); };
+    db.setSetting('funcao_vendas', 'ligada');
+    for (const sec of ['ligada', 'desligada']) {
+      db.setSetting('funcao_secretaria', sec);
+      const tel = sec === 'ligada' ? '5514990000001' : '5514990000002';
+      const saiu = await chegou(tel);
+      confere(`Demais contatos ${sec}: sai só a abertura de lead, sem cabeçalho`, saiu.length === 1 && saiu[0] === ABERTURA_LEAD, saiu);
+      confere('fica marcado para ser atendido no ritmo de lead', pl.ehPossivelLead(tel));
+    }
+    db.getDb().prepare('INSERT INTO messages (phone, role, body, created_at) VALUES (?, ?, ?, ?)').run('5514990000003', 'wesley', 'Te mando amanhã', agora - 86400);
+    db.setSetting('funcao_secretaria', 'desligada');
+    confere('quem já falou com o escritório não recebe a abertura', (await chegou('5514990000003')).length === 0 && !pl.ehPossivelLead('5514990000003'));
+    db.setSetting('funcao_vendas', 'treino');
+    const n4 = (await chegou('5514990000004')).length;
+    confere('Vendas em Treino: vira rascunho, nada sai', n4 === 0 && !!db.getDb().prepare("SELECT 1 FROM pending_approvals WHERE phone = '5514990000004'").get());
+    confere('"Sim" e áudio confuso seguem como lead', (await pl.motivoNaoEhLead('5514990000001', 'Sim')) === null && (await pl.motivoNaoEhLead('5514990000001', 'Não há de yardo, não há de yardo.')) === null);
+    confere('fala de processo que já existe → Dr. Wesley', /processo/.test(String(await pl.motivoNaoEhLead('5514990000001', 'oi, como está o meu processo?'))));
+    db.setSetting('funcao_vendas', posAntes); db.setSetting('funcao_secretaria', secAntes);
+  }
+
   console.log('Porteiro: a Iara não fala depois do Dr. Wesley (17/12)');
   {
     const dbm = await import('../src/memory/db');
