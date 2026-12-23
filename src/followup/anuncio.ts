@@ -1,5 +1,5 @@
 // Follow-up do lead de anúncio que não respondeu (pedido do Dr. Wesley, 12/12).
-// Quem clicou no anúncio (mensagem com ctwaContext), recebeu a abertura de lead ("tudo em paz por aí?") e não
+// Quem clicou no anúncio (mensagem com ctwaContext), recebeu a abertura de lead (ABERTURA_LEAD) e não
 // respondeu mais recebe 5 toques em 7 dias, com os textos FIXOS dele (sem IA), contados a partir do clique:
 //   1) 2 h depois do clique; 2) na manhã do dia seguinte; 3) no 3º dia; 4) no 5º dia; 5) no 7º dia (último).
 // Só sai das 08h às 20h (Brasília), todos os dias da semana. Se cair fora da janela, vai às 08h do dia seguinte.
@@ -14,6 +14,7 @@ import { getDb, getSetting, setSetting, getSession, savePendingApproval, saveMes
 import { fichaDoCRM, registrarNaFicha } from '../integrations/crm';
 import { enviarProativo, descadastrado } from '../vendas/disparo';
 import { modoCalibragem, sistemaPausado } from '../responder/send';
+import { ehAberturaDeLead } from '../recepcao';
 
 export const TEXTOS_ANUNCIO: string[] = [
   'Conseguiu ver minha mensagem??',
@@ -25,7 +26,6 @@ export const TEXTOS_ANUNCIO: string[] = [
 const TIPO = 'anuncio';
 const H = 3600 * 1000, DIA = 24 * H, FUSO = 3 * H; // Brasília = UTC-3 (sem horário de verão desde 2019)
 const INICIO = 8, FIM = 20;
-const RE_ABERTURA = /tudo em paz por a[ií]\?/i;
 const RE_ULTIMO = /vou encerrar por aqui pra n[aã]o incomodar/i;
 
 export const anuncioLigado = () => getSetting('fu_anuncio') !== '0';
@@ -125,7 +125,7 @@ export function motivoParaParar(msgs: Msg[], cliqueMs: number): { status: string
   const depois = msgs.filter(m => m.created_at >= c);
   // Envio em massa do Dr. Wesley (17/12) não desarma: não é ele conversando com este lead
   if (depois.some(m => m.role === 'wesley' && !String(m.body || '').startsWith('[Envio em massa'))) return { status: 'wesley', motivo: 'o Dr. Wesley escreveu ao contato' };
-  const abertura = depois.find(m => m.role === 'iara' && RE_ABERTURA.test(m.body || ''));
+  const abertura = depois.find(m => m.role === 'iara' && ehAberturaDeLead(m.body));
   if (abertura && depois.some(m => m.role === 'client' && m.created_at > abertura.created_at)) return { status: 'respondeu', motivo: 'o contato respondeu' };
   return null;
 }
@@ -158,7 +158,7 @@ export async function rodarFollowupAnuncio(agora = Date.now()): Promise<{ status
       if (v.some(p => getSession(p)?.status === 'pausado')) { desarmar(a.phone, 'pausado', 'Iara pausada neste contato'); continue; }
       if (jaMarcadoComoNaoLead(a.phone)) { desarmar(a.phone, 'nao_lead', 'a triagem viu que não é lead'); continue; }
       const c = Math.floor(a.clique / 1000) - 120;
-      const abertura = msgs.find(m => m.created_at >= c && m.role === 'iara' && RE_ABERTURA.test(m.body || ''));
+      const abertura = msgs.find(m => m.created_at >= c && m.role === 'iara' && ehAberturaDeLead(m.body));
       if (!abertura) { if (agora - a.clique > DIA) desarmar(a.phone, 'sem_abertura', 'não recebeu a abertura de lead em 24 h'); continue; }
       const envios = db().prepare(`SELECT indice, status, enviado_em FROM fu_envios WHERE tipo = ? AND phone IN (${lista(v)}) ORDER BY id`).all(TIPO, ...v) as Array<{ indice: number; status: string; enviado_em: number }>;
       const feitos = new Set(envios.map(e => e.indice));

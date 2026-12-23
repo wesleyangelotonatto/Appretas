@@ -85,14 +85,12 @@ function assuntoDoLead(produtoOuOrigem?: string | null): string {
   if (/revis|cedula|financiamento|divida/.test(t)) return 'por causa do financiamento rural';
   return 'pelo nosso anúncio';
 }
-// Texto definido pelo Dr. Wesley em 06/12 (substitui a abertura com nome e apresentação):
-//   "Boa noite, tudo em paz por aí?
-//    Teve problemas com o Seguro na lavoura ou teria outra dúvida?"
-// A saudação acompanha o período; "Seguro" ou "Proagro" vem do anúncio (sem saber qual, "Seguro ou Proagro").
-export function recepcaoLead(_genero: Genero, _nome?: string | null, produtoOuOrigem?: string | null): string {
-  const t = String(produtoOuOrigem || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const tema = /proagro/.test(t) ? 'o Proagro' : /seguro/.test(t) ? 'o Seguro' : 'o Seguro ou o Proagro';
-  return guardar(`${saudacaoDoPeriodo()}, tudo em paz por aí?\nTeve problemas com ${tema} na lavoura ou teria outra dúvida?`);
+// Texto escolhido pelo Dr. Wesley em 22/12 (substitui o "tudo em paz por aí? Teve problemas com o Seguro na lavoura
+// ou teria outra dúvida?" de 06/12, que muitos leads não respondiam). É igual para todo lead, a qualquer hora: diz de
+// onde é, faz uma pergunta de "sim ou não" e deixa o áudio como opção. O emoji é dele e vale só neste texto.
+export const ABERTURA_LEAD = 'Opa, tudo tranquilo? Aqui é do escritório do Dr. Wesley. Teve Proagro ou Seguro negado? Se preferir, pode mandar um áudio explicando 👍';
+export function recepcaoLead(_genero: Genero, _nome?: string | null, _produtoOuOrigem?: string | null): string {
+  return guardar(ABERTURA_LEAD);
 }
 // Mensagem inicial que o WhatsApp Web não conseguiu abrir: mesma abordagem, sem saber qual foi o anúncio
 export function recepcaoLeadDeAnuncio(nome?: string | null): string { return recepcaoLead('N', nome, null); }
@@ -149,12 +147,15 @@ export function iaraJaFalouAlgumaVez(phone: string): boolean {
   try { return !!getDb().prepare("SELECT 1 FROM messages WHERE phone = ? AND role IN ('iara', 'wesley') LIMIT 1").get(phone); } catch { return true; }
 }
 
-// ─── Abertura fixa de lead ("tudo em paz por aí? Teve problemas com o Seguro na lavoura…") ──────────────────
+// ─── Abertura fixa de lead (ABERTURA_LEAD) ───────────────────────────────────────────────────────────────────
 // Regra do Dr. Wesley (07/12): a abertura vai SÓ para lead novo, na primeira mensagem dele. Quem já teve
 // qualquer conversa com o escritório (em qualquer direção, inclusive antiga) ou já recebeu a abertura alguma
 // vez nunca mais a recebe. A marca de "abertura enviada" fica na tabela settings, no banco do volume
 // (/app/data), e não é apagada com a limpeza das mensagens de 90 dias: sobrevive a reinício e a redeploy.
-const RE_ABERTURA_LEAD = /tudo em paz por a[ií]\?/i;
+// Reconhece a abertura atual (22/12) e a anterior (06/12), que continua no histórico de quem já a recebeu. Trocou o
+// texto da abertura? Acrescente o novo aqui e em migrarMarcasDeAbertura: o follow-up do anúncio depende disto.
+const RE_ABERTURA_LEAD = /tudo em paz por a[ií]\?|teve proagro ou seguro negado\?/i;
+export const ehAberturaDeLead = (texto: string | null | undefined): boolean => RE_ABERTURA_LEAD.test(String(texto || ''));
 const JANELA_PRIMEIRA_MENSAGEM_S = 3 * 3600; // mensagens do próprio lead nas últimas 3 h contam como a 1ª mensagem
 const chaveAbertura = (phone: string) => 'abertura_lead:' + String(phone).replace(/\D/g, '');
 
@@ -165,7 +166,7 @@ export function marcarAberturaDeLead(phone: string): void {
 // Ao subir: quem recebeu a abertura (registro nas mensagens) ganha a marca permanente.
 export function migrarMarcasDeAbertura(): number {
   try {
-    const linhas = getDb().prepare("SELECT DISTINCT phone FROM messages WHERE role IN ('iara','wesley') AND body LIKE '%tudo em paz por a%'").all() as Array<{ phone: string }>;
+    const linhas = getDb().prepare("SELECT DISTINCT phone FROM messages WHERE role IN ('iara','wesley') AND (body LIKE '%tudo em paz por a%' OR body LIKE '%teve proagro ou seguro negado?%')").all() as Array<{ phone: string }>;
     for (const l of linhas) marcarAberturaDeLead(l.phone);
     return linhas.length;
   } catch { return 0; }
@@ -188,7 +189,7 @@ export function motivoSemAberturaDeLead(phone: string, ctx: ContextoLead = {}): 
     const variantes = Array.from(new Set([phone, digitos, digitos + '@c.us']));
     const marcas = variantes.map(() => '?').join(',');
     const daEquipe = db.prepare(`SELECT body FROM messages WHERE phone IN (${marcas}) AND role IN ('iara','wesley')`).all(...variantes) as Array<{ body: string }>;
-    if (daEquipe.some(m => RE_ABERTURA_LEAD.test(String(m.body || '')))) { marcarAberturaDeLead(phone); return 'já recebeu a abertura antes'; }
+    if (daEquipe.some(m => ehAberturaDeLead(m.body))) { marcarAberturaDeLead(phone); return 'já recebeu a abertura antes'; }
     if (daEquipe.length) return 'já conversou com o escritório (Iara ou Dr. Wesley)';
     const limite = Math.floor(Date.now() / 1000) - JANELA_PRIMEIRA_MENSAGEM_S;
     if (db.prepare(`SELECT 1 FROM messages WHERE phone IN (${marcas}) AND created_at < ? LIMIT 1`).get(...variantes, limite)) return 'tem mensagens antigas (não é a primeira mensagem)';

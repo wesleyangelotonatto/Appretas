@@ -3,6 +3,7 @@
 // Vale para QUALQUER texto que sai sem o cabeçalho "Iara - Secretária" (leads): resposta da IA, texto fixo
 // (urgência, prazo, fallback), texto editado no menu Textos, follow-up ou rascunho aprovado.
 import { getDb, getSetting, setSetting } from '../memory/db';
+import { ehAberturaDeLead } from '../recepcao';
 
 export const RE_CITA_WESLEY = /\b(?:dr\.?|doutor)\s*wesley\b/i;
 export const RE_SECRETARIA = /\bsecret[aá]ria\b/i;
@@ -40,6 +41,8 @@ function trocarPorPronome(t: string): string {
 // Devolve o texto que pode sair. Se cita o Dr. Wesley sem a Iara ter se identificado (nem antes, nem
 // nesta mensagem), abre com "Aqui é a Iara, secretária do Dr. Wesley." e troca as demais menções por "ele".
 export function garantirIdentificacao(phone: string, texto: string, nome = 'Iara'): string {
+  // A abertura de lead (22/12) já diz que é do escritório dele e sai exatamente como o Dr. Wesley escreveu
+  if (ehAberturaDeLead(texto)) return texto;
   if (!RE_CITA_WESLEY.test(texto) || RE_SECRETARIA.test(texto) || jaSeIdentificouNoContato(phone)) return texto;
   // Mantém a saudação do começo ("Bom dia, Clenio!") antes da apresentação
   const m = texto.match(/^((?:bom\s+dia|boa\s+tarde|boa\s+noite|ol[aá]|oi)\b[^.!?\n]{0,40}[.!?,]?\s*)/i);
