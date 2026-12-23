@@ -17,6 +17,7 @@ import {
   MSG_PEDIR_DADOS_PROCESSO, detectarGenero, detectarGeneroComIA, type Genero,
 } from '../persona';
 import { transcribeAudio } from '../classifier/groq';
+import { ehPossivelLead } from '../vendas/possivelLead';
 import { detectAppointment } from './appointmentDetector';
 import { texto, MSG_ASSISTENTE_VIRTUAL_PADRAO } from '../textos/textos';
 import { contemDaLista } from '../config/ajustes';
@@ -365,7 +366,7 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     // O registro no CRM como lead de anúncio só acontece depois que a Iara LÊ a mensagem (triagem de 08/12, mais abaixo).
     const anuncioPeloAviso = !fraseDeAnuncio && !session && veioDeAnuncioHaPouco(phone) && posicaoVendas() !== 'desligada';
     let ehLeadEmVendas = false;
-    try { ehLeadEmVendas = !fraseDeAnuncio && posicaoVendas() !== 'desligada' && ehDaFuncaoVendas(await fichaDoCRM(phone).catch(() => null)); } catch { /* segue como cliente comum */ }
+    try { ehLeadEmVendas = !fraseDeAnuncio && posicaoVendas() !== 'desligada' && (ehPossivelLead(phone) || ehDaFuncaoVendas(await fichaDoCRM(phone).catch(() => null))); } catch { /* segue como cliente comum */ }
     const minutosEsperaJanela = (fraseDeAnuncio || anuncioPeloAviso) ? JANELA_MIN_ANUNCIO : ehLeadEmVendas ? JANELA_MIN_LEAD : session ? JANELA_MIN_EM_ANDAMENTO : JANELA_MIN_PRIMEIRO_HOJE;
 
     // 5. SEMPRE salva a mensagem do cliente e emite para o painel
@@ -505,8 +506,12 @@ export function mensagemIlegivel(phone: string, waName: string | undefined, io: 
   if (_ilegiveis.has(phone) || String(phone).includes('@')) return;
   const desde = Math.floor(Date.now() / 1000) - 5;
   console.log(`[orchestrator] mensagem ilegível (ciphertext) de ${phone}: aguardando 20 s pela versão legível`);
-  const t = setTimeout(async () => {
-    _ilegiveis.delete(phone);
+  const t = setTimeout(() => { _ilegiveis.delete(phone); void atenderIlegivel(phone, desde, waName, io); }, 20 * 1000);
+  _ilegiveis.set(phone, t);
+}
+
+// Passados os 20 s: se a versão legível não veio, decide o que fazer com o contato
+export async function atenderIlegivel(phone: string, desde: number, waName: string | undefined, io: any): Promise<void> {
     try {
       const { getDb } = await import('../memory/db');
       const chegou = getDb().prepare("SELECT 1 FROM messages WHERE phone = ? AND role IN ('client','wesley') AND created_at >= ? LIMIT 1").get(phone, desde)
@@ -538,25 +543,33 @@ export function mensagemIlegivel(phone: string, waName: string | undefined, io: 
         console.log(`[orchestrator] mensagem ilegível de LEAD DE ANÚNCIO (${phone}): abordagem de lead enviada`);
         return;
       }
-      // "Demais contatos (secretária)" desligado: quem não é lead fica só registrado (caso de 07/12, C6 Empresas).
-      // Exceção (caso de 10/12, 21h40): número novo, sem nenhum histórico, com Vendas ligada ou em treino. A Iara
-      // não sabe se é lead porque não conseguiu ler; pela regra da fila (sem certeza = aprovação), a abordagem de
-      // lead vai como RASCUNHO para o Dr. Wesley aprovar. Nada sai sozinho.
-      if (!secretariaLigada()) {
-        if (posicaoVendas() !== 'desligada' && !temHistoricoAnterior(phone) && !rec.motivoSemAberturaDeLead(phone)) {
-          await deliverOrQueue(phone, rec.recepcaoLeadDeAnuncio(waName), JSON.stringify({ funcao: 'vendas', modo: 'treino', regra: 'possível lead: número novo, 1ª mensagem não abriu no WhatsApp Web (confira no celular antes de aprovar)' }), io, waName, true);
-          io?.emit('alert', { phone, type: 'ilegivel', message: `Número novo ${waName || phone}: a 1ª mensagem não abriu. Pode ser lead: a abordagem está na fila para o senhor aprovar.`, priority: 'high' });
-          console.log(`[orchestrator] mensagem ilegível de número novo (${phone}): possível lead, abordagem na fila de aprovação`);
+      // Número novo, sem nenhum histórico, com Vendas ligada: pode ser lead de anúncio (o WhatsApp Web costuma não abrir
+      // justamente a 1ª mensagem de quem vem do anúncio, e aí a origem também não chega). Recebe a abertura de lead, com
+      // "Demais contatos" ligado ou desligado, e não a recepção da Secretária (caso de 22/12, 22h24). Em Treino, rascunho.
+      if (posicaoVendas() !== 'desligada' && !temHistoricoAnterior(phone)) {
+        const ficha = await fichaDoCRM(phone).catch(() => null);
+        const cadastro = (await lookupSheets(phone).catch(() => null)) || (await lookupTrello(phone).catch(() => null));
+        const semAbertura = rec.motivoSemAberturaDeLead(phone, { ficha: ficha as any, clienteConhecido: !!cadastro?.processes?.length });
+        if (!semAbertura) {
+          const soAprovar = posicaoParaLead(phone, null) !== 'ligada';
+          setSetting('lead_sem_cabecalho:' + phone.replace(/\D/g, ''), '1');
+          (await import('../vendas/possivelLead')).marcarPossivelLead(phone);
+          if (!soAprovar) rec.marcarAberturaDeLead(phone);
+          await deliverOrQueue(phone, rec.recepcaoLeadDeAnuncio(waName), JSON.stringify({ funcao: 'vendas', modo: soAprovar ? 'treino' : 'ligada', regra: 'possível lead: número novo, 1ª mensagem não abriu no WhatsApp Web' }), io, waName, soAprovar, { contexto: 'literal', rotulo: 'abertura de lead (1ª mensagem não abriu)' });
+          registrarTipoEnviado(phone, 'saudacao');
+          console.log(`[orchestrator] mensagem ilegível de número novo (${phone}): possível lead, abertura de lead ${soAprovar ? 'na fila de aprovação' : 'enviada'}`);
           return;
         }
+        console.log(`[orchestrator] mensagem ilegível de ${phone}: sem abertura de lead (${semAbertura})`);
+      }
+      // "Demais contatos (secretária)" desligado: quem não é lead fica só registrado (caso de 07/12, C6 Empresas).
+      if (!secretariaLigada()) {
         console.log(`[orchestrator] mensagem ilegível de ${phone}: secretária desligada, só registrada`); return;
       }
       await deliverOrQueue(phone, rec.recepcaoGeral('N', false, waName), 'recepção (mensagem inicial ilegível)', io, waName);
       registrarTipoEnviado(phone, 'saudacao');
       console.log(`[orchestrator] mensagem ilegível de contato novo (${phone}): recepção enviada perguntando o assunto`);
     } catch (err) { console.error('[orchestrator] mensagem ilegível:', (err as Error).message); }
-  }, 20 * 1000);
-  _ilegiveis.set(phone, t);
 }
 
 // Ao subir: leads de Vendas que estão esperando numa janela longa (30/60 min) passam para a janela curta
@@ -638,6 +651,20 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
     if (!calibrando && !ordemDeResponder && (wesleyFalouPorUltimo(phone) || houveRespostaDeWesley(MINUTOS_ATIVIDADE_WESLEY, phone))) {
       console.log(`[orchestrator] janela expirou mas Wesley é o dono de ${phone} — nenhuma ação`);
       return;
+    }
+
+    // Possível lead (1ª mensagem não abriu) respondeu à abertura: agora dá para ler. Se não for lead, vai para o
+    // Dr. Wesley; se for, entra no CRM como lead de anúncio e segue na função Vendas.
+    if (ehPossivelLead(phone) && posicaoVendas() !== 'desligada') {
+      const pl = await import('../vendas/possivelLead');
+      pl.limparPossivelLead(phone);
+      const motivo = await pl.motivoNaoEhLead(phone, textBody);
+      if (motivo) { await naoEhLead(phone, motivo, textBody, io, waName); return; }
+      console.log(`[triagem-lead] ${phone}: possível lead respondeu à abertura, segue para Vendas`);
+      if (process.env.CRM_URL && process.env.CRM_API_KEY) {
+        await fetch(process.env.CRM_URL.replace(/\/$/, '') + '/api/anuncio/registrar', { method: 'POST', headers: { 'x-api-key': process.env.CRM_API_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ telefone: phone.replace(/\D/g, ''), texto: 'Vi o anúncio. (Mensagem do contato: ' + String(textBody).slice(0, 200) + ')' }), signal: AbortSignal.timeout(15000) }).catch(err => console.error('[anuncio] aviso ao CRM falhou:', (err as Error).message));
+      }
     }
 
     // Silêncio é resposta válida: quando o cliente está apenas relatando,
