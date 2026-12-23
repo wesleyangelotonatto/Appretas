@@ -1,6 +1,5 @@
 // Triagem antes da abertura de lead (regra do Dr. Wesley, 08/12): a Iara LÊ a primeira mensagem, entende o
-// contexto e só então decide se manda a saudação de lead ("tudo em paz por aí? Teve problemas com o Seguro ou o
-// Proagro…"). Caso de 08/12, 17h27: um contato perguntou ao "Coelho" sobre "o nosso processo" (placas solares) e
+// contexto e só então decide se manda a saudação de lead (ABERTURA_LEAD, em recepcao.ts). Caso de 08/12, 17h27: um contato perguntou ao "Coelho" sobre "o nosso processo" (placas solares) e
 // recebeu a abertura só porque o WhatsApp mandou um aviso de sistema que era lido como "veio de anúncio".
 //
 // Lead = contato novo + origem confirmada ou assunto do escritório + nenhuma trava.

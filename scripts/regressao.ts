@@ -207,6 +207,15 @@ async function main() {
   confere('ficha com ligação registrada → sem abertura', !!rec.motivoSemAberturaDeLead('5544970000004', { ficha: { etapa: { codigo: '01' }, ligacoesENotas: [{ tipo: 'ligacao', autor: 'Wesley' }] } }));
   confere('cliente com processo → sem abertura', !!rec.motivoSemAberturaDeLead('5544970000004', { clienteConhecido: true }));
   insMsg('5544970000005', 'iara', 'Boa tarde, tudo em paz por aí?\nTeve problemas com o Seguro na lavoura ou teria outra dúvida?', agoraS - 3600);
+  const novaAb = rec.recepcaoLead('N', 'João', 'Proagro negado');
+  confere('abertura escolhida em 22/12, igual para todo lead', novaAb === 'Opa, tudo tranquilo? Aqui é do escritório do Dr. Wesley. Teve Proagro ou Seguro negado? Se preferir, pode mandar um áudio explicando 👍' && rec.recepcaoLeadDeAnuncio('João') === novaAb, novaAb);
+  confere('a trava de identificação não mexe na abertura', (await import('../src/responder/identificacao')).garantirIdentificacao('5544970000006', novaAb) === novaAb);
+  confere('o filtro de estilo não mexe na abertura', (await import('../src/persona')).aplicarGlossario(novaAb, { lead: true }) === novaAb);
+  insMsg('5544970000006', 'iara', novaAb, agoraS - 3600);
+  insMsg('5544970000007', 'iara', novaAb, agoraS - 3600);
+  confere('quem recebeu a abertura nova não recebe outra', /já recebeu a abertura/.test(String(rec.motivoSemAberturaDeLead('5544970000006'))));
+  confere('pergunta de esclarecimento não é confundida com a abertura', !rec.ehAberturaDeLead((await import('../src/vendas/esperaAprovacao')).PERGUNTA_ESCLARECIMENTO));
+  confere('migração marca quem já recebeu a abertura (texto novo)', rec.migrarMarcasDeAbertura() >= 1 && !!db.getSetting('abertura_lead:5544970000007'));
   confere('migração marca quem já recebeu a abertura', rec.migrarMarcasDeAbertura() >= 1 && !!db.getSetting('abertura_lead:5544970000005'));
 
   console.log('Triagem: a Iara lê antes da abertura de lead (08/12)');
@@ -445,6 +454,9 @@ async function main() {
     const s = (iso: string) => Math.floor(sp(iso) / 1000);
     const base = [{ role: 'client', body: 'Olá! Vi o anúncio do Proagro', created_at: s('2026-12-10T10:00:05') },
       { role: 'iara', body: 'Bom dia, tudo em paz por aí?\nTeve problemas com o Proagro na lavoura ou teria outra dúvida?', created_at: s('2026-12-10T10:02:00') }];
+    const baseNova = [base[0], { ...base[1], body: (await import('../src/recepcao')).ABERTURA_LEAD }];
+    confere('abertura nova: sem resposta segue, resposta desarma', fa.motivoParaParar(baseNova, c1) === null
+      && fa.motivoParaParar([...baseNova, { role: 'client', body: 'sim', created_at: s('2026-12-10T15:00:00') }], c1)?.status === 'respondeu');
     confere('sem resposta depois da abertura: segue', fa.motivoParaParar(base, c1) === null);
     confere('mensagens do próprio clique não desarmam', fa.motivoParaParar([{ role: 'client', body: 'oi', created_at: s('2026-12-10T10:00:20') }, ...base], c1) === null);
     confere('qualquer resposta desarma', fa.motivoParaParar([...base, { role: 'client', body: 'ok', created_at: s('2026-12-10T15:00:00') }], c1)?.status === 'respondeu');
@@ -474,7 +486,7 @@ async function main() {
     fa.salvarConfigAnuncio({ textos: ['Oi, viu?', 'Bom dia! Planta?', 'c', 'd', 'e'], limiteDia: 0 });
     const tel2 = '5544999990002';
     fa.armarAnuncio(tel2, agora - 3 * 3600000);
-    d.prepare('INSERT INTO messages (phone, role, body, created_at) VALUES (?, ?, ?, ?)').run(tel2, 'iara', 'Bom dia, tudo em paz por aí?', seg - 3 * 3600 + 60);
+    d.prepare('INSERT INTO messages (phone, role, body, created_at) VALUES (?, ?, ?, ?)').run(tel2, 'iara', (await import('../src/recepcao')).ABERTURA_LEAD, seg - 3 * 3600 + 60);
     const r2 = await fa.rodarFollowupAnuncio(agora);
     if (hSP >= 8 && hSP < 20) confere('limite do dia atingido: nada sai', r2.status === 'teto_diario', r2);
     fa.salvarConfigAnuncio({ limiteDia: 10, naoEnviar: [tel2] });
