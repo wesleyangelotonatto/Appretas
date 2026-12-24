@@ -503,8 +503,8 @@ async function main() {
     confere('cumprimento que já traz o nome não duplica', ab.comAberturaDoWesley('Oi, João! viu?', 'João') === 'Opa, João! Aqui é o Wesley. Viu?');
     confere('"Opa" do texto não duplica', ab.comAberturaDoWesley('Opa, tudo certo?', 'João') === 'Opa, João! Aqui é o Wesley. Tudo certo?');
     confere('sem nome e sem repetir a apresentação', ab.comAberturaDoWesley('viu?', '') === 'Opa! Aqui é o Wesley. Viu?' && ab.comAberturaDoWesley('Aqui é o Wesley. Viu?', 'João') === 'Aqui é o Wesley. Viu?');
-    confere('nome seguro', ab.primeiroNomeSeguro('JOSÉ da Silva') === 'José' && ab.primeiroNomeSeguro('🌾 Nenê') === 'Nenê');
-    for (const n of ['5544999990001', 'Fazenda Santa Rita', 'Agropecuária Silva', 'Dr. Wesley Veiga', 'Lead Proagro', 'JB', '', null]) confere(`"${n}" não vira nome`, ab.primeiroNomeSeguro(n) === '');
+    confere('nome seguro', ab.primeiroNomeSeguro('JOSÉ da Silva') === 'José' && ab.primeiroNomeSeguro('🌾 Nenê') === 'Nenê' && ['Tui', 'Nel', 'Christian', 'Thiago', 'Vlademir'].every(n => ab.primeiroNomeSeguro(n) === n));
+    for (const n of ['5544999990001', 'Fazenda Santa Rita', 'Agropecuária Silva', 'Dr. Wesley Veiga', 'Lead Proagro', 'JB', 'Mmm', 'Wdro', 'moisesalessandro', '', null]) confere(`"${n}" não vira nome`, ab.primeiroNomeSeguro(n) === '');
     const { garantirIdentificacao } = await import('../src/responder/identificacao');
     confere('não vira "Aqui é a Iara"', garantirIdentificacao('5544999990055', 'Oi! Aqui é o Wesley. O Dr. Wesley Veiga') === 'Oi! Aqui é o Wesley. O Dr. Wesley Veiga');
     const nCab = enviados.length;
