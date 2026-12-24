@@ -27,8 +27,9 @@ export function comAberturaDoWesley(texto: string, nome: string): string {
   const t = String(texto || '').trim();
   if (!t || RE_AQUI_E_WESLEY.test(t)) return t;
   // Aproveita o cumprimento que o texto já tem (com ou sem o nome), para não cumprimentar duas vezes
-  const m = t.match(/^([Bb]om dia|[Bb]oa tarde|[Bb]oa noite|[Oo]l[aá]|[Oo]i)(?:,?\s+[A-ZÀ-Þ][a-zà-ÿ]+)?\s*[!.,]+\s*/);
-  const saudacao = m ? m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase() : 'Oi';
+  const m = t.match(/^([Bb]om dia|[Bb]oa tarde|[Bb]oa noite|[Oo]l[aá]|[Oo]pa|[Oo]i)(?:,?\s+[A-ZÀ-Þ][a-zà-ÿ]+)?\s*[!.,]+\s*/);
+  // "Não use 'oi'. Use 'Opa'" (Dr. Wesley, 23/12)
+  const saudacao = m && !/^oi$/i.test(m[1]) ? m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase() : 'Opa';
   const resto = m ? t.slice(m[0].length) : t;
   return `${saudacao}${nome ? ', ' + nome : ''}! Aqui é o Wesley. ${resto.charAt(0).toUpperCase()}${resto.slice(1)}`.trim();
 }
