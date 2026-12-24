@@ -201,7 +201,7 @@ export async function escrever(t: TipoFu, m: MensagemFu, phone: string, nome: st
 É um follow-up do tipo "${t.nome}": o contato está sem responder há um tempo.
 ORIENTAÇÃO DO DR. WESLEY PARA ESTA MENSAGEM (siga o sentido, com as suas palavras): ${m.orientacao}
 Escreva para ESTA pessoa: use o que se sabe dela (o que contou, produto, cidade, cultura, em que ponto a conversa parou). Não repita frases de mensagens anteriores do escritório.
-${wesley ? 'Escreva em primeira pessoa, como o próprio Wesley ("eu te ligo", "consigo ver"); não cite "o Dr. Wesley" em terceira pessoa nem a Iara. NÃO cumprimente, não se apresente e não use o nome da pessoa: o sistema já põe antes "Oi, Nome! Aqui é o Wesley.". Não afirme que fez algo que a conversa não mostra.' : 'Deixe claro que fala em nome do Dr. Wesley; nunca escreva como se fosse ele.'}
+${wesley ? 'Escreva em primeira pessoa, como o próprio Wesley ("eu te ligo", "consigo ver"); não cite "o Dr. Wesley" em terceira pessoa nem a Iara. NÃO cumprimente, não se apresente e não use o nome da pessoa: o sistema já põe antes "Opa, Nome! Aqui é o Wesley.". Não afirme que fez algo que a conversa não mostra.' : 'Deixe claro que fala em nome do Dr. Wesley; nunca escreva como se fosse ele.'}
 Proibido: propaganda, lista de serviços, prometer resultado, palavras difíceis, link, inventar fato, número de processo ou valor.
 Curta (2 a 4 linhas). Português simples do interior do Paraná. Sem saudação comprida.
 Nome: ${nome || 'desconhecido (não invente; cumprimente sem nome)'}

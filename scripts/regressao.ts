@@ -474,7 +474,7 @@ async function main() {
     const hSP = new Date(agora - 3 * 3600000).getUTCHours();
     const antes = enviados.length;
     const r1 = await fa.rodarFollowupAnuncio(agora);
-    if (hSP >= 8 && hSP < 20) confere('1º toque sai pela rodada', r1.status === 'enviado' && r1.toque === 1 && enviados.slice(antes).some(e => e.message === 'Oi! Aqui é o Wesley. Conseguiu ver minha mensagem??'), enviados.slice(antes));
+    if (hSP >= 8 && hSP < 20) confere('1º toque sai pela rodada', r1.status === 'enviado' && r1.toque === 1 && enviados.slice(antes).some(e => e.message === 'Opa! Aqui é o Wesley. Conseguiu ver minha mensagem??'), enviados.slice(antes));
     else confere('fora da janela (20h–08h): nada sai', r1.status === 'nada' && enviados.length === antes, r1);
     d.prepare('INSERT INTO messages (phone, role, body, created_at) VALUES (?, ?, ?, ?)').run(tel, 'client', 'sou produtor sim', seg);
     await fa.rodarFollowupAnuncio(agora + 60000);
@@ -498,10 +498,11 @@ async function main() {
     db.setSetting('fu_anuncio_config', '');
     // "Aqui é o Wesley" + nome do contato (23/12)
     const ab = await import('../src/followup/abertura');
-    confere('com nome', ab.comAberturaDoWesley('Conseguiu ver minha mensagem??', 'João') === 'Oi, João! Aqui é o Wesley. Conseguiu ver minha mensagem??');
+    confere('com nome', ab.comAberturaDoWesley('Conseguiu ver minha mensagem??', 'João') === 'Opa, João! Aqui é o Wesley. Conseguiu ver minha mensagem??');
     confere('aproveita o cumprimento do texto', ab.comAberturaDoWesley(fa.TEXTOS_ANUNCIO[1], 'João').startsWith('Bom dia, João! Aqui é o Wesley. Só pra eu entender'));
-    confere('cumprimento que já traz o nome não duplica', ab.comAberturaDoWesley('Oi, João! viu?', 'João') === 'Oi, João! Aqui é o Wesley. Viu?');
-    confere('sem nome e sem repetir a apresentação', ab.comAberturaDoWesley('viu?', '') === 'Oi! Aqui é o Wesley. Viu?' && ab.comAberturaDoWesley('Aqui é o Wesley. Viu?', 'João') === 'Aqui é o Wesley. Viu?');
+    confere('cumprimento que já traz o nome não duplica', ab.comAberturaDoWesley('Oi, João! viu?', 'João') === 'Opa, João! Aqui é o Wesley. Viu?');
+    confere('"Opa" do texto não duplica', ab.comAberturaDoWesley('Opa, tudo certo?', 'João') === 'Opa, João! Aqui é o Wesley. Tudo certo?');
+    confere('sem nome e sem repetir a apresentação', ab.comAberturaDoWesley('viu?', '') === 'Opa! Aqui é o Wesley. Viu?' && ab.comAberturaDoWesley('Aqui é o Wesley. Viu?', 'João') === 'Aqui é o Wesley. Viu?');
     confere('nome seguro', ab.primeiroNomeSeguro('JOSÉ da Silva') === 'José' && ab.primeiroNomeSeguro('🌾 Nenê') === 'Nenê');
     for (const n of ['5544999990001', 'Fazenda Santa Rita', 'Agropecuária Silva', 'Dr. Wesley Veiga', 'Lead Proagro', 'JB', '', null]) confere(`"${n}" não vira nome`, ab.primeiroNomeSeguro(n) === '');
     const { garantirIdentificacao } = await import('../src/responder/identificacao');
