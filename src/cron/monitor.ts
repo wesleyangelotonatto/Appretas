@@ -83,6 +83,10 @@ export async function executarMonitor(): Promise<StatusSistema> {
   const wa = await verificarWaspeed();
   verificacoes.waspeed = wa;
   await registrar('waspeed', wa.ok, wa.detalhe, 'A conexão com o Waspeed (WhatsApp)', false);
+  if (wa.ok) {
+    try { if ((await import('../vendas/disparo')).soltarFreioSeVoltou()) console.log('[freio] WhatsApp de volta: envios automáticos retomados'); }
+    catch (err) { console.error('[freio]', (err as Error).message); }
+  }
   // Há quanto tempo o WhatsApp está fora (guardado no banco para sobreviver a reinícios): usado pelo aviso por e-mail
   let whatsappForaHaMin = 0;
   try {

@@ -325,6 +325,7 @@ async function main() {
   await initDb();
   // Abertura de lead: quem já recebeu ganha marca permanente (não depende das mensagens, que expiram em 90 dias)
   import('./recepcao').then(m => console.log(`[recepcao] marcas de abertura de lead conferidas: ${m.migrarMarcasDeAbertura()} contato(s)`)).catch(() => {});
+  import('./followup/anuncio').then(m => { if (m.migrarLimiteDoAnuncio()) console.log('[fu-anuncio] limite por dia: 10 → 30'); }).catch(() => {});
   // "Responder agora" sem o painel (13/12: Dr. Wesley pelo celular): variável RESPONDER_AGORA na Railway com os números
   // separados por vírgula. Cada número é atendido UMA vez por valor da variável (marca no banco), mesmo com reinícios.
   setTimeout(async () => {

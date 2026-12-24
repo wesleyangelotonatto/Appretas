@@ -4,6 +4,7 @@
 // (urgência, prazo, fallback), texto editado no menu Textos, follow-up ou rascunho aprovado.
 import { getDb, getSetting, setSetting } from '../memory/db';
 import { ehAberturaDeLead } from '../recepcao';
+import { RE_AQUI_E_WESLEY } from '../followup/abertura';
 
 export const RE_CITA_WESLEY = /\b(?:dr\.?|doutor)\s*wesley\b/i;
 export const RE_SECRETARIA = /\bsecret[aá]ria\b/i;
@@ -43,6 +44,8 @@ function trocarPorPronome(t: string): string {
 export function garantirIdentificacao(phone: string, texto: string, nome = 'Iara'): string {
   // A abertura de lead (22/12) já diz que é do escritório dele e sai exatamente como o Dr. Wesley escreveu
   if (ehAberturaDeLead(texto)) return texto;
+  // Follow-up que abre com "Aqui é o Wesley" (pedido dele de 23/12): não vira "Aqui é a Iara"
+  if (RE_AQUI_E_WESLEY.test(texto)) return texto;
   if (!RE_CITA_WESLEY.test(texto) || RE_SECRETARIA.test(texto) || jaSeIdentificouNoContato(phone)) return texto;
   // Mantém a saudação do começo ("Bom dia, Clenio!") antes da apresentação
   const m = texto.match(/^((?:bom\s+dia|boa\s+tarde|boa\s+noite|ol[aá]|oi)\b[^.!?\n]{0,40}[.!?,]?\s*)/i);

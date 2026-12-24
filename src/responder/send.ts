@@ -15,6 +15,7 @@ export interface ResultadoEnvio { status: StatusEnvio; corpo: string; texto?: st
 
 const API_URL = () => process.env.WASPEED_API_URL || 'https://api-whatsapp.wascript.com.br';
 import { tokenWaspeed, idWhatsapp } from '../config/linhas';
+import { RE_AQUI_E_WESLEY } from '../followup/abertura';
 
 // Trava de emergência: quando pausado, nenhum envio sai para o WhatsApp.
 // Ponto único de bloqueio — cobre webhook, crons e painel, já que todos passam por aqui.
@@ -170,6 +171,8 @@ export async function sendMessage(
   // ninguém assina cada mensagem no WhatsApp; para o lead isso denuncia sistema). Clientes continuam com ele.
   let semCabecalho = false;
   try { semCabecalho = opts.assinar !== false && require('../memory/db').getSetting('lead_sem_cabecalho:' + String(phone).replace(/\D/g, '')) === '1'; } catch { /* segue com cabeçalho */ }
+  // "Aqui é o Wesley" (follow-up de lead, 23/12) nunca sai com o cabeçalho "Iara - Secretária", nem quando ele aprova o rascunho
+  if (opts.assinar !== false && RE_AQUI_E_WESLEY.test(text)) semCabecalho = true;
   // Sem cabeçalho, o texto precisa se identificar sozinho quando cita o Dr. Wesley (trava de 09/12)
   let textoLead = text;
   if (semCabecalho) { try { textoLead = require('./identificacao').garantirIdentificacao(phone, text, nomeAtendente()); } catch { /* segue */ } }
