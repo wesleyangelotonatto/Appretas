@@ -12,7 +12,10 @@ const NAO_E_NOME = /^(dr|dra|doutor|doutora|sr|sra|seu|dona|adv|advogad[oa]|lead
 export function primeiroNomeSeguro(nome?: string | null): string {
   if (!ehNome(nome)) return '';
   const p = (String(nome).trim().match(/^[^A-Za-zÀ-ÿ]*([A-Za-zÀ-ÿ]+)/) || [])[1] || '';
-  if (p.length < 3 || NAO_E_NOME.test(p)) return '';
+  if (p.length < 3 || p.length > 13 || NAO_E_NOME.test(p)) return '';
+  // Letras soltas do perfil ("Mmm", "Wdro", casos de 24/12): três consoantes no começo, sem vogal nenhuma ou letra repetida 3 vezes
+  const n = p.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (!/[aeiouy]/.test(n) || /(.)\1\1/.test(n) || /^(?!chr)[^aeiouy]{3}/.test(n)) return '';
   return p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
 }
 
