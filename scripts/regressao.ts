@@ -474,14 +474,14 @@ async function main() {
     const hSP = new Date(agora - 3 * 3600000).getUTCHours();
     const antes = enviados.length;
     const r1 = await fa.rodarFollowupAnuncio(agora);
-    if (hSP >= 8 && hSP < 20) confere('1º toque sai pela rodada', r1.status === 'enviado' && r1.toque === 1 && enviados.slice(antes).some(e => /Conseguiu ver minha mensagem/.test(e.message)), r1);
+    if (hSP >= 8 && hSP < 20) confere('1º toque sai pela rodada', r1.status === 'enviado' && r1.toque === 1 && enviados.slice(antes).some(e => e.message === 'Oi! Aqui é o Wesley. Conseguiu ver minha mensagem??'), enviados.slice(antes));
     else confere('fora da janela (20h–08h): nada sai', r1.status === 'nada' && enviados.length === antes, r1);
     d.prepare('INSERT INTO messages (phone, role, body, created_at) VALUES (?, ?, ?, ?)').run(tel, 'client', 'sou produtor sim', seg);
     await fa.rodarFollowupAnuncio(agora + 60000);
     const st = d.prepare('SELECT status FROM fu_anuncio WHERE phone = ?').get(tel) as any;
     confere('resposta desarma a sequência', st?.status === 'respondeu', st);
     // Limite por dia e frases editáveis (12/12)
-    confere('padrão: 10 por dia e as frases originais', fa.configAnuncio().limiteDia === 10 && fa.configAnuncio().textos[0] === 'Conseguiu ver minha mensagem??');
+    confere('padrão: 30 por dia e as frases originais', fa.configAnuncio().limiteDia === 30 && fa.configAnuncio().textos[0] === 'Conseguiu ver minha mensagem??');
     confere('não salva com mensagem vazia', 'erro' in (fa.salvarConfigAnuncio({ textos: ['a', '', 'c', 'd', 'e'] }) as any));
     fa.salvarConfigAnuncio({ textos: ['Oi, viu?', 'Bom dia! Planta?', 'c', 'd', 'e'], limiteDia: 0 });
     const tel2 = '5544999990002';
@@ -492,7 +492,37 @@ async function main() {
     fa.salvarConfigAnuncio({ limiteDia: 10, naoEnviar: [tel2] });
     await fa.rodarFollowupAnuncio(agora);
     if (hSP >= 8 && hSP < 20) confere('contato na lista "não enviar" sai da sequência', (d.prepare('SELECT status FROM fu_anuncio WHERE phone = ?').get(tel2) as any)?.status === 'excluido');
+    db.setSetting('fu_anuncio_limite_30', ''); fa.salvarConfigAnuncio({ limiteDia: 10 });
+    confere('teto antigo de 10 passa a 30 uma vez; depois vale a escolha da tela', fa.migrarLimiteDoAnuncio() && fa.configAnuncio().limiteDia === 30
+      && (fa.salvarConfigAnuncio({ limiteDia: 10 }), !fa.migrarLimiteDoAnuncio()) && fa.configAnuncio().limiteDia === 10);
     db.setSetting('fu_anuncio_config', '');
+    // "Aqui é o Wesley" + nome do contato (23/12)
+    const ab = await import('../src/followup/abertura');
+    confere('com nome', ab.comAberturaDoWesley('Conseguiu ver minha mensagem??', 'João') === 'Oi, João! Aqui é o Wesley. Conseguiu ver minha mensagem??');
+    confere('aproveita o cumprimento do texto', ab.comAberturaDoWesley(fa.TEXTOS_ANUNCIO[1], 'João').startsWith('Bom dia, João! Aqui é o Wesley. Só pra eu entender'));
+    confere('cumprimento que já traz o nome não duplica', ab.comAberturaDoWesley('Oi, João! viu?', 'João') === 'Oi, João! Aqui é o Wesley. Viu?');
+    confere('sem nome e sem repetir a apresentação', ab.comAberturaDoWesley('viu?', '') === 'Oi! Aqui é o Wesley. Viu?' && ab.comAberturaDoWesley('Aqui é o Wesley. Viu?', 'João') === 'Aqui é o Wesley. Viu?');
+    confere('nome seguro', ab.primeiroNomeSeguro('JOSÉ da Silva') === 'José' && ab.primeiroNomeSeguro('🌾 Nenê') === 'Nenê');
+    for (const n of ['5544999990001', 'Fazenda Santa Rita', 'Agropecuária Silva', 'Dr. Wesley Veiga', 'Lead Proagro', 'JB', '', null]) confere(`"${n}" não vira nome`, ab.primeiroNomeSeguro(n) === '');
+    const { garantirIdentificacao } = await import('../src/responder/identificacao');
+    confere('não vira "Aqui é a Iara"', garantirIdentificacao('5544999990055', 'Oi! Aqui é o Wesley. O Dr. Wesley Veiga') === 'Oi! Aqui é o Wesley. O Dr. Wesley Veiga');
+    const nCab = enviados.length;
+    await (await import('../src/responder/send')).sendMessage('5544999990056', 'Oi, Ana! Aqui é o Wesley. Conseguiu ver?', { rotulo: 'rascunho aprovado', contexto: 'literal' });
+    confere('sai sem o cabeçalho "Iara - Secretária"', enviados.slice(nCab).map(e => e.message).join() === 'Oi, Ana! Aqui é o Wesley. Conseguiu ver?', enviados.slice(nCab));
+    const mt = await import('../src/followup/motor');
+    const lead01 = { id: 'l', etiqueta: 'et:01', grupo: 'verificados', mensagens: [] } as any, cli = { id: 'c', etiqueta: 'Clientes Processos ativos', grupo: 'todos', mensagens: [] } as any;
+    const tokenIara = process.env.WASPEED_TOKEN_IARA; delete process.env.WASPEED_TOKEN_IARA;
+    confere('follow-up de lead sai pelo número dele, como Wesley; cliente continua com a Iara', mt.linhaDoTipo({ ...lead01, linha: 'iara' }) === 'principal' && mt.falaComoWesley(lead01) && !mt.falaComoWesley(cli));
+    process.env.WASPEED_TOKEN_IARA = 'x';
+    confere('número da Iara ligado e escolhido no cartão: sai por ela, sem falar como Wesley', mt.linhaDoTipo({ ...lead01, linha: 'iara' }) === 'iara' && !mt.falaComoWesley({ ...lead01, linha: 'iara' }));
+    if (tokenIara === undefined) delete process.env.WASPEED_TOKEN_IARA; else process.env.WASPEED_TOKEN_IARA = tokenIara;
+    const dsp = await import('../src/vendas/disparo');
+    const travar = (min: number) => db.setSetting('disparo_freio', JSON.stringify({ em: Date.now() - min * 60000, motivo: 'x' }));
+    travar(5); confere('freio recente não se solta sozinho', !dsp.soltarFreioSeVoltou() && !!dsp.consumoHoje().freio);
+    travar(20); confere('WhatsApp de volta: freio se solta', dsp.soltarFreioSeVoltou() && !dsp.consumoHoje().freio);
+    for (let i = 0; i < 2; i++) { travar(20); dsp.soltarFreioSeVoltou(); }
+    travar(20); confere('no máximo 3 vezes por dia', !dsp.soltarFreioSeVoltou() && !!dsp.consumoHoje().freio);
+    dsp.soltarFreio();
     db.setSetting('funcao_vendas', 'treino');
   }
 

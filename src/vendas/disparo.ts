@@ -77,6 +77,21 @@ export function parecida(a: string, b: string): boolean {
 
 export function soltarFreio() { setSetting('disparo_freio', 'null'); setSetting('disparo_falhas', '0'); }
 
+/**
+ * O freio se solta sozinho quando o WhatsApp volta (23/12: ficou preso de 22/12 11h em diante, com o WhatsApp já de pé).
+ * Chamado pelo monitor só quando o Waspeed respondeu bem. Espera 15 min desde a trava e solta no máximo 3 vezes por dia:
+ * se continuar falhando, fica travado até alguém olhar.
+ */
+export function soltarFreioSeVoltou(agora = Date.now()): boolean {
+  const freio = JSON.parse(getSetting('disparo_freio') || 'null');
+  if (!freio || agora - Number(freio.em || 0) < 15 * 60000) return false;
+  const chave = 'disparo_freio_solto:' + hoje(), n = Number(getSetting(chave) || 0);
+  if (n >= 3) return false;
+  setSetting(chave, String(n + 1));
+  soltarFreio();
+  return true;
+}
+
 export interface ResultadoDisparo { status: string; motivo?: string; texto?: string }
 
 export async function enviarProativo(phone: string, texto: string, o: { prioridade: Prioridade; tipo: string; retomada?: boolean; grupo?: string | null; linha?: string | null; permitirRepetido?: boolean; soIdentico?: boolean; enviar?: () => Promise<ResultadoEnvio>; contexto?: 'decidir' | 'literal' }): Promise<ResultadoDisparo> {

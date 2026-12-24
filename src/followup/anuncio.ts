@@ -15,6 +15,7 @@ import { fichaDoCRM, registrarNaFicha } from '../integrations/crm';
 import { enviarProativo, descadastrado } from '../vendas/disparo';
 import { modoCalibragem, sistemaPausado } from '../responder/send';
 import { ehAberturaDeLead } from '../recepcao';
+import { comAberturaDoWesley, nomeParaChamar } from './abertura';
 
 export const TEXTOS_ANUNCIO: string[] = [
   'Conseguiu ver minha mensagem??',
@@ -31,14 +32,23 @@ const RE_ULTIMO = /vou encerrar por aqui pra n[aã]o incomodar/i;
 export const anuncioLigado = () => getSetting('fu_anuncio') !== '0';
 // Configuração editável na tela Follow-up (12/12): frases, limite por dia e quem recebe
 export interface ConfigAnuncio { textos: string[]; limiteDia: number; publico: 'todos' | 'etiquetas'; etiquetas: string[]; naoEnviar: string[] }
-export const PADRAO_ANUNCIO: ConfigAnuncio = { textos: TEXTOS_ANUNCIO, limiteDia: 10, publico: 'todos', etiquetas: [], naoEnviar: [] };
+export const PADRAO_ANUNCIO: ConfigAnuncio = { textos: TEXTOS_ANUNCIO, limiteDia: 30, publico: 'todos', etiquetas: [], naoEnviar: [] };
+// 12/12: 10 por dia. De 19 a 22/12 o teto foi atingido todo dia e leads ficaram sem o 1º toque: 30 por dia (23/12).
 export function configAnuncio(): ConfigAnuncio {
   let c: any = {}; try { c = JSON.parse(getSetting('fu_anuncio_config') || '{}') || {}; } catch { /* padrão */ }
   const textos = Array.isArray(c.textos) && c.textos.length === 5 && c.textos.every((t: any) => String(t || '').trim()) ? c.textos.map((t: any) => String(t).trim().slice(0, 1000)) : TEXTOS_ANUNCIO;
   const lim = Number(c.limiteDia);
-  return { textos, limiteDia: Number.isInteger(lim) && lim >= 0 && lim <= 200 ? lim : 10, publico: c.publico === 'etiquetas' ? 'etiquetas' : 'todos',
+  return { textos, limiteDia: Number.isInteger(lim) && lim >= 0 && lim <= 200 ? lim : PADRAO_ANUNCIO.limiteDia, publico: c.publico === 'etiquetas' ? 'etiquetas' : 'todos',
     etiquetas: (Array.isArray(c.etiquetas) ? c.etiquetas : []).map(String).filter(Boolean).slice(0, 30),
     naoEnviar: (Array.isArray(c.naoEnviar) ? c.naoEnviar : []).map((t: any) => String(t).replace(/\D/g, '')).filter((t: string) => t.length >= 10).slice(0, 500) };
+}
+/** Uma vez só: quem estava com o teto antigo (10) gravado passa a 30. Depois disso vale o que ele escolher na tela. */
+export function migrarLimiteDoAnuncio(): boolean {
+  if (getSetting('fu_anuncio_limite_30') === '1') return false;
+  setSetting('fu_anuncio_limite_30', '1');
+  if (configAnuncio().limiteDia !== 10) return false;
+  salvarConfigAnuncio({ limiteDia: PADRAO_ANUNCIO.limiteDia });
+  return true;
 }
 export function salvarConfigAnuncio(n: Partial<ConfigAnuncio>): ConfigAnuncio | { erro: string } {
   if (n.textos && (!Array.isArray(n.textos) || n.textos.length !== 5 || n.textos.some(t => !String(t || '').trim()))) return { erro: 'As 5 mensagens precisam ter texto.' };
@@ -200,6 +210,7 @@ export async function rodarFollowupAnuncio(agora = Date.now()): Promise<{ status
 
       let texto = cfg.textos[indice];
       if (indice === 1 && horaSP(agora) >= 12) texto = texto.replace(/^Bom dia\b/, horaSP(agora) < 18 ? 'Boa tarde' : 'Boa noite');
+      texto = comAberturaDoWesley(texto, nomeParaChamar(phone, ficha?.nome)); // pedido de 23/12
       const registrar = (status: string) => db().prepare('INSERT INTO fu_envios (phone, tipo, indice, base, status, texto) VALUES (?, ?, ?, ?, ?, ?)').run(phone, TIPO, indice, Math.floor(a.clique / 1000), status, texto);
 
       // Vendas em Treino ou "Só treino": vai para aprovação (o rascunho anterior desta sequência sai da fila)

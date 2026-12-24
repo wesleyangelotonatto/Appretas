@@ -8,7 +8,8 @@ import { criarMensagem } from '../ia';
 import { fichaDoCRM, registrarNaFicha, sugerirEtapa } from '../integrations/crm';
 import { enviarProativo, descadastrado, consumoHoje } from '../vendas/disparo';
 import { modoCalibragem, sistemaPausado } from '../responder/send';
-import { bloqueioDeLinha } from '../config/linhas';
+import { bloqueioDeLinha, linhaIaraAtiva } from '../config/linhas';
+import { comAberturaDoWesley, nomeParaChamar } from './abertura';
 
 export const PERIODOS: Array<[number, string]> = [[2, '2 dias'], [7, '7 dias'], [15, '15 dias'], [30, '1 mês'], [90, '3 meses'], [120, '4 meses'], [180, '6 meses'], [365, '1 ano']];
 const DIAS_VALIDOS = PERIODOS.map(p => p[0]);
@@ -93,8 +94,11 @@ function limpar(t: any, i: number): TipoFu {
     etiqueta: String(t.etiqueta || '').slice(0, 80), etiquetasExtras: (Array.isArray(t.etiquetasExtras) ? t.etiquetasExtras : []).map(String).filter(Boolean).slice(0, 5),
     grupo: GRUPOS_PUBLICO[t.grupo] ? t.grupo : 'todos', mensagens: msgs, repetir: t.repetir === true, aoFim: /^et:\d{2}$/.test(String(t.aoFim)) ? t.aoFim : '', aprovar: t.aprovar !== false, linha: t.linha === 'iara' || t.linha === 'principal' ? t.linha : undefined };
 }
-// Sem escolha gravada: cliente pelo número do Dr. Wesley, lead pelo número da Iara
-export const linhaDoTipo = (t: TipoFu): 'principal' | 'iara' => t.linha || (ehTipoDeCliente(t) ? 'principal' : 'iara');
+// Follow-up de lead abre com "Aqui é o Wesley" (pedido de 23/12): sai pelo número dele. Só vai pelo número da Iara
+// se ele escolheu isso no cartão E o número dela está ligado (antes, sem o número dela, nada saía, em silêncio).
+export const linhaDoTipo = (t: TipoFu): 'principal' | 'iara' => t.linha === 'iara' && linhaIaraAtiva() ? 'iara' : 'principal';
+export const falaComoWesley = (t: TipoFu): boolean => !ehTipoDeCliente(t) && linhaDoTipo(t) === 'principal';
+export const LIMITE_LEADS_DIA = 10; // follow-ups de lead por dia pelo número dele (fora os do anúncio), contra banimento
 export function salvarTipos(lista: any[]): TipoFu[] { const t = (Array.isArray(lista) ? lista : []).slice(0, 40).map(limpar); setSetting('fu_tipos', JSON.stringify(t)); return t; }
 export function geralLigado(): boolean { return getSetting('fu_geral') === '1'; }
 export function ligarGeral(v: boolean) { setSetting('fu_geral', v ? '1' : '0'); }
@@ -191,11 +195,13 @@ function situacao(t: TipoFu, tel: string, c: Contato | null, manualInicio: numbe
 export async function escrever(t: TipoFu, m: MensagemFu, phone: string, nome: string | null, msgs: any[]): Promise<string | null> {
   const ficha: any = await fichaDoCRM(phone).catch(() => null);
   const faltam = ficha?.documentos?.faltam?.length ? 'Documentos que faltam: ' + ficha.documentos.faltam.slice(0, 5).join(', ') : '';
-  const pedido = `Escreva UMA mensagem de WhatsApp da Iara (secretária virtual do escritório do Dr. Wesley Veiga, advogado do agro em Campo Mourão) para este contato.
+  const wesley = falaComoWesley(t);
+  const chamar = wesley ? nomeParaChamar(phone, nome || ficha?.nome) : '';
+  const pedido = `Escreva UMA mensagem de WhatsApp ${wesley ? 'do Dr. Wesley Veiga, advogado do agro em Campo Mourão, falando ele mesmo,' : 'da Iara (secretária virtual do escritório do Dr. Wesley Veiga, advogado do agro em Campo Mourão)'} para este contato.
 É um follow-up do tipo "${t.nome}": o contato está sem responder há um tempo.
 ORIENTAÇÃO DO DR. WESLEY PARA ESTA MENSAGEM (siga o sentido, com as suas palavras): ${m.orientacao}
 Escreva para ESTA pessoa: use o que se sabe dela (o que contou, produto, cidade, cultura, em que ponto a conversa parou). Não repita frases de mensagens anteriores do escritório.
-Deixe claro que fala em nome do Dr. Wesley; nunca escreva como se fosse ele.
+${wesley ? 'Escreva em primeira pessoa, como o próprio Wesley ("eu te ligo", "consigo ver"); não cite "o Dr. Wesley" em terceira pessoa nem a Iara. NÃO cumprimente, não se apresente e não use o nome da pessoa: o sistema já põe antes "Oi, Nome! Aqui é o Wesley.". Não afirme que fez algo que a conversa não mostra.' : 'Deixe claro que fala em nome do Dr. Wesley; nunca escreva como se fosse ele.'}
 Proibido: propaganda, lista de serviços, prometer resultado, palavras difíceis, link, inventar fato, número de processo ou valor.
 Curta (2 a 4 linhas). Português simples do interior do Paraná. Sem saudação comprida.
 Nome: ${nome || 'desconhecido (não invente; cumprimente sem nome)'}
@@ -209,8 +215,10 @@ Responda SOMENTE com o texto da mensagem.`;
   const b = r.content[0]; const txt = b && b.type === 'text' ? b.text.trim().replace(/^"|"$/g, '') : '';
   if (!txt) return null;
   const l = links(), sufixo = m.link === 'grupo' ? l.grupo : m.link === 'avaliacao' ? l.avaliacao : '';
-  return txt + (sufixo ? '\n\n' + sufixo : '');
+  return (wesley ? comAberturaDoWesley(txt, chamar) : txt) + (sufixo ? '\n\n' + sufixo : '');
 }
+
+const inicioDoDiaSP = () => Math.floor(Date.parse(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) + 'T00:00:00-03:00') / 1000);
 
 // ── Rodada: no máximo UM envio por vez (o intervalo de 3–10 min vale entre todos os proativos) ──
 export async function rodarFollowups(): Promise<{ status: string; tipo?: string; phone?: string }> {
@@ -222,6 +230,8 @@ export async function rodarFollowups(): Promise<{ status: string; tipo?: string;
   if (c.freio) return { status: 'freio' };
   const feitosHoje = (db().prepare("SELECT COUNT(*) n FROM fu_envios WHERE enviado_em > unixepoch('now','start of day','-3 hours')").get() as any).n;
   if (feitosHoje >= c.limite) return { status: 'teto_diario' };
+  const ids = tipos().filter(t => !ehTipoDeCliente(t)).map(t => t.id);
+  const leadsHoje = ids.length ? (db().prepare(`SELECT COUNT(*) n FROM fu_envios WHERE tipo IN (${ids.map(() => '?').join(',')}) AND enviado_em >= ?`).get(...ids, inicioDoDiaSP()) as any).n : 0;
   const pub = await publico();
   const ativos = tipos().filter(t => t.ativo && t.mensagens.length);
   // 1) incluídos à mão no cartão do contato; 2) público de cada tipo
@@ -247,6 +257,7 @@ export async function rodarFollowups(): Promise<{ status: string; tipo?: string;
       // Dr. Wesley no cartão do contato é ordem dele e segue valendo.
       let vendasSoAprovar = false;
       if (!cliente && !f.manual) {
+        if (leadsHoje >= LIMITE_LEADS_DIA) continue;
         const pos = (await import('../vendas/vendas')).posicaoParaLead(s.phone, null);
         if (pos === 'desligada') continue;
         vendasSoAprovar = pos === 'treino';
