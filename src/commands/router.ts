@@ -556,28 +556,35 @@ commandRouter.post('/followup/:id/pause', (req: Request, res: Response) => {
 
 // ─── Modo Ausência ────────────────────────────────────────────────────────────
 
-// GET /command/ausencia — retorna estado atual
-commandRouter.get('/ausencia', (_req, res) => {
-  const msg = getSetting('ausencia_msg');
-  res.json({ ativo: !!msg, mensagem: msg || '' });
-});
+// Botão do topo das Conversas: só mostra se há ausência valendo; a tela fica em Central → Ausência (30/12)
+commandRouter.get('/ausencia', async (_req, res) => { const m = (await import('../ausencia/ausencia')).ausenciaDoWesley(); res.json({ ativo: !!m, mensagem: m || '' }); });
 
-// POST /command/ausencia — ativa modo ausência com mensagem personalizada
-commandRouter.post('/ausencia', (req: Request, res: Response) => {
-  const { mensagem } = req.body;
-  if (!mensagem) return res.status(400).json({ error: 'Informe a mensagem de ausência' });
-  setSetting('ausencia_msg', mensagem);
-  req.app.locals.io?.emit('ausencia_update', { ativo: true, mensagem });
-  console.log('[ausencia] modo ausência ATIVADO');
-  res.json({ ok: true, mensagem });
+const verAusencias = async () => {
+  const a = await import('../ausencia/ausencia'); const c = a.configAusencias();
+  const tipos = ['temporaria', 'ferias', 'horario'] as const;
+  return {
+    numeroUrgencia: (await import('../config/ajustes')).numero('wesley'),
+    config: c, frases: a.FRASES, motivos: a.MOTIVOS, emVigor: a.avisoEmVigor()?.tipo || null,
+    situacao: Object.fromEntries(tipos.map(t => [t, a.situacao(t, c)])), previa: Object.fromEntries(tipos.map(t => [t, a.montarAviso(t, c)])),
+    alertas: a.alertasAusencia(c, { secretaria: (await import('../vendas/vendas')).secretariaLigada(), pausado: sistemaPausado() }),
+  };
+};
+const TIPOS_AUSENCIA = ['temporaria', 'ferias', 'horario'];
+commandRouter.get('/ausencias', async (_req, res) => res.json(await verAusencias()));
+commandRouter.post('/ausencias/:tipo', async (req, res) => {
+  const tipo = String(req.params.tipo); if (!TIPOS_AUSENCIA.includes(tipo)) return res.status(404).json({ erro: 'Tipo de ausência desconhecido.' });
+  const a = await import('../ausencia/ausencia');
+  a.salvarAusencia(tipo as any, req.body || {});
+  const m = a.ausenciaDoWesley();
+  req.app.locals.io?.emit('ausencia_update', { ativo: !!m, mensagem: m || '' });
+  console.log(`[ausencia] ${tipo}: ${a.situacao(tipo as any)}`);
+  res.json(await verAusencias());
 });
-
-// DELETE /command/ausencia — desativa modo ausência
-commandRouter.delete('/ausencia', (req: Request, res: Response) => {
-  setSetting('ausencia_msg', null);
-  req.app.locals.io?.emit('ausencia_update', { ativo: false });
-  console.log('[ausencia] modo ausência DESATIVADO');
-  res.json({ ok: true });
+// Prévia do que está na tela, antes de salvar
+commandRouter.post('/ausencias/:tipo/previa', async (req, res) => {
+  const tipo = String(req.params.tipo) as 'temporaria' | 'ferias' | 'horario'; if (!TIPOS_AUSENCIA.includes(tipo)) return res.status(404).json({ erro: 'Tipo de ausência desconhecido.' });
+  const a = await import('../ausencia/ausencia'); const c = a.configAusencias(); Object.assign(c[tipo], req.body || {});
+  try { res.json({ texto: a.montarAviso(tipo, c) }); } catch { res.json({ texto: '' }); }
 });
 
 // ─── Modo calibragem: treinar sem que nada chegue ao cliente ───────────────────

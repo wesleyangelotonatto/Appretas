@@ -1,7 +1,5 @@
-import { texto } from '../textos/textos';
-import { getAusenciasPendentes, marcarAusenciaEnviada, saveMessage, houveRespostaDeWesley } from '../memory/db';
-import { sendMessage } from '../responder/send';
-import { MSG_FORA_HORARIO } from '../persona';
+import { getAusenciasPendentes, marcarAusenciaEnviada, houveRespostaDeWesley } from '../memory/db';
+import { avisoEmVigor, enviarAviso, limparPendencia } from '../ausencia/ausencia';
 import { io } from '../server';
 
 // Roda às 07h: entrega o aviso de ausência aos contatos que mandaram mensagem
@@ -38,13 +36,13 @@ export async function cronAusenciaPendentes(): Promise<void> {
         marcarAusenciaEnviada(phone, hojeStr);
         continue;
       }
-      const r = await sendMessage(phone, texto('ausencia.fora_horario', MSG_FORA_HORARIO));
-      if (r.status !== 'enviado' && r.status !== 'na_fila') {
-        console.log(`[cron-ausencia] não saiu (${r.status}) — ${phone} continua pendente`);
+      // O aviso que vale agora de manhã. Se a ausência já terminou, não há o que avisar: a resposta de 1 h cuida dele
+      const aviso = avisoEmVigor();
+      if (!aviso) { limparPendencia(phone); continue; }
+      if (!(await enviarAviso(phone, aviso.texto, io))) {
+        console.log(`[cron-ausencia] não saiu — ${phone} continua pendente`);
         continue;
       }
-      saveMessage(phone, 'iara', texto('ausencia.fora_horario', MSG_FORA_HORARIO));
-      io?.emit('message', { phone, role: 'iara', body: texto('ausencia.fora_horario', MSG_FORA_HORARIO), timestamp: Date.now() });
       marcarAusenciaEnviada(phone, hojeStr);
       enviados++;
     } catch (err) {

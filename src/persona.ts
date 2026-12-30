@@ -220,11 +220,6 @@ export const MSG_AMIGO = `Olá. Aqui é a *Iara*, *secretária* do Dr. Wesley. P
 
 export const MSG_NENHUMA_MOVIMENTACAO_IMPORTANTE = `Houve uma movimentação simples no processo, sem nada de urgente. Estamos avisando para que saiba que ele está andando normalmente.`;
 
-export const HORARIO_ATENDIMENTO = {
-  semana: { inicio: 8, inicioMinuto: 0, fim: 21 }, // decisão de 26/11: dias úteis, 08h–21h (leads: 24 h)
-  sabado: false,
-  domingo: false,
-};
 
 // ─── Glossário OBRIGATÓRIO ───────────────────────────────────────────────────
 

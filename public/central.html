@@ -25,7 +25,7 @@ section{display:none}section.sel{display:block}
 .seg button{background:var(--card2);border:1px solid var(--borda);color:var(--txt);border-radius:8px;padding:8px 12px;font:inherit;cursor:pointer;text-align:left}
 .seg button b{display:block}.seg button small{color:var(--mut);font-size:11.5px}
 .seg button.sel{border-color:var(--vd);background:#15301f}.seg button.sel.treino{border-color:var(--lj);background:#33260f}.seg button.sel.parado{border-color:var(--vm);background:#3a1717}
-input[type=text],input[type=number],textarea{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--borda);border-radius:6px;padding:8px;font:inherit}
+input[type=text],input[type=number],input[type=date],input[type=time],input[type=datetime-local],select,textarea{color-scheme:dark;width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--borda);border-radius:6px;padding:8px;font:inherit}
 textarea{min-height:64px;resize:vertical}
 button.pri{background:#3182ce;color:#fff;border:0;border-radius:6px;padding:9px 14px;cursor:pointer;font:inherit;margin-top:8px}
 button.sec{background:#4a5568;color:#fff;border:0;border-radius:6px;padding:7px 10px;cursor:pointer;font:inherit}
@@ -66,6 +66,11 @@ details summary{cursor:pointer;color:var(--az);margin-top:8px;font-size:13px}
   <div class="item"><h3 style="margin:0 0 3px"><label for="sauTxt">Texto</label></h3><div class="mut">Usado quando o formato é Texto, e também se o áudio não puder ser enviado.</div>
     <textarea id="sauTxt" style="min-height:90px;margin-top:10px"></textarea><button class="pri" onclick="salvarSau({texto:document.getElementById('sauTxt').value})">Salvar texto</button> <button class="sec" onclick="document.getElementById('sauTxt').value=SAU.padrao">Voltar ao original</button> <button class="sec" onclick="testarSau('texto',this)">Mandar um teste para mim</button></div>
 </section>
+<section id="s-ausencia">
+  <div class="item"><h3 style="margin:0 0 3px">Avisos de ausência para contatos gerais</h3><div class="mut">Vão para clientes e outros contatos, no máximo um por dia para cada um. Leads não recebem: a Iara continua atendendo todos eles, e os follow-ups seguem normais.</div><div class="mut" style="margin-top:6px">Se mais de um estiver valendo, sai só um: primeiro a temporária, depois as férias, por último o fora do horário. Entre 22h e 7h o aviso espera a manhã.</div><div class="mut" style="margin-top:6px">Mensagem urgente avisa o senhor na hora pelo WhatsApp particular, com ausência ligada ou não: <b id="ausUrg" style="color:var(--txt)"></b></div><div id="ausVigor" style="margin-top:8px"></div></div>
+  <div id="ausAlertas"></div>
+  <div id="ausTipos"></div>
+</section>
 
 <section id="s-grupos">
   <div class="item"><div class="mut">Por padrão a Iara não responde em grupos. Ligue só os grupos em que ela deve atender. Um grupo aparece aqui depois que chega alguma mensagem dele.</div></div>
@@ -79,7 +84,7 @@ details summary{cursor:pointer;color:var(--az);margin-top:8px;font-size:13px}
 </main>
 <div id="ok">Salvo</div>
 <script>
-var ABAS=[["funcoes","Funções"],["atendente","Atendente"],["saudacao","Saudação"],["grupos","Grupos"],["avisos","Avisos"]];
+var ABAS=[["funcoes","Funções"],["atendente","Atendente"],["saudacao","Saudação"],["ausencia","Ausência"],["grupos","Grupos"],["avisos","Avisos"]];
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 async function api(u,b){var r=await fetch(u,b?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}:{});if(r.status===401){location.href="/login";throw 0;}var j={};try{j=await r.json();}catch(e){}if(!r.ok&&!j.erro)j.erro="Erro "+r.status;return j;}
 function salvo(t){var e=document.getElementById("ok");e.textContent=t||"Salvo";e.style.display="block";clearTimeout(salvo.t);salvo.t=setTimeout(function(){e.style.display="none";},1800);}
@@ -118,6 +123,42 @@ async function carregarNome(){var r=await api("/command/atendente");document.get
 function exNome(n){document.getElementById("nomeEx").innerHTML='Exemplo de como o cliente vê: <i>"Olá. Aqui é a <b>'+esc(n)+'</b>, secretária do Dr. Wesley Veiga."</i>';}
 async function salvarNome(){var r=await api("/command/atendente",{nome:document.getElementById("nome").value});document.getElementById("nomeMsg").textContent=r.erro||"";if(!r.erro){salvo();exNome(r.nome);}}
 
+/* ===== Ausência (temporária, férias/recesso, fora do horário) ===== */
+var AUS={},AUST=[["temporaria","Temporária","Durante o dia: audiência, reunião, viagem. Termina sozinha na hora da volta."],["ferias","Férias ou recesso","Vários dias. Termina sozinha na data da volta."],["horario","Fora do horário","Responde quem escreve com o escritório fechado. Desligado, a Iara atende os clientes normalmente também à noite e no fim de semana."]];
+var AUSS={desligada:"Desligada",valendo:"Valendo agora",programada:"Programada: começa na data de início",terminou:"Já terminou: a data de volta passou",aguardando:"Ligada: começa quando o atendimento fechar"};
+function el(i){return document.getElementById(i);}
+function ausCampo(t,k,r,tipo,v){return '<div style="flex:1 1 170px"><label for="a-'+t+'-'+k+'">'+r+'</label><input type="'+tipo+'" id="a-'+t+'-'+k+'" value="'+esc(v)+'" oninput="ausPrevia(\''+t+'\')" style="width:100%;margin-top:4px"></div>';}
+function ausCartao(x){var t=x[0],c=AUS.config[t],h=chave("a-"+t+"-ativa",x[1],x[2],c.ativa,"ausLigar",'<span id="a-'+t+'-sit"></span>').replace(/<\/div>$/,"");
+  h+='<div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:12px">';
+  if(t!=="horario")h+='<div style="flex:1 1 170px"><label for="a-'+t+'-motivo">Motivo</label><input type="text" id="a-'+t+'-motivo" list="a-'+t+'-ms" value="'+esc(c.motivo)+'" oninput="ausPrevia(\''+t+'\')" style="width:100%;margin-top:4px"><datalist id="a-'+t+'-ms">'+AUS.motivos[t].map(function(m){return '<option value="'+esc(m)+'">';}).join("")+'</datalist></div>';
+  if(t==="temporaria")h+=ausCampo(t,"ate","Volta em","datetime-local",c.ate);
+  if(t==="ferias")h+=ausCampo(t,"de","Começa em (vazio: já)","date",c.de)+ausCampo(t,"volta","Volta ao trabalho em","date",c.volta);
+  if(t==="horario")h+=ausCampo(t,"inicio","Abre às","time",c.inicio)+ausCampo(t,"fim","Fecha às","time",c.fim);
+  h+='</div>';
+  if(t!=="horario")h+='<div style="margin-top:8px">'+AUS.motivos[t].map(function(m,i){return '<button class="sec" style="margin:0 6px 6px 0" onclick="ausMotivo(\''+t+'\','+i+')">'+esc(m)+'</button>';}).join("")+'</div>';
+  else h+='<div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:12px" role="group" aria-label="Dias de atendimento">'+[[1,"seg"],[2,"ter"],[3,"qua"],[4,"qui"],[5,"sex"],[6,"sáb"],[0,"dom"]].map(function(d){return '<label style="font-weight:400"><input type="checkbox" class="a-dia" value="'+d[0]+'"'+(c.dias.indexOf(d[0])>=0?" checked":"")+' onchange="ausPrevia(\'horario\')"> '+d[1]+'</label>';}).join("")+'</div>';
+  h+='<div style="margin-top:12px"><label for="a-'+t+'-frase">Frase</label><select id="a-'+t+'-frase" onchange="ausFrase(\''+t+'\')" style="width:100%;margin-top:4px"><option value="">A minha, escrita abaixo</option>'+AUS.frases[t].map(function(f,i){return '<option value="'+i+'"'+(f===c.texto?" selected":"")+'>Pronta '+(i+1)+': '+esc(f.replace(/\{motivo\}/g,"…").replace(/\{volta\}/g,"…").replace(/\{horario\}/g,"…").slice(0,70))+'…</option>';}).join("")+'</select>';
+  h+='<textarea id="a-'+t+'-texto" aria-label="Texto do aviso" style="min-height:90px;margin-top:8px" oninput="el(\'a-'+t+'-frase\').value=\'\';ausPrevia(\''+t+'\')">'+esc(c.texto)+'</textarea><div class="mut">'+(t==="horario"?"{horario} vira os dias e as horas acima.":"{motivo} e {volta} são preenchidos sozinhos com o que está acima.")+'</div></div>';
+  h+='<div style="margin-top:12px"><div class="mut">Como o contato recebe:</div><div id="a-'+t+'-previa" style="white-space:pre-wrap;border-left:3px solid currentColor;padding:4px 0 4px 10px;margin-top:4px">'+esc(AUS.previa[t])+'</div></div>';
+  return h+'<button class="pri" onclick="ausSalvar(\''+t+'\')">Salvar</button> <span class="mut" id="a-'+t+'-pend" role="status"></span></div>';}
+function ausEstado(){var n={temporaria:"temporária",ferias:"férias ou recesso",horario:"fora do horário"};
+  el("ausVigor").innerHTML=AUS.emVigor?'<b class="on">Saindo agora: '+n[AUS.emVigor]+'</b>':'<span class="mut">Nenhum aviso saindo agora.</span>';
+  el("ausUrg").textContent=AUS.numeroUrgencia||"";
+  el("ausAlertas").innerHTML=(AUS.alertas||[]).map(function(a){return '<div class="aviso">'+esc(a)+'</div>';}).join("");
+  AUST.forEach(function(x){el("a-"+x[0]+"-sit").innerHTML='<span class="'+(AUS.situacao[x[0]]==="valendo"?"on":"mut")+'">'+AUSS[AUS.situacao[x[0]]]+'</span>';});}
+async function carregarAus(){var j=await api("/command/ausencias");if(j.erro||!j.config)return;AUS=j;el("ausTipos").innerHTML=AUST.map(ausCartao).join("");ausEstado();}
+function ausLer(t){var v=function(k){return el("a-"+t+"-"+k).value.trim();},b={texto:v("texto")};
+  if(t!=="horario")b.motivo=v("motivo");if(t==="temporaria")b.ate=v("ate");if(t==="ferias"){b.de=v("de");b.volta=v("volta");}
+  if(t==="horario"){b.inicio=v("inicio");b.fim=v("fim");b.dias=[].filter.call(document.querySelectorAll(".a-dia"),function(d){return d.checked;}).map(function(d){return Number(d.value);});}return b;}
+function ausPrevia(t){el("a-"+t+"-pend").textContent="Alteração ainda não salva";clearTimeout(ausPrevia[t]);ausPrevia[t]=setTimeout(async function(){var j=await api("/command/ausencias/"+t+"/previa",ausLer(t));if(j.texto)el("a-"+t+"-previa").textContent=j.texto;},300);}
+function ausMotivo(t,i){el("a-"+t+"-motivo").value=AUS.motivos[t][i];ausPrevia(t);}
+function ausFrase(t){var i=el("a-"+t+"-frase").value;if(i==="")return;el("a-"+t+"-texto").value=AUS.frases[t][i];ausPrevia(t);}
+function ausSalvar(t){ausMandar(t,ausLer(t));}
+function ausLigar(c){var t=c.id.split("-")[1],b=ausLer(t),v=t==="temporaria"?b.ate:t==="ferias"?b.volta:"x";
+  if(c.checked&&!v&&!confirm("Sem "+(t==="ferias"?"data":"hora")+" de volta, o aviso só para quando o senhor desligar. Ligar assim mesmo?")){c.checked=false;return;}
+  b.ativa=c.checked;ausMandar(t,b,c);}
+async function ausMandar(t,b,c){var j=await api("/command/ausencias/"+t,b);if(j.erro||!j.config){alert(j.erro||"Não foi possível salvar.");if(c)c.checked=!c.checked;return;}
+  AUS=j;ausEstado();el("a-"+t+"-previa").textContent=j.previa[t];el("a-"+t+"-texto").value=j.config[t].texto;el("a-"+t+"-pend").textContent="";salvo();}
 /* ===== Saudação de lead (texto ou áudio) ===== */
 var SAU={},SAUREC=null,SAUBLOB=null;
 function sauMsg(t){document.getElementById("sauMsg").textContent=t||"";}
@@ -160,5 +201,5 @@ async function carregarAvisos(){var a=await api("/command/ajustes");document.get
 
 aba((location.hash||"").slice(1)&&ABAS.some(function(x){return x[0]===location.hash.slice(1);})?location.hash.slice(1):"funcoes");
 window.addEventListener("hashchange",function(){var h=location.hash.slice(1);if(ABAS.some(function(x){return x[0]===h;}))aba(h);});
-carregarFuncoes();carregarNome();carregarSau();carregarGrupos();carregarAvisos();
+carregarFuncoes();carregarNome();carregarSau();carregarAus();carregarGrupos();carregarAvisos();
 </script></body></html>
