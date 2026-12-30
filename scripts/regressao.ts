@@ -14,10 +14,16 @@ process.env.GROQ_API_KEY = process.env.GROQ_API_KEY || 'teste-sem-uso';
 delete process.env.ANTHROPIC_API_KEY;
 
 const enviados: Array<{ phone: string; message: string }> = [];
+const audios: Array<{ phone: string; base64: string }> = [];
 let falharWaspeed = false;
+let falhaAudio = 0; // código HTTP com que o envio de áudio falha
 const mock = http.createServer((req, res) => {
   let b = ''; req.on('data', c => (b += c)); req.on('end', () => {
     if (falharWaspeed) { res.writeHead(500); return res.end('{}'); }
+    if (/enviar-audio/.test(req.url || '')) {
+      if (falhaAudio) { res.writeHead(falhaAudio); return res.end('{}'); }
+      audios.push(JSON.parse(b)); res.writeHead(200, { 'content-type': 'application/json' }); return res.end('{"success":true}');
+    }
     try { enviados.push(JSON.parse(b)); } catch { /* */ }
     res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"success":true}');
   });
@@ -920,6 +926,47 @@ async function main() {
     confere('mensagens que esperam: só as do cliente depois da última fala', JSON.stringify(ew.mensagensQueEsperam([{ role: 'client', body: 'a' }, { role: 'wesley', body: 'b' }, { role: 'client', body: 'Toppp' }, { role: 'client', body: 'Eu apertei a gerente lá' }])) === JSON.stringify(['Toppp', 'Eu apertei a gerente lá']));
     confere('sem IA (falha), na dúvida não manda em conversa dele', (await ew.clienteAguardaWesley([{ role: 'wesley', body: 'oi' }, { role: 'client', body: 'Poso te ligar' }])) === false);
     confere('dia de São Paulo no formato AAAA-MM-DD', /^\d{4}-\d{2}-\d{2}$/.test(ew.diaSP()));
+  }
+
+  console.log('Saudação de lead em áudio (30/12)');
+  {
+    const s = await import('../src/saudacao/lead'); const rec = await import('../src/recepcao'); const sd = await import('../src/responder/send');
+    const dbm = await import('../src/memory/db'); const { execFileSync } = require('child_process');
+    const wav = path.join(dir, 'voz.wav');
+    execFileSync(require('ffmpeg-static'), ['-y', '-f', 'lavfi', '-i', 'sine=frequency=300:duration=4', wav], { stdio: 'ignore' });
+    confere('sem configurar, segue o texto de 22/12', s.saudacaoAtual() === s.TEXTO_PADRAO);
+    s.salvarSaudacao({ formato: 'audio' });
+    confere('formato áudio sem áudio salvo → vai o texto e a tela avisa', s.saudacaoAtual() === s.TEXTO_PADRAO && s.alertasSaudacao().length === 1);
+    confere('arquivo que não é áudio é recusado e nada muda', !!(await s.guardarAudio(Buffer.from('nada'))).erro && !s.caminhoDoAudio());
+    confere('grava e converte', (await s.guardarAudio(fs.readFileSync(wav))).ok === true && Math.abs(s.configSaudacao().audio!.segundos - 4) <= 1, s.configSaudacao().audio);
+    s.salvarSaudacao({ transcricao: 'Opa, aqui é do escritório do Dr. Wesley. O que aconteceu na lavoura?' });
+    const corpo = rec.recepcaoLead('N');
+    confere('a abertura passa a ser o áudio e é reconhecida como abertura', corpo.startsWith(s.MARCA_AUDIO) && rec.ehAberturaDeLead(corpo));
+    const falaV = (await import('../src/vendas/vendas')).falaDaAbertura();
+    confere('a Iara sabe o que o áudio perguntou', /O que aconteceu na lavoura/.test(falaV));
+    const ta = '5544977770001'; let antes = enviados.length, antesA = audios.length;
+    db.setSetting('lead_sem_cabecalho:' + ta, '1');
+    const r = await sd.sendMessage(ta, corpo, { contexto: 'literal', rotulo: 'abertura de lead' });
+    confere('sai um áudio e nenhum texto', r.status === 'enviado' && r.texto === corpo && audios.length === antesA + 1 && enviados.length === antes && String(audios[antesA].base64).startsWith('data:audio/mpeg;base64,'), r);
+    confere('eco com outra duração é áudio do Dr. Wesley', sd.consumirEcoDeAudio(ta, 40) === null);
+    confere('eco do áudio é reconhecido, uma vez só', !!sd.consumirEcoDeAudio(ta, 4) && sd.consumirEcoDeAudio(ta, 4) === null);
+    falhaAudio = 400;
+    const r2 = await sd.sendMessage('5544977770002', corpo, { contexto: 'literal', rotulo: 'abertura de lead' });
+    confere('áudio recusado → vai o texto, e é o texto que fica na conversa', r2.status === 'enviado' && r2.texto === s.TEXTO_PADRAO && enviados.length === antes + 1, r2);
+    falhaAudio = 501;
+    const tf2 = '5544977770003';
+    const r3 = await sd.sendMessage(tf2, corpo, { contexto: 'literal', rotulo: 'abertura de lead' });
+    dbm.saveMessage(tf2, 'iara', corpo);
+    confere('WhatsApp fora do ar → fila', r3.status === 'na_fila', r3);
+    falhaAudio = 0; antesA = audios.length; antes = enviados.length;
+    dbm.getDb().prepare('UPDATE envios_fila SET proxima_tentativa = 0 WHERE phone = ?').run(tf2);
+    await sd.processarFilaEnvios();
+    confere('ao voltar, a fila manda o áudio (não o texto da marca)', audios.length === antesA + 1 && !enviados.slice(antes).some(e => String(JSON.stringify(e)).includes('Áudio de saudação')));
+    s.salvarSaudacao({ formato: 'texto', texto: 'Oi, aqui é do escritório. Me conta o que houve na sua lavoura?' });
+    confere('texto novo do painel vai para o lead e é reconhecido', rec.recepcaoLead('N') === 'Oi, aqui é do escritório. Me conta o que houve na sua lavoura?' && rec.ehAberturaDeLead(rec.recepcaoLead('N')));
+    s.salvarSaudacao({ texto: '' });
+    confere('texto vazio volta ao original e o anterior continua reconhecido', s.saudacaoAtual() === s.TEXTO_PADRAO && rec.ehAberturaDeLead('Oi, aqui é do escritório. Me conta o que houve na sua lavoura?'));
+    s.removerAudio();
   }
 
   console.log(`\n${ok} ok, ${falhas} falha(s)`);

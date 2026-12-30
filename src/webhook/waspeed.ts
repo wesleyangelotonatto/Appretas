@@ -234,6 +234,15 @@ webhookRouter.post('/', async (req: Request, res: Response) => {
       // do mesmo jeito: sem registro a Iara acha que o cliente ficou sem atendimento.
       // Áudio do Dr. Wesley: transcreve para a conversa ficar completa (e para a Iara saber o que foi dito)
       const ehAudio = messageType === 'ptt' || messageType === 'audio';
+      // Áudio que o próprio sistema mandou (saudação de lead, aviso de golpe): já está na conversa como fala da Iara
+      if (ehAudio) {
+        const eco = (await import('../responder/send')).consumirEcoDeAudio(phone, Number(det.duration) || null);
+        if (eco) {
+          console.log('[webhook] eco de áudio enviado pelo sistema, não é fala do Dr. Wesley |', phone);
+          if (eco.transcricao) import('../integrations/crm').then(m => m.enviarTranscricaoAoCRM(phone, eco.transcricao, true)).catch(() => {});
+          return;
+        }
+      }
       if (ehAudio && (base64 || mediaUrl)) {
         (async () => {
           let texto = '', hash: string | null = null;

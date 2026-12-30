@@ -908,6 +908,35 @@ commandRouter.post('/fu/links', async (req, res) => {
   for (const [k, d] of [['grupo', 'linkGrupo'], ['avaliacao', 'linkAvaliacao']]) if (typeof b[k] === 'string') { const v = b[k].trim(); if (v && !/^https:\/\//.test(v)) return res.status(400).json({ erro: 'O link deve começar com https://' }); c[d] = v; }
   salvarConfigRelac(c); res.json({ ok: true });
 });
+// ===== Saudação de lead: texto ou áudio (Central → Saudação, 30/12) =====
+const verSaudacao = async () => {
+  const s = await import('../saudacao/lead'); const c = s.configSaudacao();
+  return { formato: c.formato, texto: c.texto, padrao: s.TEXTO_PADRAO, audio: s.caminhoDoAudio() ? c.audio : null, alertas: s.alertasSaudacao(c) };
+};
+commandRouter.get('/saudacao-lead', async (_req, res) => res.json(await verSaudacao()));
+commandRouter.post('/saudacao-lead', async (req, res) => { (await import('../saudacao/lead')).salvarSaudacao(req.body || {}); res.json(await verSaudacao()); });
+commandRouter.get('/saudacao-lead/audio', async (_req, res) => {
+  const p = (await import('../saudacao/lead')).caminhoDoAudio();
+  if (!p) return res.status(404).end();
+  res.setHeader('Cache-Control', 'no-store'); res.sendFile(require('path').resolve(p));
+});
+commandRouter.post('/saudacao-lead/audio', express.raw({ type: () => true, limit: '30mb' }), async (req, res) => {
+  try {
+    const r = await (await import('../saudacao/lead')).guardarAudio(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
+    if (r.erro) return res.status(400).json(r);
+    res.json(await verSaudacao());
+  } catch (e) { res.status(500).json({ erro: (e as Error).message }); }
+});
+commandRouter.post('/saudacao-lead/audio/remover', async (_req, res) => { (await import('../saudacao/lead')).removerAudio(); res.json(await verSaudacao()); });
+commandRouter.post('/saudacao-lead/teste', async (req, res) => {
+  try {
+    const s = await import('../saudacao/lead'); const tel = (await import('../config/ajustes')).numero('wesley');
+    if (!tel) return res.status(400).json({ erro: 'O número do Dr. Wesley não está cadastrado em Ajustes.' });
+    if (req.body?.formato === 'audio' && !s.caminhoDoAudio()) return res.status(400).json({ erro: 'Ainda não há áudio salvo.' });
+    const r = await sendMessage(tel, req.body?.formato === 'audio' ? s.corpoDoAudio() : s.configSaudacao().texto, { interno: true, assinar: false, rotulo: 'teste da saudação' });
+    res.json({ status: r.status });
+  } catch (e) { res.status(500).json({ erro: 'Não saiu: ' + (e as Error).message }); }
+});
 // ===== Aviso de golpe e convite ao grupo (tela própria, 10/12) =====
 commandRouter.get('/aviso-golpe', async (_req, res) => {
   try {

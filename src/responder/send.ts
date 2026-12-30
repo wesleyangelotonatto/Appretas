@@ -16,6 +16,7 @@ export interface ResultadoEnvio { status: StatusEnvio; corpo: string; texto?: st
 const API_URL = () => process.env.WASPEED_API_URL || 'https://api-whatsapp.wascript.com.br';
 import { tokenWaspeed, idWhatsapp } from '../config/linhas';
 import { RE_AQUI_E_WESLEY } from '../followup/abertura';
+import { ehSaudacaoEmAudio, caminhoDoAudio, configSaudacao, segundosDoMp3 } from '../saudacao/lead';
 
 // Trava de emergência: quando pausado, nenhum envio sai para o WhatsApp.
 // Ponto único de bloqueio — cobre webhook, crons e painel, já que todos passam por aqui.
@@ -55,6 +56,24 @@ export function isEcoDeEnvioProprio(phone: string, text: string): boolean {
     return false;
   }
   return true;
+}
+
+// Áudio enviado pelo sistema também volta pelo webhook como "fromMe", mas sem texto para comparar (e o WhatsApp
+// recodifica o arquivo). Sem este registro ele era gravado como áudio do Dr. Wesley, e o porteiro calava a Iara naquela
+// conversa. Cada envio vale por um eco só, por 3 min; havendo duração nos dois lados, ela precisa bater.
+const audiosProprios: Array<{ tel: string; em: number; segundos: number; transcricao: string }> = [];
+const ECO_AUDIO_MS = 3 * 60 * 1000;
+const fimDoTel = (phone: string) => String(phone).replace(/@.*/, '').replace(/\D/g, '').slice(-8);
+export function registrarAudioProprio(phone: string, segundos = 0, transcricao = '') {
+  const reg = { tel: fimDoTel(phone), em: Date.now(), segundos, transcricao };
+  audiosProprios.push(reg);
+  return () => { const i = audiosProprios.indexOf(reg); if (i >= 0) audiosProprios.splice(i, 1); };
+}
+export function consumirEcoDeAudio(phone: string, segundos?: number | null): { transcricao: string } | null {
+  const agora = Date.now(), tel = fimDoTel(phone);
+  for (let i = audiosProprios.length - 1; i >= 0; i--) if (agora - audiosProprios[i].em > ECO_AUDIO_MS) audiosProprios.splice(i, 1);
+  const i = audiosProprios.findIndex(a => a.tel === tel && (!segundos || !a.segundos || Math.abs(a.segundos - segundos) <= 3));
+  return i < 0 ? null : audiosProprios.splice(i, 1)[0];
 }
 
 // Assinatura em negrito e itálico no topo de toda fala da Iara (no WhatsApp,
@@ -176,7 +195,7 @@ export async function sendMessage(
   // Sem cabeçalho, o texto precisa se identificar sozinho quando cita o Dr. Wesley (trava de 09/12)
   let textoLead = text;
   if (semCabecalho) { try { textoLead = require('./identificacao').garantirIdentificacao(phone, text, nomeAtendente()); } catch { /* segue */ } }
-  const corpo = opts.assinar === false ? text : semCabecalho ? comNomeDaAtendente(textoLead) : comNomeDaAtendente(assinarComoIara(text));
+  const corpo = opts.assinar === false || ehSaudacaoEmAudio(text) ? text : semCabecalho ? comNomeDaAtendente(textoLead) : comNomeDaAtendente(assinarComoIara(text));
   // Avisos internos ao Wesley (relatório diário, alertas do sistema, agendamentos)
   // não são atendimento a cliente: a pausa e a calibragem não os bloqueiam
   const interno = opts.interno === true;
@@ -200,7 +219,8 @@ export async function sendMessage(
     await new Promise(r => setTimeout(r, semCabecalho ? Math.min(3000, 800 + corpo.length * 12) : Math.min(8000, 1500 + corpo.length * 25)));
   }
   try {
-    await postarTexto(phone, corpo);
+    const postado = await postarTexto(phone, corpo);
+    if (postado !== corpo) text = postado; // a saudação em áudio não pôde sair e foi o texto
     if (semCabecalho && /\bsecret[aá]ria\b/i.test(corpo)) { try { require('./identificacao').marcarIdentificacao(phone); } catch { /* segue */ } }
     return { status: 'enviado', corpo, texto: text };
   } catch (err: any) {
@@ -226,8 +246,30 @@ const ESPERAS_REENVIO_SEG = [60, 120, 300, 600, 1800, 3600, 7200, 14400, 28800];
 // Depois de 24 h tentando, o envio vai para "Envios perdidos" e espera ação manual
 const JANELA_REENVIO_SEG = 24 * 3600;
 
-async function postarTexto(phone: string, corpo: string): Promise<void> {
+// Devolve o que saiu de fato. Saudação de lead em áudio (30/12): o corpo marcado sai como áudio; se o arquivo sumiu, se
+// o Waspeed recusou o áudio ou se ele já falhou na fila (soTexto), sai a saudação escrita, para o lead não ficar sem nada.
+async function postarTexto(phone: string, corpo: string, soTexto = false): Promise<string> {
+  if (ehSaudacaoEmAudio(corpo)) {
+    const arquivo = soTexto ? null : caminhoDoAudio();
+    if (arquivo) {
+      const { readFileSync } = await import('fs');
+      const mp3 = readFileSync(arquivo);
+      const esquecer = registrarAudioProprio(phone, segundosDoMp3(mp3.length), configSaudacao().audio?.transcricao);
+      try {
+        await axios.post(`${API_URL()}/api/enviar-audio/${tokenWaspeed(phone)}`, { phone: idWhatsapp(phone), base64: 'data:audio/mpeg;base64,' + mp3.toString('base64') }, { timeout: 180000, maxBodyLength: Infinity, maxContentLength: Infinity });
+        console.log(`[saudacao] áudio enviado para ${phone}`);
+        return corpo;
+      } catch (err: any) {
+        if (err?.response) esquecer();
+        if (erroTransitorio(err)) throw err;
+        console.error(`[saudacao] áudio recusado para ${phone} (${descreverErro(err)}): vai o texto`);
+      }
+    }
+    corpo = configSaudacao().texto;
+    registrarEnvioProprio(phone, corpo);
+  }
   await axios.post(`${API_URL()}/api/enviar-texto/${tokenWaspeed(phone)}`, { phone: idWhatsapp(phone), message: corpo }, { timeout: 60000 });
+  return corpo;
 }
 
 function descreverErro(err: any): string {
@@ -299,7 +341,10 @@ export async function processarFilaEnvios(): Promise<void> {
         // Registra antes de postar: o eco do WhatsApp pode chegar antes da resposta
         // HTTP e, sem o registro, seria gravado como fala do Wesley
         registrarEnvioProprio(envio.phone, envio.corpo);
-        await postarTexto(envio.phone, envio.corpo);
+        // Áudio que falha de novo com o WhatsApp conectado: a partir da 3ª tentativa vai a saudação escrita
+        const soTexto = envio.tentativas >= 2 && !/HTTP 501|desconect/i.test(String((envio as any).ultimo_erro || ''));
+        const postado = await postarTexto(envio.phone, envio.corpo, soTexto);
+        if (postado !== envio.corpo) { try { require('../memory/db').getDb().prepare("UPDATE messages SET body = ? WHERE phone = ? AND role = 'iara' AND body = ?").run(postado, envio.phone, envio.corpo); } catch { /* segue */ } }
         atualizarEnvioFila(envio.id, { status: 'enviado', erro: null });
         console.log(`[fila] #${envio.id} reenviado para ${envio.phone} na tentativa ${envio.tentativas + 1}`);
       } catch (err: any) {
@@ -351,8 +396,11 @@ export async function sendMidiaBase64(phone: string, tipo: 'audio' | 'video', da
   if (sistemaPausado()) { console.log(`[send] BLOQUEADO (sistema pausado) — ${tipo} NÃO enviado para ${phone}`); return 'bloqueado'; }
   if (interceptadoParaCalibragem(phone, `[${tipo}]${legenda ? ' — ' + legenda : ''}`, tipo === 'audio' ? 'áudio' : 'vídeo')) return 'calibragem';
   const corpo: any = { phone: idWhatsapp(phone), base64: dataUri };
+  const esquecer = tipo === 'audio' ? registrarAudioProprio(phone, /^data:audio\/mpeg/.test(dataUri) ? segundosDoMp3(dataUri.length * 0.75) : 0) : null;
   if (tipo === 'video' && legenda) corpo.message = legenda;
-  await axios.post(`${API_URL()}/api/enviar-${tipo}/${tokenWaspeed(phone)}`, corpo, { timeout: 180000, maxBodyLength: Infinity, maxContentLength: Infinity });
+  try {
+    await axios.post(`${API_URL()}/api/enviar-${tipo}/${tokenWaspeed(phone)}`, corpo, { timeout: 180000, maxBodyLength: Infinity, maxContentLength: Infinity });
+  } catch (err: any) { if (err?.response) esquecer?.(); throw err; }
   return 'enviado';
 }
 
