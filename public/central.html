@@ -52,6 +52,21 @@ details summary{cursor:pointer;color:var(--az);margin-top:8px;font-size:13px}
   <div class="item"><h3 style="margin:0 0 3px">Jeito de falar e regras</h3><div class="mut">O tom da Iara vem do que o senhor corrige e aprova. Para ajustar: <a href="/aprendizado.html">Aprendizado e simulador</a> (lições e roteiros) e <a href="/vendas.html">Treino de vendas</a>. Ela nunca nega ser uma assistente virtual e nunca promete resultado; isso não é configurável.</div></div>
 </section>
 
+<section id="s-saudacao">
+  <div id="sauAlertas"></div>
+  <div class="item"><h3 style="margin:0 0 3px">Primeira mensagem ao lead novo</h3><div class="mut">Sai uma vez só para cada lead, assim que ele chama. Depois dela, a Iara segue a entrevista por escrito.</div><div class="seg" id="segSau"></div></div>
+  <div class="item"><h3 style="margin:0 0 3px">Áudio</h3><div class="mut">Grave aqui mesmo ou escolha um arquivo pronto. Ouça antes de salvar.</div>
+    <div id="sauAtual" style="margin-top:10px"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
+      <button class="pri" style="margin:0" id="sauGravar" onclick="gravarSau()">● Gravar áudio</button>
+      <button class="sec" id="sauArqBt" onclick="document.getElementById('sauArq').click()">Escolher arquivo</button><input type="file" id="sauArq" accept="audio/*" style="display:none" onchange="if(this.files[0])novoSau(this.files[0]);this.value=''">
+      <span class="mut" id="sauMsg" role="status"></span></div>
+    <div id="sauNovo" style="display:none;margin-top:12px"><div class="mut">Áudio novo, ainda não salvo:</div><audio id="sauNovoPl" controls style="width:100%;margin-top:6px"></audio><button class="pri" id="sauSalvarBt" onclick="salvarSauAudio()">Salvar este áudio</button> <button class="sec" onclick="descartarSau()">Descartar</button></div>
+    <div id="sauTr" style="display:none;margin-top:14px"><label for="sauTrTxt">O que o áudio diz</label><div class="mut">A Iara lê isto para saber o que o lead ouviu. Corrija se a transcrição errou alguma palavra.</div><textarea id="sauTrTxt" style="margin-top:6px"></textarea><button class="pri" onclick="salvarSau({transcricao:document.getElementById('sauTrTxt').value})">Salvar correção</button></div></div>
+  <div class="item"><h3 style="margin:0 0 3px"><label for="sauTxt">Texto</label></h3><div class="mut">Usado quando o formato é Texto, e também se o áudio não puder ser enviado.</div>
+    <textarea id="sauTxt" style="min-height:90px;margin-top:10px"></textarea><button class="pri" onclick="salvarSau({texto:document.getElementById('sauTxt').value})">Salvar texto</button> <button class="sec" onclick="document.getElementById('sauTxt').value=SAU.padrao">Voltar ao original</button> <button class="sec" onclick="testarSau('texto',this)">Mandar um teste para mim</button></div>
+</section>
+
 <section id="s-grupos">
   <div class="item"><div class="mut">Por padrão a Iara não responde em grupos. Ligue só os grupos em que ela deve atender. Um grupo aparece aqui depois que chega alguma mensagem dele.</div></div>
   <div id="grupos"></div>
@@ -64,7 +79,7 @@ details summary{cursor:pointer;color:var(--az);margin-top:8px;font-size:13px}
 </main>
 <div id="ok">Salvo</div>
 <script>
-var ABAS=[["funcoes","Funções"],["atendente","Atendente"],["grupos","Grupos"],["avisos","Avisos"]];
+var ABAS=[["funcoes","Funções"],["atendente","Atendente"],["saudacao","Saudação"],["grupos","Grupos"],["avisos","Avisos"]];
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 async function api(u,b){var r=await fetch(u,b?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}:{});if(r.status===401){location.href="/login";throw 0;}var j={};try{j=await r.json();}catch(e){}if(!r.ok&&!j.erro)j.erro="Erro "+r.status;return j;}
 function salvo(t){var e=document.getElementById("ok");e.textContent=t||"Salvo";e.style.display="block";clearTimeout(salvo.t);salvo.t=setTimeout(function(){e.style.display="none";},1800);}
@@ -103,6 +118,38 @@ async function carregarNome(){var r=await api("/command/atendente");document.get
 function exNome(n){document.getElementById("nomeEx").innerHTML='Exemplo de como o cliente vê: <i>"Olá. Aqui é a <b>'+esc(n)+'</b>, secretária do Dr. Wesley Veiga."</i>';}
 async function salvarNome(){var r=await api("/command/atendente",{nome:document.getElementById("nome").value});document.getElementById("nomeMsg").textContent=r.erro||"";if(!r.erro){salvo();exNome(r.nome);}}
 
+/* ===== Saudação de lead (texto ou áudio) ===== */
+var SAU={},SAUREC=null,SAUBLOB=null;
+function sauMsg(t){document.getElementById("sauMsg").textContent=t||"";}
+function mostrarSau(j){SAU=j;
+  seg("segSau",[["texto","Texto","Manda a mensagem escrita"],["audio","Áudio","Manda o áudio gravado"]],j.formato,"formatoSau");
+  document.getElementById("sauAlertas").innerHTML=(j.alertas||[]).map(function(a){return '<div class="aviso">'+esc(a)+'</div>';}).join("");
+  var a=j.audio;document.getElementById("sauAtual").innerHTML=a?'<div class="mut">Áudio salvo ('+a.segundos+' s)'+(j.formato==="audio"?': <b class="on">é o que os leads recebem</b>':': ainda não está em uso')+'</div><audio controls src="/command/saudacao-lead/audio?v='+a.em+'" style="width:100%;margin:6px 0"></audio><div><button class="sec" onclick="testarSau(\'audio\',this)">Mandar um teste para mim</button> <button class="sec" onclick="removerSau()">Remover</button></div>':'<div class="mut">Nenhum áudio salvo.</div>';
+  document.getElementById("sauTr").style.display=a?"":"none";document.getElementById("sauTrTxt").value=a?a.transcricao:"";document.getElementById("sauTxt").value=j.texto;}
+async function carregarSau(){var j=await api("/command/saudacao-lead");if(!j.erro)mostrarSau(j);}
+async function salvarSau(b){var j=await api("/command/saudacao-lead",b);if(j.erro){alert(j.erro);return;}sauMsg("");
+  var t=document.getElementById("sauTxt").value,r=document.getElementById("sauTrTxt").value;mostrarSau(j);
+  if(b.texto==null)document.getElementById("sauTxt").value=t;if(b.transcricao==null&&j.audio)document.getElementById("sauTrTxt").value=r;salvo();}
+function formatoSau(f){if(f===SAU.formato)return;if(!confirm(f==="audio"?"A partir de agora os leads novos recebem o áudio no lugar do texto. Confirmar?":"A partir de agora os leads novos recebem o texto. Confirmar?"))return;salvarSau({formato:f});}
+async function gravarSau(){var b=document.getElementById("sauGravar");
+  if(SAUREC){SAUREC.stop();return;}
+  if(!navigator.mediaDevices||!window.MediaRecorder){sauMsg("Este navegador não grava áudio. Use \"Escolher arquivo\".");return;}
+  var st;try{st=await navigator.mediaDevices.getUserMedia({audio:true});}catch(e){sauMsg("O navegador não liberou o microfone. Clique no cadeado ao lado do endereço, permita o microfone e tente de novo.");return;}
+  descartarSau();var partes=[],ini=Date.now(),rec=new MediaRecorder(st);SAUREC=rec;
+  rec.ondataavailable=function(e){if(e.data.size)partes.push(e.data);};
+  var rel=setInterval(function(){var s=Math.floor((Date.now()-ini)/1000);sauMsg("Gravando… "+Math.floor(s/60)+":"+("0"+s%60).slice(-2));},300);
+  rec.onstop=function(){clearInterval(rel);SAUREC=null;st.getTracks().forEach(function(t){t.stop();});b.textContent="● Gravar áudio";sauMsg("");novoSau(new Blob(partes,{type:rec.mimeType}));};
+  rec.start();b.textContent="■ Parar";sauMsg("Gravando… 0:00");}
+function novoSau(blob){if(blob.size>30*1048576){sauMsg("Arquivo acima de 30 MB. Escolha um áudio mais curto.");return;}SAUBLOB=blob;sauMsg("");var p=document.getElementById("sauNovoPl");if(p.src)URL.revokeObjectURL(p.src);p.src=URL.createObjectURL(blob);document.getElementById("sauNovo").style.display="";}
+function descartarSau(){SAUBLOB=null;document.getElementById("sauNovoPl").pause();document.getElementById("sauNovo").style.display="none";}
+async function salvarSauAudio(){if(!SAUBLOB)return;var b=document.getElementById("sauSalvarBt");b.disabled=true;sauMsg("Salvando e transcrevendo…");
+  try{var r=await fetch("/command/saudacao-lead/audio",{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:SAUBLOB});if(r.status===401){location.href="/login";return;}
+    var j={};try{j=await r.json();}catch(e){}if(!r.ok||j.erro){sauMsg(j.erro||"Não foi possível salvar (erro "+r.status+").");return;}
+    var t=document.getElementById("sauTxt").value;descartarSau();mostrarSau(j);document.getElementById("sauTxt").value=t;sauMsg(j.formato==="audio"?"Salvo. Os próximos leads já recebem este áudio.":"Salvo. Para começar a usar, escolha \"Áudio\" no alto desta tela.");salvo();
+  }catch(e){sauMsg("Não foi possível salvar: "+e.message);}finally{b.disabled=false;}}
+async function removerSau(){if(!confirm("Remover o áudio salvo? Os leads voltam a receber o texto."))return;var j=await api("/command/saudacao-lead/audio/remover",{});if(j.erro){alert(j.erro);return;}mostrarSau(j);salvo("Áudio removido");}
+async function testarSau(f,b){if(f==="texto"&&document.getElementById("sauTxt").value.trim()!==SAU.texto){alert("Salve o texto antes: o teste usa o que está salvo.");return;}b.disabled=true;var j=await api("/command/saudacao-lead/teste",{formato:f});b.disabled=false;if(j.erro)alert(j.erro);else salvo(j.status==="na_fila"?"WhatsApp fora do ar: o teste ficou na fila":"Teste enviado para o seu WhatsApp");}
+
 /* ===== Grupos ===== */
 async function carregarGrupos(){var g=await api("/command/groups");var d=document.getElementById("grupos");if(!Array.isArray(g)||!g.length){d.innerHTML='<div class="item mut">Nenhum grupo detectado ainda.</div>';return;}
   d.innerHTML=g.map(function(x,i){return '<div class="item"><div class="linha"><div><h3>'+esc(x.group_name||x.group_id)+'</h3><div class="mut">'+(x.active?"A Iara responde neste grupo.":"A Iara não responde neste grupo.")+'</div></div><label class="sw"><input type="checkbox" '+(x.active?"checked":"")+' onchange="ligarGrupo('+i+',this)"><span></span></label></div></div>';}).join("");carregarGrupos.lista=g;}
@@ -112,5 +159,6 @@ async function ligarGrupo(i,c){var x=carregarGrupos.lista[i];await api("/command
 async function carregarAvisos(){var a=await api("/command/ajustes");document.getElementById("nums").innerHTML=Object.keys(a.numeros||{}).map(function(k){var n=a.numeros[k];return esc(n.rotulo)+': <b style="color:var(--txt)">'+esc(n.valor||n.padrao)+'</b>';}).join("<br>");}
 
 aba((location.hash||"").slice(1)&&ABAS.some(function(x){return x[0]===location.hash.slice(1);})?location.hash.slice(1):"funcoes");
-carregarFuncoes();carregarNome();carregarGrupos();carregarAvisos();
+window.addEventListener("hashchange",function(){var h=location.hash.slice(1);if(ABAS.some(function(x){return x[0]===h;}))aba(h);});
+carregarFuncoes();carregarNome();carregarSau();carregarGrupos();carregarAvisos();
 </script></body></html>

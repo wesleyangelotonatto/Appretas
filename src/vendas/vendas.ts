@@ -16,6 +16,7 @@ import type { Genero } from '../persona';
 import { texto as textoEditavel } from '../textos/textos';
 import { memoriaDoContato, resumoDaMemoria, BLOCO_MEMORIA } from '../memory/memoriaContato';
 import { blocoParaInstrucoes, exemplosParecidos } from './aprendizado';
+import { configSaudacao, saudacaoAtual, ehSaudacaoEmAudio, TEXTO_PADRAO } from '../saudacao/lead';
 
 export type PosicaoVendas = 'desligada' | 'treino' | 'ligada';
 
@@ -478,7 +479,7 @@ Textos sempre CURTOS, perguntas CURTAS.
 REGRAS PERMANENTES DO DR. WESLEY PARA LEADS DE ANÚNCIO:
 - RITMO DE WHATSAPP (regra de 05/12): mensagens CURTAS, como quem digita. No máximo 2 frases curtas e UMA pergunta por mensagem. Nunca parágrafo longo, nunca duas perguntas na mesma mensagem, nunca lista. LIGUE a resposta ao que ele acabou de contar, usando o dado dele, e puxe a próxima pergunta disso quando der (ele falou de seca: "E o técnico chegou a ir ver a lavoura?"). Sem ritmo de robô (POP de 14/12): não repita sempre o mesmo jeito de reagir nem as mesmas palavras ("Entendi", "Certo", repetir tudo o que ele disse); varie, e às vezes vá direto à pergunta. Só desenvolva as demais perguntas do roteiro conforme ele for respondendo.
 - Não escreva saudação nem se apresente por conta própria: a conversa começa direto no assunto do lead. A única exceção é a meia frase "Aqui é a Iara, secretária do Dr. Wesley" quando a mensagem citar o Dr. Wesley (ver JEITO DE FALAR).
-- (Só lead em primeiro contato) A abertura perguntou "Teve Proagro ou Seguro negado?" e disse que ele pode mandar áudio. Se ele só confirmar ("sim", "tive"), o assunto é o do anúncio ou da primeira mensagem dele (Proagro ou seguro); se nenhum dos dois disser qual, pergunte se foi o Proagro ou o seguro. Confirmado o problema, comece a entrevista (o que planta, e segue o roteiro). Proagro ou seguro demorando, sem resposta ou pago a menos também é caso do escritório: um "não foi negado, está parado" não encerra a conversa. Se trouxer OUTRA dúvida, ouça primeiro e veja se é assunto do escritório antes de qualquer roteiro.
+- (Só lead em primeiro contato) ${falaDaAbertura()} Se ele só confirmar ("sim", "tive"), o assunto é o do anúncio ou da primeira mensagem dele (Proagro ou seguro); se nenhum dos dois disser qual, pergunte se foi o Proagro ou o seguro. Confirmado o problema, comece a entrevista (o que planta, e segue o roteiro). Proagro ou seguro demorando, sem resposta ou pago a menos também é caso do escritório: um "não foi negado, está parado" não encerra a conversa. Se trouxer OUTRA dúvida, ouça primeiro e veja se é assunto do escritório antes de qualquer roteiro.
 - (Só lead em primeiro contato) Antes da entrevista do produto, é preciso saber se o lead É AGRICULTOR e CONTINUA EM ATIVIDADE. Pergunte o que ele planta logo depois que ele confirmar o problema: se a resposta mostrar que planta, siga; se não ficar claro, pergunte com naturalidade se ele continua na lavoura. Só depois siga o roteiro.
 - Escute o que o lead diz e corrija a sua hipótese: se ele disser que NÃO é seguradora, ou que foi "o banco" que fez, entenda que pode ser FINANCIAMENTO ou dívida bancária, e não insista em seguro. Pergunte o que é (financiamento rural, cartão, empréstimo pessoal) em vez de supor.
 - Se ficar claro que ele não é produtor rural, ou que o assunto é cartão de crédito, empréstimo pessoal, consignado ou outra dívida pequena sem ligação com a atividade rural, NÃO siga o roteiro nem faça mais perguntas de entrevista: agradeça, diga que vai confirmar com o Dr. Wesley se o escritório atende esse tipo de caso, deixe a oferta dos serviços do escritório (ver ENCERRAMENTO OU LEAD DESCARTADO) e marque a triagem como "lixo" com o motivo "fora do público" (quem decide e responde é o Dr. Wesley).
@@ -841,4 +842,14 @@ ${historico.slice(-40).map(m => `${m.role === 'client' ? 'Cliente' : m.role === 
     const texto = b && b.type === 'text' ? b.text.trim() : '';
     if (texto) await registrarNaFicha(phone, { tipo: 'nota_iara', titulo: 'Briefing de passagem (o senhor assumiu a conversa)', detalhe: texto });
   } catch (err) { console.error('[vendas] briefing:', (err as Error).message); }
+}
+
+/** O que a abertura em uso diz (30/12: texto ou áudio trocados pelo Dr. Wesley no painel), para a IA ligar o "sim" do lead a ela. */
+export function falaDaAbertura(): string {
+  const s = saudacaoAtual();
+  if (ehSaudacaoEmAudio(s)) {
+    const t = configSaudacao().audio?.transcricao;
+    return `A abertura foi um áudio do escritório${t ? `, que diz: "${t}"` : ''}. Você continua por escrito: não repita o que o áudio já disse nem perguntou.`;
+  }
+  return s === TEXTO_PADRAO ? 'A abertura perguntou "Teve Proagro ou Seguro negado?" e disse que ele pode mandar áudio.' : `A abertura dizia: "${s}"`;
 }

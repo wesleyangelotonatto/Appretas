@@ -7,6 +7,7 @@
 // Os textos são montados com frases escritas aqui (não por IA), para nunca sair nada fora do combinado.
 import type { Genero } from './persona';
 import { getDb } from './memory/db';
+import { TEXTO_PADRAO, saudacaoAtual, ehSaudacaoConfigurada } from './saudacao/lead';
 
 const TZ = process.env.TZ_APP || 'America/Sao_Paulo';
 
@@ -88,9 +89,10 @@ function assuntoDoLead(produtoOuOrigem?: string | null): string {
 // Texto escolhido pelo Dr. Wesley em 22/12 (substitui o "tudo em paz por aí? Teve problemas com o Seguro na lavoura
 // ou teria outra dúvida?" de 06/12, que muitos leads não respondiam). É igual para todo lead, a qualquer hora: diz de
 // onde é, faz uma pergunta de "sim ou não" e deixa o áudio como opção. O emoji é dele e vale só neste texto.
-export const ABERTURA_LEAD = 'Opa, tudo tranquilo? Aqui é do escritório do Dr. Wesley. Teve Proagro ou Seguro negado? Se preferir, pode mandar um áudio explicando 👍';
+// Desde 30/12 ele troca o texto ou põe um áudio no lugar em Central da Iara → Saudação (saudacao/lead.ts).
+export const ABERTURA_LEAD = TEXTO_PADRAO;
 export function recepcaoLead(_genero: Genero, _nome?: string | null, _produtoOuOrigem?: string | null): string {
-  return guardar(ABERTURA_LEAD);
+  return guardar(saudacaoAtual());
 }
 // Mensagem inicial que o WhatsApp Web não conseguiu abrir: mesma abordagem, sem saber qual foi o anúncio
 export function recepcaoLeadDeAnuncio(nome?: string | null): string { return recepcaoLead('N', nome, null); }
@@ -152,10 +154,10 @@ export function iaraJaFalouAlgumaVez(phone: string): boolean {
 // qualquer conversa com o escritório (em qualquer direção, inclusive antiga) ou já recebeu a abertura alguma
 // vez nunca mais a recebe. A marca de "abertura enviada" fica na tabela settings, no banco do volume
 // (/app/data), e não é apagada com a limpeza das mensagens de 90 dias: sobrevive a reinício e a redeploy.
-// Reconhece a abertura atual (22/12) e a anterior (06/12), que continua no histórico de quem já a recebeu. Trocou o
-// texto da abertura? Acrescente o novo aqui e em migrarMarcasDeAbertura: o follow-up do anúncio depende disto.
+// Reconhece a abertura atual (22/12) e a anterior (06/12), que continua no histórico de quem já a recebeu. Os
+// textos e áudios postos pelo painel são reconhecidos por ehSaudacaoConfigurada: o follow-up do anúncio depende disto.
 const RE_ABERTURA_LEAD = /tudo em paz por a[ií]\?|teve proagro ou seguro negado\?/i;
-export const ehAberturaDeLead = (texto: string | null | undefined): boolean => RE_ABERTURA_LEAD.test(String(texto || ''));
+export const ehAberturaDeLead = (texto: string | null | undefined): boolean => RE_ABERTURA_LEAD.test(String(texto || '')) || ehSaudacaoConfigurada(texto);
 const JANELA_PRIMEIRA_MENSAGEM_S = 3 * 3600; // mensagens do próprio lead nas últimas 3 h contam como a 1ª mensagem
 const chaveAbertura = (phone: string) => 'abertura_lead:' + String(phone).replace(/\D/g, '');
 
