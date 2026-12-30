@@ -28,6 +28,8 @@ export async function detectAppointment(
   io: any
 ): Promise<void> {
   if (!body || body.length < 8) return;
+  // "Ele volta amanhã às 9h" no aviso de ausência não é compromisso marcado com o cliente
+  if ((await import('../ausencia/ausencia')).ehAvisoDeAusencia(body)) return;
   // Conversa com o robô agendador, com o número do escritório que marca compromissos ou com o próprio
   // Dr. Wesley não é atendimento de cliente: o que se escreve ali não vira compromisso.
   const chave = (n: string) => { const d = String(n || '').replace(/\D/g, ''); return d.slice(2, 4) + d.slice(-8); };

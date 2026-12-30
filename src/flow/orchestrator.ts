@@ -1,6 +1,7 @@
 import { criarMensagem } from '../ia';
 import { io as getIo } from '../server';
-import { acumularNaJanela, devolverParaJanela, janelasVencidas, removerJanela, getSession, upsertSession, saveMessage, isBlacklisted, getContactInstruction, cancelFollowUpsOnReply, getSetting, setSetting, getHistory, jaEnviouTipo, registrarTipoEnviado, getAusenciaNotice, marcarAusenciaPendente, reivindicarAusencia, liberarAusencia, houveRespostaDeWesley, wesleyFoiOUltimoAResponder, wesleyFalouPorUltimo, temHistoricoAnterior, getDb } from '../memory/db';
+import { acumularNaJanela, devolverParaJanela, janelasVencidas, removerJanela, getSession, upsertSession, saveMessage, isBlacklisted, getContactInstruction, cancelFollowUpsOnReply, getSetting, setSetting, getHistory, jaEnviouTipo, registrarTipoEnviado, houveRespostaDeWesley, wesleyFoiOUltimoAResponder, wesleyFalouPorUltimo, temHistoricoAnterior, getDb } from '../memory/db';
+import { ehUrgente, avisarUrgencia } from '../aviso/urgencia';
 import { classifyContact, ClassificationType } from '../classifier/groq';
 import { lookupSheets } from '../lookup/sheets';
 import { lookupTrello } from '../lookup/trello';
@@ -11,8 +12,8 @@ import { consultarDjen } from '../integrations/djen';
 import { buscarCardTrello, buscarCardPorNomes, criarCardLead } from '../integrations/trello';
 import { saveDocument } from '../integrations/drive';
 import {
-  aplicarGlossario, SAUDACAO, MSG_INICIAL_COM_ASSUNTO, MSG_FORA_HORARIO, MSG_URGENCIA_AGUARDAR,
-  MSG_PEDIR_ADVOGADO, MSG_RECUSA_SECRETARIA, MSG_AMIGO, JANELA_AUSENCIA, HORARIO_ATENDIMENTO,
+  aplicarGlossario, SAUDACAO, MSG_INICIAL_COM_ASSUNTO, MSG_URGENCIA_AGUARDAR,
+  MSG_PEDIR_ADVOGADO, MSG_RECUSA_SECRETARIA, MSG_AMIGO,
   MSG_EMAIL, MSG_PIX,
   MSG_PEDIR_DADOS_PROCESSO, detectarGenero, detectarGeneroComIA, type Genero,
 } from '../persona';
@@ -292,6 +293,7 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
       if (!body) body = `[Documento recebido: ${nomeArq}]`;
     }
     if (session?.status === 'takeover') {
+      if (body) avisarUrgencia(phone, session?.name || waName, body, io).catch(() => {});
       saveMessage(phone, 'client', body, mediaUrl);
       io?.emit('message', { phone, role: 'client', body, mediaUrl, timestamp: Date.now(), takeover: true });
       return;
@@ -372,6 +374,8 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     // 5. SEMPRE salva a mensagem do cliente e emite para o painel
     saveMessage(phone, 'client', textBody, mediaUrl);
     io?.emit('message', { phone, role: 'client', body: textBody, mediaUrl, timestamp: Date.now() });
+    // De arquivo vale só a legenda: petição e mandado lidos por dentro falam em "urgência" sem ser recado urgente
+    avisarUrgencia(phone, session?.name || waName, ['document', 'image', 'video'].includes(String(messageType)) ? body : textBody, io).catch(() => {});
 
     // Descadastro (4.11): pedido expresso de parar sai de todas as rotinas na hora, com confirmação.
     // Exclusão de dados (LGPD): também marca "exclusão solicitada" e cria tarefa para o Wesley.
@@ -750,6 +754,16 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
       // Recepção com variações (regra permanente de 04/12): saudação do período, acolhimento, paciência e prioridade.
       // Advogado ou escritório da parte contrária recebe a recepção própria (o cliente será consultado).
       const rec = await import('../recepcao');
+      // Dr. Wesley ausente (30/12): quem claramente não é lead já fica sabendo na 1ª mensagem, em vez de "logo será
+      // atendido". Se puder ser lead, a recepção segue normal (lead nunca recebe ausência, regra de 16/12).
+      const aus = await import('../ausencia/ausencia');
+      const ausente = aus.ausenciaDoWesley() ? aus.avisoEmVigor() : null;
+      const jaConhecido = ausente && (await import('./ausenciaLead')).motivoSemAusencia(phone, await fichaDoCRM(phone).catch(() => null)) === null; // cliente antigo sem sessão
+      if (ausente && (jaConhecido || rec.ehColegaDaParteContraria(textBody) || await (await import('../vendas/possivelLead')).motivoNaoEhLead(phone, textBody))) {
+        if (!jaConhecido) setSetting('contato_geral:' + phone.replace(/\D/g, ''), '1');
+        if (ehUrgente(textBody)) await aus.urgenciaNaAusencia(phone, textBody, ausente.tipo, io); else await aus.avisarContato(phone, ausente, io);
+        return;
+      }
       const saudacao = rec.ehColegaDaParteContraria(textBody) ? rec.recepcaoColega(waName)
         : rec.recepcaoGeral(genero, !!assuntoDetectado, waName);
       await deliverOrQueue(phone, saudacao, 'saudação inicial', io, waName);
@@ -770,72 +784,31 @@ async function responderConversa(phone: string, textBody: string, io: any, waNam
       return;
     }
 
-    // 6. Modo ausência (Wesley em férias / feriado)
-    const ausenciaMsg = getSetting('ausencia_msg');
-    // Lead novo e lead de etiqueta do funil nunca recebem a ausência (pedido de 16/12), mesmo com Vendas desligada
-    // ou sem a ficha contar como Vendas ainda: seguem no atendimento normal.
-    let leadSemAusencia = ehLeadVendas;
-    if (!ehLeadVendas && (ausenciaMsg || !isWithinBusinessHours())) {
+    // 6. Ausência (30/12, ausencia/ausencia.ts): temporária, férias/recesso ou fora do horário. Lead novo e lead de
+    // etiqueta do funil nunca recebem (pedido de 16/12), mesmo com Vendas desligada ou sem a ficha contar como Vendas
+    // ainda: seguem no atendimento normal. Com o Dr. Wesley atendendo esta conversa, também não sai.
+    const aus = await import('../ausencia/ausencia');
+    let aviso = ehLeadVendas ? null : aus.avisoEmVigor();
+    if (aviso) {
       const { motivoSemAusencia } = await import('./ausenciaLead');
-      const fichaAus = fichaLead ?? await fichaDoCRM(phone).catch(() => null);
-      const motivo = motivoSemAusencia(phone, fichaAus);
-      if (motivo) { leadSemAusencia = true; console.log(`[ausencia] ${phone} sem aviso de ausência — ${motivo}`); }
+      const motivo = motivoSemAusencia(phone, fichaLead ?? await fichaDoCRM(phone).catch(() => null));
+      if (motivo) { aviso = null; console.log(`[ausencia] ${phone} sem aviso de ausência — ${motivo}`); }
+      else if (wesleyAtendendoAgora(phone)) aviso = null;
     }
-    if (ausenciaMsg && !leadSemAusencia) {
-      // No máximo uma vez por dia por contato: antes, cada bloco de mensagens
-      // do cliente recebia a mesma mensagem de férias de novo
-      if (!jaEnviouTipo(phone, 'ausencia_ferias', 24)) {
-        const enviado = await deliverOrQueue(phone, ausenciaMsg, 'ausência / férias', io, waName);
-        if (enviado) registrarTipoEnviado(phone, 'ausencia_ferias');
-      }
-      // Em férias, o aviso vem junto da informação: pedido informativo segue sendo respondido (4.16)
-      if (!(await pedidoInformativo(textBody))) return;
-    }
-
-    // 7. Aviso de ausência: só quando REALMENTE fora do horário comercial (08:30-17h, seg-sex).
-    // No máximo 1x por dia por contato. Entre 22h-7h (fora da janela de ausência) fica
-    // pendente e é entregue automaticamente quando ela reabrir às 7h (cron ausencia.ts).
-    // Fora do horário, pedido só informativo (andamento, documento, dados do escritório, dúvida
-    // frequente) é respondido normalmente; o resto recebe o aviso de ausência (4.16)
-    const foraDoHorario = !leadSemAusencia && !ausenciaMsg && !isWithinBusinessHours() && !wesleyAtendendoAgora(phone);
-    if (foraDoHorario && await pedidoInformativo(textBody)) {
-      console.log(`[orchestrator] fora do horário, pedido informativo de ${phone} — responde normalmente`);
-    } else if (foraDoHorario) {
-      const hojeStr = new Date().toLocaleDateString('sv-SE', { timeZone: process.env.TZ_APP || 'America/Sao_Paulo' });
-      const avisoAusencia = getAusenciaNotice(phone);
-      if (avisoAusencia?.sent_date !== hojeStr) {
-        if (isWithinAusenciaWindow()) {
-          // Reivindica ANTES de enviar: se outra mensagem do mesmo contato estiver
-          // sendo processada ao mesmo tempo, só uma delas ganha o direito de enviar
-          if (reivindicarAusencia(phone, hojeStr)) {
-            try {
-              const r = await sendMessage(phone, texto('ausencia.fora_horario', MSG_FORA_HORARIO));
-              if (saiu(r)) {
-                saveMessage(phone, 'iara', texto('ausencia.fora_horario', MSG_FORA_HORARIO));
-                io?.emit('message', { phone, role: 'iara', body: texto('ausencia.fora_horario', MSG_FORA_HORARIO), timestamp: Date.now() });
-              } else {
-                liberarAusencia(phone); // não saiu (pausa/calibragem): não conta como enviado
-              }
-            } catch (err) {
-              liberarAusencia(phone);
-              throw err;
-            }
-          }
-        } else {
-          marcarAusenciaPendente(phone);
-        }
-      }
-      // Fora do horário: não gera resposta de IA além do aviso de ausência
-      return;
+    if (aviso) {
+      // Antes a ausência encerrava o atendimento sem passar pela detecção de urgência: o alerta não chegava a ele
+      if (ehUrgente(textBody)) { await aus.urgenciaNaAusencia(phone, textBody, aviso.tipo, io); return; }
+      // Pedido só informativo (andamento, documento, dados do escritório, dúvida frequente) segue sendo respondido (4.16);
+      // na temporária e nas férias o aviso vai junto, fora do horário vai só a resposta
+      const informativo = await pedidoInformativo(textBody);
+      if (!informativo || aviso.tipo !== 'horario') await aus.avisarContato(phone, aviso, io);
+      if (!informativo) return;
+      console.log(`[ausencia] pedido informativo de ${phone} — responde normalmente`);
     }
 
     // 8. Detecta urgência
-    // Palavra inteira: "presa" dentro de "empresa" disparava urgência falsa. "mandado" só como mandado judicial
-    // ("foi mandado embora" disparou urgência falsa em 09/12).
-    const isUrgent = /(?<![\p{L}])(urgente|urgência|preso|presa|mandado de (?:prisão|busca|penhora|despejo|intimação|citação|reintegração)|busca e apreensão|acidente|socorro|emergência)(?![\p{L}])/iu.test(textBody);
-    if (isUrgent) {
-      io?.emit('urgent_alert', { phone, body: textBody, timestamp: Date.now() });
-    }
+    // O aviso a ele (painel e WhatsApp) já saiu quando a mensagem chegou (aviso/urgencia.ts); aqui é só a resposta ao contato
+    const isUrgent = ehUrgente(textBody);
     // Lead de Vendas: o alerta sai, mas a resposta é a da conversa (09/12: o lead que falava de testemunha
     // recebeu o texto fixo de urgência em vez de uma resposta ao que disse)
     if (isUrgent && !ehLeadVendas) {
@@ -1644,20 +1617,3 @@ function wesleyAtendendoAgora(phone: string): boolean {
   }
 }
 
-function isWithinBusinessHours(): boolean {
-  const now = new Date(new Date().toLocaleString('en-US', { timeZone: process.env.TZ_APP || 'America/Sao_Paulo' }));
-  const day = now.getDay();
-  if (day === 0 || day === 6) return false;
-  const totalMinutes = now.getHours() * 60 + now.getMinutes();
-  const inicio = HORARIO_ATENDIMENTO.semana.inicio * 60 + HORARIO_ATENDIMENTO.semana.inicioMinuto;
-  const fim = HORARIO_ATENDIMENTO.semana.fim * 60;
-  return totalMinutes >= inicio && totalMinutes < fim;
-}
-
-// Janela de silêncio: 07h-22h, todos os dias — define QUANDO é permitido efetivamente
-// transmitir o aviso de ausência (evita mandar mensagem de madrugada)
-function isWithinAusenciaWindow(): boolean {
-  const now = new Date(new Date().toLocaleString('en-US', { timeZone: process.env.TZ_APP || 'America/Sao_Paulo' }));
-  const hora = now.getHours();
-  return hora >= JANELA_AUSENCIA.inicio && hora < JANELA_AUSENCIA.fim;
-}

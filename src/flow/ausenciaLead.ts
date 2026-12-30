@@ -32,6 +32,7 @@ export function motivoSemAusencia(phone: string, ficha: FichaCRM | null): string
   if (ehDaFuncaoVendas(ficha)) return 'lead do funil';
   if (ficha?.etiquetas?.some(e => RE_ETIQUETA_LEAD.test(String(e).trim()))) return 'lead com etiqueta';
   if (getSetting('abertura_lead:' + String(phone).replace(/\D/g, ''))) return 'lead (já recebeu a abertura)';
-  if (contatoNovo(phone)) return 'lead novo';
+  // Contato novo que a triagem já viu que não é lead (30/12) recebe a ausência
+  if (contatoNovo(phone) && !getSetting('contato_geral:' + String(phone).replace(/\D/g, ''))) return 'lead novo';
   return null;
 }

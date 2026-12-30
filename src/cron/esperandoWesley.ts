@@ -224,7 +224,7 @@ export async function rodarEsperandoWesley(): Promise<{ respondidos: number; vis
       const memoria = await memoriaDoContato(c.phone, ficha).catch(() => null);
       const contexto = blocoDoContato(ficha ? vendas.resumoFicha(ficha) : null, memoria, resumosDiarios(c.phone));
       const nome = (getSession(c.phone) as any)?.name || ficha?.nome || null;
-      const extra = [semTexto ? BLOCO_AUDIO_SEM_TEXTO : '', blocoRecesso(getSetting('ausencia_msg'), ehLead)].filter(Boolean).join('\n');
+      const extra = [semTexto ? BLOCO_AUDIO_SEM_TEXTO : '', blocoRecesso((await import('../ausencia/ausencia')).ausenciaDoWesley(), ehLead)].filter(Boolean).join('\n');
       let texto = await redigir(c.phone, historico, contexto, nome ? String(nome).split(/\s+/)[0] : null, comWesley, extra).catch(() => null);
       if (!texto) { falhou('a IA não devolveu texto'); continue; }
       texto = (await import('../recepcao')).comAberturaDoDia(c.phone, texto, nome, { lead: ehLead });

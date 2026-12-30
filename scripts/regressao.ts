@@ -789,6 +789,47 @@ async function main() {
     confere('contato novo sem ficha (lead novo): sem ausência', al.motivoSemAusencia('5544970002222', null) === 'lead novo');
   }
 
+  console.log('\n— ausência em três tipos (30/12) —');
+  {
+    const a = await import('../src/ausencia/ausencia');
+    const al = await import('../src/flow/ausenciaLead');
+    const em = (d: string) => Date.parse(d + ':00-03:00');
+    const antes = { n: db.getSetting('ausencias'), v: db.getSetting('ausencia_msg') };
+    db.setSetting('ausencias', null); db.setSetting('ausencia_msg', null);
+    const quarta10 = em('2026-12-30T10:00'), quarta22 = em('2026-12-30T21:30'), domingo = em('2027-01-03T10:00');
+    confere('sem mexer em nada: nenhum aviso no expediente', a.avisoEmVigor(quarta10) === null);
+    confere('sem mexer em nada: fora do horário como antes, com o horário no texto', a.avisoEmVigor(quarta22)?.tipo === 'horario' && a.avisoEmVigor(domingo)!.texto.includes('segunda a sexta, das 8h às 21h'));
+    db.setSetting('ausencia_msg', 'Estou de férias até dia 10.');
+    confere('férias ligadas pelo botão antigo continuam valendo, com o mesmo texto', a.avisoEmVigor(quarta10)?.texto === 'Estou de férias até dia 10.');
+    a.salvarAusencia('ferias', { ativa: true, motivo: 'em recesso', texto: 'Estamos {motivo}, volta {volta}.', de: '2027-01-02', volta: '2027-01-11' });
+    confere('férias: antes do início só programada', a.situacao('ferias', undefined, quarta10) === 'programada' && a.avisoEmVigor(quarta10) === null);
+    confere('férias: motivo e data de volta no texto', a.avisoEmVigor(domingo)?.texto === 'Estamos em recesso, volta na segunda-feira, dia 11/01.');
+    confere('férias: terminam sozinhas na data da volta', a.situacao('ferias', undefined, em('2027-01-11T00:01')) === 'terminou' && a.avisoEmVigor(em('2027-01-11T10:00')) === null);
+    a.salvarAusencia('temporaria', { ativa: true, motivo: 'em audiência', texto: 'Está {motivo}, volta {volta}.', ate: '2027-01-04T15:30' });
+    confere('temporária vem antes das férias', a.avisoEmVigor(em('2027-01-04T10:00'))?.texto === 'Está em audiência, volta hoje às 15h30.');
+    confere('temporária termina na hora e as férias voltam a valer', a.avisoEmVigor(em('2027-01-04T15:30'))?.tipo === 'ferias');
+    confere('salvar um tipo não mexe na chave do outro', a.configAusencias().ferias.ativa);
+    a.salvarAusencia('temporaria', { ate: '' });
+    confere('sem hora de volta: "assim que possível" e alerta na tela', a.avisoEmVigor(quarta10)!.texto.endsWith('volta assim que possível.') && a.alertasAusencia(a.configAusencias(), { secretaria: true, pausado: false }).length === 1);
+    a.salvarAusencia('temporaria', { ativa: false }); a.salvarAusencia('ferias', { ativa: false });
+    a.salvarAusencia('horario', { inicio: '09:00', fim: '12:30', dias: [1, 3, 5] });
+    confere('horário mudado na tela vale na conta e no texto', a.avisoEmVigor(em('2026-12-30T13:00'))!.texto.includes('segunda, quarta e sexta, das 9h às 12h30') && a.avisoEmVigor(quarta10) === null);
+    a.salvarAusencia('horario', { ativa: false });
+    confere('fora do horário desligado: nenhum aviso', a.avisoEmVigor(domingo) === null);
+    confere('volta no aviso não vira compromisso na Agenda, nem com cabeçalho', a.ehAvisoDeAusencia('*Iara - Secretária*\nEstá em audiência, volta hoje às 15h30.') && !a.ehAvisoDeAusencia('Reunião amanhã às 15h30'));
+    confere('contato novo que não é lead recebe a ausência; lead novo não', (() => { db.setSetting('contato_geral:5544970003333', '1'); return al.motivoSemAusencia('5544970003333', null) === null && al.motivoSemAusencia('5544970004444', null) === 'lead novo'; })());
+    a.salvarAusencia('temporaria', { ativa: true });
+    await a.avisarContato('5544970005555', { texto: 'x' }, null, em('2026-12-30T23:00'));
+    confere('de madrugada o aviso fica guardado, não sai', db.getAusenciasPendentes().some((p: any) => (p.phone ?? p) === '5544970005555'));
+    a.limparPendencia('5544970005555');
+    const u = await import('../src/aviso/urgencia');
+    for (const t of ['É urgente doutor', 'chegou um mandado de busca aqui', 'meu filho foi preso', 'socorro']) confere(`"${t}" avisa o Dr. Wesley`, u.ehUrgente(t));
+    for (const t of ['não é urgente', 'sem urgência', 'a tutela de urgência foi negada?', 'minha empresa fechou', 'fui mandado embora']) confere(`"${t}" não é urgência`, !u.ehUrgente(t));
+    confere('aviso de urgência leva nome, telefone e a mensagem', (t => t.includes('João (5544970005555)') && t.includes('É urgente') && t.includes('wa.me/5544970005555'))(u.textoDoAviso('5544970005555', 'João', 'É urgente')));
+    confere('mensagem dele mesmo não gera aviso', !(await u.avisarUrgencia('5544999110862', 'W', 'urgente', null)));
+    db.setSetting('ausencias', antes.n); db.setSetting('ausencia_msg', antes.v);
+  }
+
   console.log('\n— auditoria de 17/12: resposta de 1 h, envio em massa, áudio, recesso —');
   {
     const ew = await import('../src/cron/esperandoWesley');
