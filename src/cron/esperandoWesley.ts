@@ -80,6 +80,15 @@ Escreva UMA mensagem curta de WhatsApp (no máximo 3 frases), lendo o caso:
 - Se ainda não se apresentou nesta conversa, apresente-se: "Aqui é a Iara, secretária do Dr. Wesley".
 - Diga, com naturalidade e sem frase pronta, que o Dr. Wesley está em atendimento e já viu a mensagem, e que ele responde assim que puder.`;
 
+// 31/12: a mensagem genérica ("está em atendimento, já viu e responde") ignorava o que o Dr. Wesley tinha perguntado e o
+// que o lead contou. Com lead, a Iara continua a conversa dele.
+export const SITUACAO_LEAD_DO_WESLEY = `SITUAÇÃO (regra do Dr. Wesley de 31/12): este contato é LEAD. O próprio Dr. Wesley puxou a conversa, o lead respondeu, e está há mais de 1 hora sem retorno. O atendimento de lead nunca para: continue a conversa de onde o Dr. Wesley deixou.
+Antes de escrever, leia o que o Dr. Wesley disse ou perguntou (inclusive nos áudios) e o que o lead respondeu a isso.
+Escreva UMA mensagem curta de WhatsApp (no máximo 3 frases):
+- Comece pelo que o lead contou, citando o assunto concreto dele (o seguro negado, a dívida, a lavoura), e faça UMA pergunta: a próxima que falta para entender o caso (o que plantou, qual safra ou ano, qual banco ou seguradora, se tem a carta de negativa ou o laudo).
+- Não diga que o Dr. Wesley está em atendimento, ocupado, ausente ou que "já viu a mensagem". Não mande resposta genérica.
+- Se ainda não se apresentou nesta conversa, apresente-se em poucas palavras: "Aqui é a Iara, secretária do Dr. Wesley".`;
+
 const SITUACAO_GERAL = `SITUAÇÃO (decisão do Dr. Wesley de 16/12: ninguém fica sem atendimento): a última mensagem deste contato está há mais de 1 hora sem resposta do escritório. Responda agora, pelo caso.
 Escreva UMA mensagem curta de WhatsApp (no máximo 3 frases), lendo o caso:
 - Continue a conversa de onde ela parou, respondendo ao que o contato disse por último. Se for um lead em entrevista, faça a próxima pergunta que ainda falta (uma só).
@@ -128,7 +137,7 @@ export function mensagensQueEsperam(historico: Array<{ role: string; body: strin
 
 /** Conversa do Dr. Wesley (regra de 17/12): o cliente pede algo ou está aguardando algo dele? A IA lê a conversa,
  *  porque "o contexto (o banco de mensagens) vale mais que a regra". Na dúvida ou falha, não manda. */
-export async function clienteAguardaWesley(historico: Array<{ role: string; body: string }>): Promise<boolean> {
+export async function clienteAguardaWesley(historico: Array<{ role: string; body: string }>, lead = false): Promise<boolean> {
   const esperando = mensagensQueEsperam(historico);
   if (!esperando.length) return false;
   const pedido = `Conversa de WhatsApp de um escritório de advocacia. O próprio advogado, Dr. Wesley, está conduzindo a conversa com este contato.
@@ -141,7 +150,7 @@ ${esperando.map(m => '- ' + m.slice(0, 500)).join('\n')}
 
 Decida, lendo o contexto, se o contato está PEDINDO algo ou AGUARDANDO algo do Dr. Wesley: uma pergunta, um pedido (ligação, reunião, documento, retorno, andamento), urgência, ou a resposta a uma pergunta que o próprio Dr. Wesley fez e que precisa de sequência dele.
 NÃO está aguardando: comentário, desabafo, relato sem pergunta, concordância ("ok", "top", "fechou", "isso mesmo"), agradecimento, despedida, satisfação, "estou trabalhando agora, depois falo", ou quando a próxima ação é do próprio contato.
-Responda SOMENTE JSON: {"aguardando": true ou false, "motivo": "frase curta"}`;
+${lead ? 'ESTE CONTATO É LEAD: se ele contou um problema (seguro ou Proagro negado, prejuízo na lavoura, dívida, financiamento, juros, leilão) ou respondeu ao que o Dr. Wesley perguntou sobre o caso, ele ESTÁ aguardando a sequência do atendimento, mesmo sem fazer pergunta. Se disse que foi engano ou que não tem interesse, NÃO está.\n' : ''}Responda SOMENTE JSON: {"aguardando": true ou false, "motivo": "frase curta"}`;
   try {
     const r = await criarMensagem('rapido', { tarefa: 'espera_wesley_aguarda', max_tokens: 120, messages: [{ role: 'user', content: pedido }] });
     const b = r.content[0];
@@ -158,7 +167,7 @@ export function blocoDoContato(fichaTexto: string | null, memoria: string | null
   return partes.filter(Boolean).join('\n\n');
 }
 
-async function redigir(phone: string, historico: Array<{ role: string; body: string }>, contexto: string, nome: string | null, comWesley = true, extra = ''): Promise<string | null> {
+async function redigir(phone: string, historico: Array<{ role: string; body: string }>, contexto: string, nome: string | null, comWesley = true, extra = '', lead = false): Promise<string | null> {
   const pedido = `${contexto}
 
 CONVERSA (a mais recente por último; "Dr. Wesley" é o próprio advogado falando; "[Áudio ...]" é a transcrição do áudio):
@@ -166,7 +175,7 @@ ${formatarHistorico(historico, 40)}
 
 ${blocoQuemConduz(historico)}
 
-${comWesley ? SITUACAO_WESLEY : SITUACAO_GERAL}
+${comWesley ? (lead ? SITUACAO_LEAD_DO_WESLEY : SITUACAO_WESLEY) : SITUACAO_GERAL}
 ${extra ? extra + '\n' : ''}- Se o que ele perguntou é simples (como mandar documento, se chegou o que ele mandou, horário, endereço), responda. Análise do caso, chances, valores, prazos de processo e decisões são do Dr. Wesley: não responda isso, nem prometa resultado.
 - Não repita o que já foi dito, não pergunte o que a memória ou a conversa já respondem, nada de "Certo"/"Anotado".
 - Chame pelo primeiro nome${nome ? ` (${nome})` : ''} quando souber.
@@ -213,14 +222,16 @@ export async function rodarEsperandoWesley(): Promise<{ respondidos: number; vis
       const pos = ehLead ? vendas.posicaoParaLead(c.phone, (ficha?.produto as any) || null) : null;
       if (ehLead ? pos === 'desligada' : !vendas.secretariaLigada()) continue; // chave desligada: confere de novo depois
       // Item 2 (17/12): lead novo é do fluxo de Vendas
-      if (leadNovo(ehLead, c.phone)) { tratada(); console.log(`[espera-wesley] ${c.phone}: lead novo — fica com o atendimento de Vendas`); continue; }
+      // (31/12: menos quando o Dr. Wesley conduz. Aí Vendas não responde, e o lead ficava sem ninguém: caso 55 8109-9691)
+      if (!comWesley && leadNovo(ehLead, c.phone)) { tratada(); console.log(`[espera-wesley] ${c.phone}: lead novo — fica com o atendimento de Vendas`); continue; }
       // A Secretária já leu esta mensagem e decidiu que não pede resposta (17/12): a rotina não julga de novo
       if (Number(getSetting('nao_pede_resposta:' + String(c.phone).replace(/\D/g, '')) || 0) >= c.ultimo) { tratada(); console.log(`[espera-wesley] ${c.phone}: a Iara já leu e viu que não pede resposta — nada sai`); continue; }
       const semTexto = soAudioSemTexto(historico);
+      const eLead = ehLead || (!!ficha && motivoSemAusencia(c.phone, ficha) !== null);
       // Conversa que o Dr. Wesley conduz (regra de 17/12): no máximo 1 mensagem por dia, e só quando o cliente pede algo
       // ou está esperando algo dele; comentário, desabafo, "ok" e despedida não recebem nada
       if (comWesley && getSetting(chaveDoDia(c.phone)) === diaSP()) { tratada(); console.log(`[espera-wesley] ${c.phone}: conversa do Dr. Wesley já recebeu a mensagem de espera hoje — nada sai`); continue; }
-      if (comWesley && !semTexto && (soEncerramento(c.body) || !(await clienteAguardaWesley(historico)))) { tratada(); console.log(`[espera-wesley] ${c.phone}: conversa do Dr. Wesley e o cliente não pede nem espera nada dele — nada sai`); continue; }
+      if (comWesley && !semTexto && (soEncerramento(c.body) || !(await clienteAguardaWesley(historico, eLead)))) { tratada(); console.log(`[espera-wesley] ${c.phone}: conversa do Dr. Wesley e o cliente não pede nem espera nada dele — nada sai`); continue; }
       if (!comWesley && !semTexto && (soEncerramento(c.body) || !(await precisaDeAviso(c.phone, c.body)))) { tratada(); console.log(`[espera-wesley] ${c.phone}: a última mensagem não espera resposta — nada sai`); continue; }
       const memoria = await memoriaDoContato(c.phone, ficha).catch(() => null);
       const contexto = blocoDoContato(ficha ? vendas.resumoFicha(ficha) : null, memoria, resumosDiarios(c.phone));
@@ -228,9 +239,9 @@ export async function rodarEsperandoWesley(): Promise<{ respondidos: number; vis
       // 31/12 (45 99998-4068): "é lead" aqui era só a ficha em Vendas, e lead novo, com etiqueta do funil ou que recebeu
       // a abertura ouvia falar do recesso. Vale a mesma regra do aviso; sem ficha para conferir, também não fala.
       const ausente = (await import('../ausencia/ausencia')).ausenciaDoWesley();
-      const semRecesso = ehLead || !ficha || motivoSemAusencia(c.phone, ficha) !== null;
+      const semRecesso = eLead || !ficha;
       const extra = [semTexto ? BLOCO_AUDIO_SEM_TEXTO : '', blocoRecesso(ausente, semRecesso)].filter(Boolean).join('\n');
-      let texto = await redigir(c.phone, historico, contexto, nome ? String(nome).split(/\s+/)[0] : null, comWesley, extra).catch(() => null);
+      let texto = await redigir(c.phone, historico, contexto, nome ? String(nome).split(/\s+/)[0] : null, comWesley, extra, eLead).catch(() => null);
       if (!texto) { falhou('a IA não devolveu texto'); continue; }
       texto = (await import('../recepcao')).comAberturaDoDia(c.phone, texto, nome, { lead: ehLead });
       if (pos === 'treino') {

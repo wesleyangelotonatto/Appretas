@@ -4,6 +4,7 @@
 // para continuar a entrevista com perguntas curtas (a primeira é a cidade). Uma vez por conversa.
 import { getSetting, setSetting } from '../memory/db';
 import type { Genero } from '../persona';
+import { ehAberturaDeLead } from '../recepcao';
 
 export const FRASE_EXIGE_WESLEY = 'Entendi. Bem, essa situação exige que seja realmente o Dr. Wesley pra responder, então vou pedir pra ele entrar em contato. Combinado?';
 const RE_JA_ENCAMINHOU = /exige que seja realmente o dr\.? wesley/i;
@@ -33,8 +34,12 @@ export function falandoComWesley(texto: string, historico: { role: string; body:
   const vocativo = /\b(bom dia|boa tarde|boa noite|tudo bem|tudo bom|tudo certo|ol[aá]|oi|opa|fala|beleza|obrigad[oa]|valeu)\W{0,4}(meu )?(doutor|dr|wesley)\b/i.test(t)
     || /(^|[.!?]\s*)(ô\s+)?(doutor|dr\.?|wesley)\s*[,!?]/i.test(t)
     || /,\s*(meu )?(doutor|dr\.?|wesley)\s*[?!.]*\s*$/i.test(t);
-  if (vocativo) return true;
-  const ultimo = [...historico].reverse().find(m => m.role === 'wesley' || m.role === 'iara');
+  const dele = historico.filter(m => m.role === 'wesley' && !String(m.body || '').startsWith('[Envio em massa'));
+  // Lead que só ouviu a saudação (31/12, 43 9626-6086): o áudio é na voz dele, e o lead responde "Bom dia, doutor". Isso é
+  // resposta à saudação, não conversa com ele: a Iara segue o atendimento.
+  const soSaudacao = !dele.length && historico.some(m => m.role === 'iara' && ehAberturaDeLead(String(m.body || '')));
+  if (vocativo && !soSaudacao) return true;
+  const ultimo = [...historico].reverse().find(m => m.role === 'iara' || dele.includes(m));
   return ultimo?.role === 'wesley';
 }
 

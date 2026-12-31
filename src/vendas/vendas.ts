@@ -550,8 +550,10 @@ Responda SOMENTE com um JSON, sem markdown:
   // Perfil do lead (agricultor? problema? potencial?): alimenta o banco de contatos do agro e o painel
   if (!toque && !sim && j?.perfil && typeof j.perfil === 'object' && ['sim', 'nao'].includes(String(j.perfil.agricultor))) {
     const pf = { agricultor: String(j.perfil.agricultor), planta: j.perfil.planta ? String(j.perfil.planta).slice(0, 120) : null, problema: j.perfil.problema ? String(j.perfil.problema).slice(0, 300) : null, potencial: j.perfil.potencial === true && String(j.perfil.agricultor) === 'sim' && !!j.perfil.problema };
-    registrarNaFicha(phone, { tipo: 'perfil_agro', ...pf }).catch(() => {});
-    try { setSetting('lead_potencial:' + phone.replace(/\D/g, ''), pf.potencial ? '1' : '0'); } catch { /* segue */ }
+    // Gravou: a leitura periódica (qualificar.ts) não precisa ler de novo esta mensagem
+    const lidoAte = Math.floor(Date.now() / 1000);
+    registrarNaFicha(phone, { tipo: 'perfil_agro', ...pf }).then(async (g: any) => { if (g?.ok && pf.potencial) (await import('./qualificar')).marcarQualificado(phone, lidoAte); }).catch(() => {});
+    try { if (pf.potencial || pf.agricultor === 'nao') setSetting('lead_potencial:' + phone.replace(/\D/g, ''), pf.potencial ? '1' : '0'); } catch { /* segue */ }
   }
   const tri = j?.triagem && typeof j.triagem === 'object' ? String(j.triagem.veredito || '') : '';
   if (!toque && !sim && (tri === 'lead' || tri === 'lixo')) registrarNaFicha(phone, { tipo: 'triagem', veredito: tri, motivo: String(j.triagem.motivo || '').slice(0, 300), mensagem: String(mensagemCliente || '').slice(0, 300) }).catch(() => {});

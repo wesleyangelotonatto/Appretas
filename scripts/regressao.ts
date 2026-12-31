@@ -1021,6 +1021,37 @@ async function main() {
     s.removerAudio();
   }
 
+  console.log('Lead qualificado mesmo quando o Dr. Wesley atende, e contexto do que ele mandou (31/12)');
+  {
+    const q = await import('../src/vendas/qualificar'); const dbm = await import('../src/memory/db');
+    const agora = Math.floor(Date.now() / 1000);
+    const ins = (p: string, r: string, b: string, t: number) => dbm.getDb().prepare('INSERT INTO messages (phone, role, body, created_at) VALUES (?, ?, ?, ?)').run(p, r, b, t);
+    const t1 = '5544966661001';
+    ins(t1, 'wesley', '[Áudio do Dr. Wesley] Opa, me conta o que aconteceu', agora - 4000);
+    ins(t1, 'client', 'tenho um pronaf que foi negado o seguro', agora - 3600);
+    const esta = () => q.aQualificar().some(x => x.phone === t1);
+    confere('lead que respondeu ao Dr. Wesley entra na leitura', esta());
+    process.env.CRM_URL = 'http://127.0.0.1:1'; process.env.CRM_API_KEY = 'x';
+    await q.rodarQualificacao();
+    confere('CRM fora do ar: não dá por lido, tenta de novo', esta());
+    delete process.env.CRM_URL; delete process.env.CRM_API_KEY;
+    q.marcarQualificado(t1, agora - 3600);
+    confere('lido: não lê de novo', !esta());
+    ins(t1, 'client', 'era 120 mil de soja', agora - 600);
+    confere('mensagem nova: lê de novo', esta());
+    ins(t1, 'client', 'mais uma coisa', agora - 10);
+    confere('ainda escrevendo: espera', !esta());
+    confere('Pronaf negado sem dizer que é produtor tem potencial', q.interpretar({ agricultor: 'nao_sabe', problema: 'seguro do Pronaf negado', engano: false })?.potencial === true);
+    confere('engano e quem não é do campo não têm potencial', !q.interpretar({ agricultor: 'nao_sabe', problema: 'x', engano: true })?.potencial && !q.interpretar({ agricultor: 'nao', problema: 'dívida' })?.potencial);
+    confere('resposta da IA fora do formato não grava nada', q.interpretar({ x: 1 }) === null && q.interpretar(null) === null);
+    const enc = await import('../src/vendas/encaminhar'), rec = await import('../src/recepcao');
+    const saud = [{ role: 'iara', body: rec.recepcaoLead('N') }];
+    confere('43 9626-6086: "Bom dia, doutor" logo após a saudação é resposta de lead, a Iara segue', !enc.falandoComWesley(' Bom dia, doutor. Ô, doutor, viu, no caso eu peguei o seguro, mas deu só 13 mil reais', saud));
+    confere('depois que o Dr. Wesley fala na conversa, "doutor" é com ele', enc.falandoComWesley('Bom dia, doutor', [...saud, { role: 'wesley', body: 'Me explica melhor' }, { role: 'iara', body: 'ok' }]));
+    const ew = await import('../src/cron/esperandoWesley');
+    confere('com lead a rotina de 1 h continua a conversa, sem "está em atendimento" como resposta', /leia o que o Dr\. Wesley disse/.test(ew.SITUACAO_LEAD_DO_WESLEY) && /Não diga que o Dr\. Wesley está em atendimento/.test(ew.SITUACAO_LEAD_DO_WESLEY));
+  }
+
   console.log(`\n${ok} ok, ${falhas} falha(s)`);
   mock.close();
   fs.rmSync(dir, { recursive: true, force: true });
