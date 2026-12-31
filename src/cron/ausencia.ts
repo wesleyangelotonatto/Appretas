@@ -1,5 +1,7 @@
 import { getAusenciasPendentes, marcarAusenciaEnviada, houveRespostaDeWesley } from '../memory/db';
 import { avisoEmVigor, enviarAviso, limparPendencia } from '../ausencia/ausencia';
+import { motivoSemAusencia } from '../flow/ausenciaLead';
+import { fichaDoCRM } from '../integrations/crm';
 import { io } from '../server';
 
 // Roda às 07h: entrega o aviso de ausência aos contatos que mandaram mensagem
@@ -39,6 +41,8 @@ export async function cronAusenciaPendentes(): Promise<void> {
       // O aviso que vale agora de manhã. Se a ausência já terminou, não há o que avisar: a resposta de 1 h cuida dele
       const aviso = avisoEmVigor();
       if (!aviso) { limparPendencia(phone); continue; }
+      // Virou lead durante a noite, ou a triagem o reconheceu depois: não recebe
+      if (motivoSemAusencia(phone, await fichaDoCRM(phone).catch(() => null))) { limparPendencia(phone); continue; }
       if (!(await enviarAviso(phone, aviso.texto, io))) {
         console.log(`[cron-ausencia] não saiu — ${phone} continua pendente`);
         continue;

@@ -22,7 +22,7 @@ import { extrairJson, registrarEscritoPeloContexto, blocoQuemConduz } from '../r
 import { buildSystemPrompt, aplicarGlossario } from '../persona';
 import { fichaDoCRM } from '../integrations/crm';
 import { memoriaDoContato, BLOCO_MEMORIA } from '../memory/memoriaContato';
-import { contatoNovo } from '../flow/ausenciaLead';
+import { contatoNovo, motivoSemAusencia } from '../flow/ausenciaLead';
 
 export const MINUTOS_ESPERA = parseInt(process.env.MINUTOS_ESPERA_WESLEY || '') || 60;
 export const HORAS_ALCANCE = parseInt(process.env.HORAS_ALCANCE_ESPERA || '') || 12; // 17/12: só as últimas 12 h
@@ -105,7 +105,8 @@ export const BLOCO_AUDIO_SEM_TEXTO = `ÁUDIO QUE NÃO ABRIU (decisão do Dr. Wes
 /** Aviso de recesso/ausência ligado no painel (17/12): entra no texto de quem não é lead. */
 export function blocoRecesso(ausenciaMsg: string | null | undefined, ehLead: boolean): string {
   const a = String(ausenciaMsg || '').trim();
-  if (!a || ehLead) return '';
+  if (!a) return '';
+  if (ehLead) return 'Este contato é ou pode ser lead: NÃO fale de recesso, férias, ausência nem data de volta, mesmo que apareça na conversa.';
   return `AVISO DO ESCRITÓRIO EM VIGOR (ligado pelo Dr. Wesley no painel, vale para esta resposta): "${a.slice(0, 800)}"\nSe o contato espera retorno, prazo ou atendimento, diga isso com naturalidade, com as datas do aviso, sem copiar o aviso inteiro.`;
 }
 
@@ -224,7 +225,11 @@ export async function rodarEsperandoWesley(): Promise<{ respondidos: number; vis
       const memoria = await memoriaDoContato(c.phone, ficha).catch(() => null);
       const contexto = blocoDoContato(ficha ? vendas.resumoFicha(ficha) : null, memoria, resumosDiarios(c.phone));
       const nome = (getSession(c.phone) as any)?.name || ficha?.nome || null;
-      const extra = [semTexto ? BLOCO_AUDIO_SEM_TEXTO : '', blocoRecesso((await import('../ausencia/ausencia')).ausenciaDoWesley(), ehLead)].filter(Boolean).join('\n');
+      // 31/12 (45 99998-4068): "é lead" aqui era só a ficha em Vendas, e lead novo, com etiqueta do funil ou que recebeu
+      // a abertura ouvia falar do recesso. Vale a mesma regra do aviso; sem ficha para conferir, também não fala.
+      const ausente = (await import('../ausencia/ausencia')).ausenciaDoWesley();
+      const semRecesso = ehLead || !ficha || motivoSemAusencia(c.phone, ficha) !== null;
+      const extra = [semTexto ? BLOCO_AUDIO_SEM_TEXTO : '', blocoRecesso(ausente, semRecesso)].filter(Boolean).join('\n');
       let texto = await redigir(c.phone, historico, contexto, nome ? String(nome).split(/\s+/)[0] : null, comWesley, extra).catch(() => null);
       if (!texto) { falhou('a IA não devolveu texto'); continue; }
       texto = (await import('../recepcao')).comAberturaDoDia(c.phone, texto, nome, { lead: ehLead });

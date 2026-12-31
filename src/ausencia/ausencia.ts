@@ -169,3 +169,31 @@ export function alertasAusencia(c: ConfigAusencias, extra: { secretaria: boolean
   if (c.horario.ativa && c.horario.fim <= c.horario.inicio) a.push('No horário de atendimento, a hora de fechar está antes da hora de abrir.');
   return a;
 }
+
+// ─── Lead nunca ouve falar de ausência (31/12) ───────────────────────────────────────────────────────────────
+// Caso 45 99998-4068: a resposta de 1 h (cron/esperandoWesley.ts) escreveu para o lead que ele "está de recesso e férias
+// coletivas e retorna em 18 de janeiro". A trava de lead valia no aviso pronto, mas esse texto a IA redige na hora.
+// Aqui a regra vale na porta de saída, para qualquer texto automático, inclusive quando a IA repete o que leu na conversa.
+const FALA_DE_AUSENCIA = String.raw`(?:recesso|f[ée]rias|ausente|aus[êe]ncia|impossibilitad\p{L}*|(?:retorn|volt)\p{L}*[^.!?\n]{0,40}?(?:\d{1,2}\s*\/\s*\d{1,2}|\d{1,2}\s+de\s+(?:janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)))`;
+const RE_FALA = new RegExp(`(?<!\\p{L})${FALA_DE_AUSENCIA}(?!\\p{L})`, 'iu');
+// ", que está de recesso e retorna em 18 de janeiro": sai só o trecho e o resto da frase fica
+const RE_TRECHO = new RegExp(`,\\s*(?:que|pois|porque|mas|e)(?!\\p{L})[^.!?\\n]*?(?<!\\p{L})${FALA_DE_AUSENCIA}(?!\\p{L})[^.!?\\n]*`, 'giu');
+
+export function falaDeAusencia(t: string): boolean { return RE_FALA.test(String(t || '')); }
+/** Tira do texto o que fala de recesso, férias ou volta. Devolve '' se não sobrar mensagem que se sustente. */
+export function semFalaDeAusencia(t: string): string {
+  const limpo = String(t || '').replace(RE_TRECHO, '').split('\n')
+    .map(l => l.split(/(?<=[.!?])\s+/).filter(f => !falaDeAusencia(f)).join(' ')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return limpo.replace(/[^\p{L}]/gu, '').length < 15 ? '' : limpo;
+}
+
+/** Texto automático com a ausência ligada: para lead (ou contato que pode ser lead) sai sem falar nela. */
+export async function textoParaContato(phone: string, t: string): Promise<string> {
+  if (!ausenciaDoWesley() || !falaDeAusencia(t)) return t;
+  const { motivoSemAusencia } = await import('../flow/ausenciaLead');
+  const { fichaDoCRM } = await import('../integrations/crm');
+  const motivo = motivoSemAusencia(phone, await fichaDoCRM(phone).catch(() => null));
+  if (!motivo) return t;
+  console.log(`[ausencia] ${phone}: fala de ausência tirada do texto (${motivo})`);
+  return semFalaDeAusencia(t);
+}

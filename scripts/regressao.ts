@@ -824,9 +824,20 @@ async function main() {
     a.limparPendencia('5544970005555');
     const u = await import('../src/aviso/urgencia');
     for (const t of ['É urgente doutor', 'chegou um mandado de busca aqui', 'meu filho foi preso', 'socorro']) confere(`"${t}" avisa o Dr. Wesley`, u.ehUrgente(t));
-    for (const t of ['não é urgente', 'sem urgência', 'a tutela de urgência foi negada?', 'minha empresa fechou', 'fui mandado embora']) confere(`"${t}" não é urgência`, !u.ehUrgente(t));
+    for (const t of ['não é urgente', 'sem urgência', 'Urgente não é, mas eu gostaria que ele estivesse ciente', 'a tutela de urgência foi negada?', 'minha empresa fechou', 'fui mandado embora']) confere(`"${t}" não é urgência`, !u.ehUrgente(t));
     confere('aviso de urgência leva nome, telefone e a mensagem', (t => t.includes('João (5544970005555)') && t.includes('É urgente') && t.includes('wa.me/5544970005555'))(u.textoDoAviso('5544970005555', 'João', 'É urgente')));
     confere('mensagem dele mesmo não gera aviso', !(await u.avisarUrgencia('5544999110862', 'W', 'urgente', null)));
+    // Caso real de 30/12 (45 99998-4068)
+    const real = 'Aqui é a *Iara*, *secretária* do Dr. Wesley. Pelo que o senhor ou a senhora contou, o contato foi um clique por engano mesmo, sem problema nenhum. Sobre aposentadoria, o escritório atende sim, inclusive de trabalhador rural. Se quiser, me conta a situação por aqui e eu passo ao Dr. Wesley, que está de recesso e férias coletivas e retorna em 18 de janeiro.';
+    a.salvarAusencia('ferias', { ativa: true, de: '', volta: '' });
+    const paraLead = await a.textoParaContato('5544970006666', real);
+    confere('lead: o recesso sai do texto e o resto fica', paraLead.endsWith('me conta a situação por aqui e eu passo ao Dr. Wesley.') && !a.falaDeAusencia(paraLead));
+    confere('lead: texto que só fala de ausência não sai', (await a.textoParaContato('5544970006666', 'O Dr. Wesley está em recesso e retorna no dia 18/01.')) === '');
+    confere('lead: texto sem ausência não muda', (await a.textoParaContato('5544970006666', 'O senhor plantou soja? O laudo volta em quantos dias?')) === 'O senhor plantou soja? O laudo volta em quantos dias?');
+    db.getDb().prepare('INSERT INTO messages (phone, role, body, created_at) VALUES (?, ?, ?, ?)').run('5544970007777', 'client', 'oi', Math.floor(Date.now() / 1000) - 60 * 86400);
+    confere('cliente antigo: continua sabendo do recesso', (await a.textoParaContato('5544970007777', real)) === real);
+    a.salvarAusencia('temporaria', { ativa: false }); a.salvarAusencia('ferias', { ativa: false });
+    confere('sem ausência ligada: nada é tirado', (await a.textoParaContato('5544970006666', real)) === real);
     db.setSetting('ausencias', antes.n); db.setSetting('ausencia_msg', antes.v);
   }
 
@@ -874,7 +885,7 @@ async function main() {
     confere('áudio que não abriu + texto: responde ao texto', !ew.soAudioSemTexto([{ role: 'client', body: '[Áudio recebido — não foi possível transcrever]' }, { role: 'client', body: 'e o Proagro?' }]));
     // Recesso
     confere('recesso entra no texto de quem não é lead', ew.blocoRecesso('Recesso de 20/12 a 06/01', false).includes('20/12'));
-    confere('recesso não entra para lead (PR 35)', ew.blocoRecesso('Recesso de 20/12 a 06/01', true) === '');
+    confere('recesso não entra para lead (PR 35)', !ew.blocoRecesso('Recesso de 20/12 a 06/01', true).includes('20/12'));
     // Lead novo fica de fora; contato novo que não é lead entra
     ins('5544911112222', 'client', 'Vi o anúncio', agora - 2 * 3600);
     confere('lead novo: a rotina de 1 h não responde', ew.leadNovo(true, '5544911112222'));

@@ -186,6 +186,17 @@ export async function sendMessage(
       }
     } catch (err) { console.error('[send] leitura do caso:', (err as Error).message); }
   }
+  // Lead nunca ouve falar de recesso, férias ou ausência (31/12), venha o texto de onde vier
+  if (!opts.interno && opts.contexto !== 'literal' && !ehSaudacaoEmAudio(text)) {
+    const limpo = await (await import('../ausencia/ausencia')).textoParaContato(phone, text);
+    if (!limpo) {
+      const { savePendingApproval } = require('../memory/db');
+      savePendingApproval(phone, text, JSON.stringify({ regra: 'lead não recebe recado de ausência (31/12)', rotulo: opts.rotulo || null, motivoAprovacao: ['O texto só falava de recesso ou ausência, e este contato é lead'] }));
+      alertarPainel(phone, 'Texto sobre recesso ou ausência não foi enviado porque o contato é lead. Está na sua aprovação.');
+      return { status: 'retido', corpo: text };
+    }
+    text = limpo;
+  }
   // Lead em atendimento de Vendas: a mensagem sai SEM o cabeçalho "Iara - Secretária" (decisão de 05/12:
   // ninguém assina cada mensagem no WhatsApp; para o lead isso denuncia sistema). Clientes continuam com ele.
   let semCabecalho = false;
