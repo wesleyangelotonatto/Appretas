@@ -826,7 +826,7 @@ commandRouter.post('/potencial/:phone', async (req, res) => {
   const { setSetting } = await import('../memory/db');
   setSetting('lead_potencial:' + phone, pot ? '1' : '0');
   const { registrarNaFicha } = await import('../integrations/crm');
-  await registrarNaFicha(phone, { tipo: 'perfil_agro', agricultor: req.body?.agricultor === 'nao' ? 'nao' : 'sim', planta: req.body?.planta || null, problema: req.body?.problema || null, potencial: pot }).catch(() => {});
+  await registrarNaFicha(phone, { tipo: 'perfil_agro', agricultor: req.body?.agricultor === 'nao' ? 'nao' : 'sim', planta: req.body?.planta || null, problema: req.body?.problema || null, potencial: pot, manual: true }).catch(() => {});
   res.json({ ok: true, potencial: pot });
 });
 // Nome do contato escrito à mão (campo ao lado do número): fica fixo e vai para o CRM

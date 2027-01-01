@@ -9,8 +9,10 @@ import { NUMEROS, numero } from '../config/ajustes';
 // ("foi mandado embora" disparou urgência falsa em 09/12).
 const RE_URGENTE = /(?<![\p{L}])(urgente|urgência|preso|presa|mandado de (?:prisão|busca|penhora|despejo|intimação|citação|reintegração)|busca e apreensão|acidente|socorro|emergência)(?![\p{L}])/iu;
 const RE_NEGADA = /(?<![\p{L}])(?:(?:não|nao|nem)\s+(?:é|e|era|está|tem|tenho|há|precisa ser)?\s*(?:nada\s+|tão\s+|nenhuma\s+)?|sem\s+(?:nenhuma\s+)?|nada\s+(?:de\s+)?|(?:tutela|liminar|pedido)\s+de\s+)(?:urgente|urgência|emergência)(?![\p{L}])/giu;
+// "Urgente não é, mas gostaria que ele soubesse" avisou o Dr. Wesley à toa (31/12)
+const RE_NEGADA_DEPOIS = /(?<![\p{L}])(?:urgente|urgência|emergência)\s*,?\s+(?:não|nao)\s+(?:é|e|era|seria|está|tem)(?![\p{L}])/giu;
 /** Fala de urgência ("não é urgente" e "tutela de urgência" não contam). */
-export function ehUrgente(t: string): boolean { return RE_URGENTE.test(String(t || '').replace(RE_NEGADA, ' ')); }
+export function ehUrgente(t: string): boolean { return RE_URGENTE.test(String(t || '').replace(RE_NEGADA, ' ').replace(RE_NEGADA_DEPOIS, ' ')); }
 
 const MINUTOS_ENTRE_AVISOS = 60; // o mesmo contato insistindo não gera um WhatsApp por mensagem
 const fim8 = (t: string) => String(t).replace(/\D/g, '').slice(-8);

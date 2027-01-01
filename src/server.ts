@@ -309,6 +309,11 @@ cron.schedule('*/5 8-19 * * *', () => {
   import('./cron/esperandoWesley').then(m => m.rodarEsperandoWesley()).then(r => { if (r.respondidos) console.log(`[espera-wesley] ${r.respondidos} respondido(s) de ${r.vistos}`); }).catch(err => console.error('[espera-wesley] erro:', err));
 }, { timezone: 'America/Sao_Paulo' });
 
+// Leitura dos leads que escreveram, mesmo quando quem responde é o Dr. Wesley (31/12): só grava na ficha, nada é enviado
+cron.schedule('*/10 * * * *', () => {
+  import('./vendas/qualificar').then(m => m.rodarQualificacao()).then(r => { if (r.lidos) console.log(`[qualificar] ${r.lidos} conversa(s) lida(s), ${r.pendentes} pendente(s)`); }).catch(err => console.error('[qualificar] erro:', err));
+}, { timezone: TZ });
+
 cron.schedule('*/10 * * * *', () => {
   import('./cron/monitor').then(m => m.executarMonitor()).catch(err => console.error('[monitor] erro:', err));
 }, { timezone: TZ });
