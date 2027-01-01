@@ -77,6 +77,16 @@ export function podeEsclarecer(phone: string, historico: { role: string; body: s
   return !historico.some(m => m.role !== 'client' && RE_JA_PERGUNTOU.test(String(m.body || '')));
 }
 
+// Quem diz que não é produtor rural ("não mexo com lavoura", caso 45 9801-4989 de 14/12) não recebe a pergunta de
+// esclarecimento: ela pergunta de Proagro e seguro a quem acabou de dizer que não planta. Segue a regra "fora do público".
+const RE_NAO_PRODUTOR = /\bn(a|ã)o\b[^.?!]{0,25}\b(mexo|mexemos|trabalho|trabalhamos|lido|planto|plantamos|sou|somos|vivo|moro|mexe|trabalha|planta)\b[^.?!]{0,25}\b(lavoura|roca|roça|agricultura|agro|plantac\w*|plantaç\w*|plantio|campo|sitio|sítio|fazenda|terra|agricultor\w*|produtor\w*|rural)\b/i;
+export function disseQueNaoEhProdutor(texto: string): boolean {
+  const t = String(texto || '');
+  if (!RE_NAO_PRODUTOR.test(t)) return false;
+  // "não mexo com lavoura, mas meu pai sim": falando por outra pessoa, a IA decide
+  return !/\bmas\b[^.?!]{0,40}\b(pai|m(a|ã)e|irm(a|ã)o|irm(a|ã)|filh\w*|marido|esposa|mulher|sogr\w*|tio|tia|av(o|ô|ó)|familia|família|cunhad\w*)\b/i.test(t);
+}
+
 export function registrarEsclarecimento(phone: string, agora = Date.now()) {
   setSetting('esclarecimento_em:' + phone.replace(/\D/g, ''), String(agora));
 }
