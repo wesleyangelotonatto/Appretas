@@ -32,9 +32,11 @@ export interface Perfil { agricultor: 'sim' | 'nao' | 'nao_sabe'; planta: string
 
 /** Confere o que a IA devolveu. Potencial = tem um problema dos nossos serviços e não disse que não é do campo. */
 export function interpretar(j: any): Perfil | null {
-  if (!j || !['sim', 'nao', 'nao_sabe'].includes(String(j.agricultor))) return null;
+  if (!j || typeof j !== 'object' || !('agricultor' in j)) return null;
+  // A IA às vezes escreve "não", "não sabe" ou null (01/01): vale o sentido, não a grafia
+  const a = String(j.agricultor ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const txt = (v: unknown, n: number) => (typeof v === 'string' && v.trim() && !/^(null|nenhum)$/i.test(v.trim()) ? v.trim().slice(0, n) : null);
-  const agricultor = String(j.agricultor) as Perfil['agricultor'];
+  const agricultor: Perfil['agricultor'] = a === 'sim' || a === 'true' ? 'sim' : a === 'nao' || a === 'false' ? 'nao' : 'nao_sabe';
   const problema = txt(j.problema, 300);
   const potencial = !!problema && agricultor !== 'nao' && j.engano !== true;
   return { agricultor, planta: txt(j.planta, 120), problema, potencial, lead: potencial, motivo: txt(j.motivo, 300) || '' };
@@ -57,19 +59,21 @@ Responda SOMENTE JSON: {"agricultor": "sim" | "nao" | "nao_sabe", "planta": "o q
 /** Lê uma conversa e grava na ficha. Nunca envia nada ao contato. */
 export async function qualificarConversa(phone: string, ultimo = agoraS()): Promise<'gravado' | 'sem_dados' | 'nao_e_lead' | 'falhou'> {
   const ficha = await fichaDoCRM(phone).catch(() => null);
-  if (!ficha) return 'falhou';
+  if (!ficha) { console.error(`[qualificar] ${phone}: ficha do CRM não veio`); return 'falhou'; }
   if (isBlacklisted(phone) || motivoSemAusencia(phone, ficha) === null) { marcarQualificado(phone, ultimo); return 'nao_e_lead'; }
   const historico = (getHistory(phone, 90) as any[]).slice(-60).map(m => ({ role: m.role, body: m.body }));
-  let p: Perfil | null = null;
+  let p: Perfil | null = null, bruto = '';
   try {
     const r = await criarMensagem('rapido', { tarefa: 'qualificar_lead', max_tokens: 400, messages: [{ role: 'user', content: pedido(historico) }] });
     const b = r.content[0];
-    p = interpretar(JSON.parse(((b && b.type === 'text' ? b.text : '').match(/\{[\s\S]*\}/) || ['null'])[0]));
+    bruto = b && b.type === 'text' ? b.text : `(${b?.type || 'vazio'}, ${r.stop_reason})`;
+    p = interpretar(JSON.parse((bruto.match(/\{[\s\S]*\}/) || ['null'])[0]));
+    if (!p) console.error(`[qualificar] ${phone}: resposta da IA fora do formato (${bruto.length} caracteres, ${r.stop_reason})`);
   } catch (e) { console.error(`[qualificar] ${phone}:`, (e as Error).message); }
   if (!p) return 'falhou';
   if (p.agricultor === 'nao_sabe' && !p.problema) { marcarQualificado(phone, ultimo); return 'sem_dados'; }
   const g = await registrarNaFicha(phone, { tipo: 'perfil_agro', agricultor: p.agricultor, planta: p.planta, problema: p.problema, potencial: p.potencial, em: ultimo * 1000 }) as any;
-  if (!g?.ok) return 'falhou';
+  if (!g?.ok) { console.error(`[qualificar] ${phone}: o CRM não confirmou a gravação`); return 'falhou'; }
   marcarQualificado(phone, ultimo);
   if (p.potencial) {
     setSetting('lead_potencial:' + so(phone), '1');

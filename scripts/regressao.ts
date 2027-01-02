@@ -1043,6 +1043,7 @@ async function main() {
     confere('ainda escrevendo: espera', !esta());
     confere('Pronaf negado sem dizer que é produtor tem potencial', q.interpretar({ agricultor: 'nao_sabe', problema: 'seguro do Pronaf negado', engano: false })?.potencial === true);
     confere('engano e quem não é do campo não têm potencial', !q.interpretar({ agricultor: 'nao_sabe', problema: 'x', engano: true })?.potencial && !q.interpretar({ agricultor: 'nao', problema: 'dívida' })?.potencial);
+    confere('IA escreveu "não" ou null: vale o sentido', q.interpretar({ agricultor: 'não', problema: null })?.agricultor === 'nao' && q.interpretar({ agricultor: null, problema: 'dívida' })?.potencial === true && q.interpretar({ agricultor: 'Não sabe' })?.agricultor === 'nao_sabe');
     confere('resposta da IA fora do formato não grava nada', q.interpretar({ x: 1 }) === null && q.interpretar(null) === null);
     const enc = await import('../src/vendas/encaminhar'), rec = await import('../src/recepcao');
     const saud = [{ role: 'iara', body: rec.recepcaoLead('N') }];
